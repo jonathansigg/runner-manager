@@ -1,0 +1,218 @@
+//! GitHub through the GitHub CLI (`gh`): its sign-in is reused, tokens never leave this process.
+
+use crate::i18n::{tr, trf};
+use crate::sys;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Where runners are registered: a repository (owner/repo) or an organization.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Hash, PartialOrd, Ord)]
+pub struct Scope {
+    pub kind: String, // "repo" | "org"
+    pub path: String, // "owner/repo" | "org"
+}
+
+impl Scope {
+    pub fn repo(p: &str) -> Scope {
+        Scope { kind: "repo".into(), path: p.trim().trim_matches('/').to_string() }
+    }
+    pub fn org(p: &str) -> Scope {
+        Scope { kind: "org".into(), path: p.trim().trim_matches('/').to_string() }
+    }
+
+    /// From a runner's gitHubUrl (https://github.com/owner/repo or https://github.com/org).
+    pub fn from_url(url: &str) -> Option<Scope> {
+        let rest = url.trim().trim_end_matches('/');
+        let rest = rest.strip_prefix("https://").or_else(|| rest.strip_prefix("http://")).unwrap_or(rest);
+        let mut parts = rest.split('/');
+        let _host = parts.next()?;
+        let segs: Vec<&str> = parts.filter(|s| !s.is_empty()).collect();
+        match segs.as_slice() {
+            [org] if *org != "enterprises" => Some(Scope::org(org)),
+            [owner, repo] if *owner != "enterprises" => Some(Scope::repo(&format!("{owner}/{repo}"))),
+            _ => None,
+        }
+    }
+
+    pub fn valid(&self) -> bool {
+        let ok_chars = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        match self.kind.as_str() {
+            "repo" => {
+                let p: Vec<&str> = self.path.split('/').collect();
+                p.len() == 2 && p.iter().all(|s| ok_chars(s))
+            }
+            "org" => ok_chars(&self.path),
+            _ => false,
+        }
+    }
+
+    pub fn api(&self) -> String {
+        if self.kind == "org" {
+            format!("orgs/{}", self.path)
+        } else {
+            format!("repos/{}", self.path)
+        }
+    }
+
+    pub fn url(&self) -> String {
+        format!("https://github.com/{}", self.path)
+    }
+
+    /// The scope part of the Windows service name config.cmd would give: owner-repo or org.
+    pub fn service_part(&self) -> String {
+        self.path.replace('/', "-")
+    }
+}
+
+fn gh() -> std::process::Command {
+    let mut c = sys::hidden("gh");
+    c.env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1").env("GH_NO_UPDATE_NOTIFIER", "1");
+    c
+}
+
+fn gh_error(o: &sys::Output) -> String {
+    let t = o.text();
+    let t = t.trim();
+    if t.contains("HTTP 403") || t.contains("Resource not accessible") {
+        return format!("{t}\n({})", tr("gh.need_admin"));
+    }
+    if t.contains("HTTP 404") {
+        return format!("{t}\n({})", tr("gh.not_found_hint"));
+    }
+    if t.is_empty() {
+        trf("gh.failed", &[("code", &o.code)])
+    } else {
+        t.to_string()
+    }
+}
+
+/// `gh api` with an optional JSON body. An empty answer (204) is `Value::Null`.
+pub fn api(method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let mut c = gh();
+    c.args(["api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]);
+    let data = body.map(|b| b.to_string().into_bytes());
+    if data.is_some() {
+        c.args(["--input", "-"]);
+    }
+    // sys::run fails only when gh cannot be started at all
+    let o = sys::run(c, data.as_deref()).map_err(|_| tr("gh.missing"))?;
+    if !o.ok {
+        return Err(gh_error(&o));
+    }
+    let s = o.stdout.trim();
+    if s.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(s).map_err(|e| trf("gh.bad_answer", &[("e", &e)]))
+}
+
+pub fn get(path: &str) -> Result<Value, String> {
+    api("GET", path, None)
+}
+
+#[derive(Serialize, Default)]
+pub struct GhStatus {
+    pub installed: bool,
+    pub signed_in: bool,
+    pub login: String,
+    pub detail: String,
+}
+
+pub fn status() -> GhStatus {
+    let mut st = GhStatus::default();
+    let mut c = gh();
+    c.args(["auth", "status"]);
+    match sys::run(c, None) {
+        Err(_) => {
+            st.detail = tr("gh.missing");
+        }
+        Ok(o) => {
+            st.installed = true;
+            st.detail = o.text();
+            if o.ok {
+                if let Ok(u) = get("user") {
+                    st.signed_in = true;
+                    st.login = u["login"].as_str().unwrap_or("").to_string();
+                }
+            }
+        }
+    }
+    st
+}
+
+/// The runner registration or removal token for a scope; never shown or logged.
+pub fn runner_token(scope: &Scope, kind: &str) -> Result<String, String> {
+    let v = api("POST", &format!("{}/actions/runners/{kind}", scope.api()), None)?;
+    v["token"].as_str().map(|s| s.to_string()).ok_or_else(|| tr("gh.no_token"))
+}
+
+/// Sets a secret: gh encrypts it with the repository's/organization's public key.
+pub fn set_secret(scope: &Scope, name: &str, value: &str, visibility: &str) -> Result<(), String> {
+    let mut c = gh();
+    c.args(["secret", "set", name]);
+    if scope.kind == "org" {
+        c.args(["--org", &scope.path, "--visibility", if visibility.is_empty() { "all" } else { visibility }]);
+    } else {
+        c.args(["--repo", &scope.path]);
+    }
+    let o = sys::run(c, Some(value.as_bytes()))?;
+    if o.ok {
+        Ok(())
+    } else {
+        Err(gh_error(&o))
+    }
+}
+
+/// Repositories the signed-in user can see (for suggestions), newest first.
+pub fn repo_list() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(v) = get("user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member,collaborator") {
+        if let Some(a) = v.as_array() {
+            for r in a {
+                let admin = r["permissions"]["admin"].as_bool().unwrap_or(false);
+                if let (true, Some(n)) = (admin, r["full_name"].as_str()) {
+                    out.push(n.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn org_list() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(v) = get("user/orgs?per_page=100") {
+        if let Some(a) = v.as_array() {
+            for o in a {
+                if let Some(n) = o["login"].as_str() {
+                    out.push(n.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scopes_from_urls() {
+        assert_eq!(Scope::from_url("https://github.com/jonathansigg/larp-launcher"), Some(Scope::repo("jonathansigg/larp-launcher")));
+        assert_eq!(Scope::from_url("https://github.com/my-org/"), Some(Scope::org("my-org")));
+        assert_eq!(Scope::from_url("https://github.com/enterprises/x"), None);
+        assert_eq!(Scope::from_url("https://github.com"), None);
+    }
+
+    #[test]
+    fn scope_paths() {
+        let r = Scope::repo("a/b");
+        assert_eq!(r.api(), "repos/a/b");
+        assert_eq!(r.service_part(), "a-b");
+        assert!(r.valid());
+        assert!(!Scope::repo("a/b/c").valid());
+        assert!(!Scope::org("a b").valid());
+        assert_eq!(Scope::org("o").api(), "orgs/o");
+    }
+}

@@ -1,0 +1,52 @@
+# Runner Manager
+
+A Windows app for self-hosted **GitHub Actions runners**: create, edit, start, stop and delete
+them, run them by hand, at sign-in or as a Windows service, see their labels and logs, and
+manage the repository's or organization's Actions variables and secrets, all in one window.
+
+Languages: Deutsch, English, Español, Français, Português (Brasil).
+
+## Features
+
+- **Runners** – every runner folder under the runner root (default `C:\actions-runner`,
+  one sub-folder per runner: `runner-1`, `runner-2`, …) with its GitHub status
+  (online / busy / offline), labels, version, repository or organization and start mode.
+- **Create** – downloads the runner package if needed, registers the runner for a repository
+  or organization (labels, work folder, runner group, ephemeral, auto-update) and starts it.
+- **Edit** – labels change live on GitHub; name, work folder and other registration settings
+  re-register the runner (GitHub cannot rename runners); org runners can move to another group.
+- **Start modes** – *manual* (hidden, started from the app), *at sign-in* (a scheduled task, sees
+  your user's tools such as `cargo`) or *Windows service* (Network service, Local system or a
+  user account; one UAC prompt per change, or none when the app runs as administrator).
+- **Logs** – the listener's `Runner_*.log`, the per-job `Worker_*.log`, the console output
+  (`_diag\console.log`, kept when the app starts the runner) and the live step logs of the
+  current job, with live follow, filter and highlighting.
+- **Environment** – edit the runner's `.env` (variables for every job).
+- **Variables & secrets** – list, create, edit and delete Actions variables; set and delete
+  secrets (encrypted by `gh`) for any repository or organization.
+- **Only on GitHub** – runners registered on GitHub without a folder on this PC; edit their
+  labels or remove them.
+- **Runner package** – shows the newest release and downloads it.
+
+## Requirements
+
+- Windows 10/11 (x64) with WebView2 (preinstalled on Windows 11)
+- [GitHub CLI](https://cli.github.com/) signed in with admin rights on the repositories or
+  organizations: `winget install --id GitHub.cli -e`, then `gh auth login`.
+  Tokens stay inside `gh` and the app; they are never shown or saved.
+
+## Build
+
+```
+cargo build --release
+```
+
+The app is `target\release\runner-manager.exe` (one file, no installer). `cargo test` runs the
+tests, including the check that every text exists in all five languages.
+
+Texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (backend messages): one row per key
+with all five languages.
+
+## License
+
+GPL-3.0-or-later

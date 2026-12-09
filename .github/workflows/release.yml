@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Version from the tag
+        shell: pwsh
+        run: |
+          # The tag is the version: vX.Y.Z -> Cargo.toml version = "X.Y.Z" (first version line only).
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $text = Get-Content Cargo.toml -Raw
+          $re = [regex]'(?m)^version = "[^"]*"'
+          $text = $re.Replace($text, "version = `"$ver`"", 1)
+          Set-Content Cargo.toml $text -NoNewline
+      - name: Test
+        run: cargo test
+      - name: Build
+        run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "runner-manager-${{ github.ref_name }}.exe"
+          Copy-Item target/release/runner-manager.exe $name
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Out-File -FilePath "$name.sha256" -Encoding ascii
+          # the same file without the version, so releases/latest/download/runner-manager.exe works
+          Copy-Item $name runner-manager.exe
+          "$hash  runner-manager.exe" | Out-File -FilePath "runner-manager.exe.sha256" -Encoding ascii
+      - name: Create release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $name = "runner-manager-$tag.exe"
+          $ghArgs = @($tag, $name, "$name.sha256", "runner-manager.exe", "runner-manager.exe.sha256", "--title", $tag, "--generate-notes")
+          if ($tag.Contains("-")) { $ghArgs += "--prerelease" }
+          gh release create @ghArgs
