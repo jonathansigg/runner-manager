@@ -47,6 +47,13 @@ tests, including the check that every text exists in all five languages.
 Texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (backend messages): one row per key
 with all five languages.
 
+## AI disclaimer
+
+Runner Manager was written with heavy help from an AI coding assistant (Claude) and reviewed and
+tested by a human. It registers and removes runners, installs Windows services (with
+administrator rights) and changes variables and secrets on GitHub. Check important changes and
+use it at your own risk; the software comes without warranty (see the license).
+
 ## License
 
 GPL-3.0-or-later

@@ -1382,6 +1382,10 @@ function renderSettings() {
       <div class="card-head"><h2>${t("set.package")}</h2><span class="muted small">${t("set.package_sub")}</span><div class="actions"><button class="btn sm" id="s-dl">${I.refresh}${t("set.download_latest")}</button></div></div>
       <div id="s-pkg"><span class="spinner sm"></span></div>
     </div>
+    <div class="card">
+      <div class="card-head"><h2>${t("set.about")}</h2><span class="muted small">Runner Manager v${esc(S.info.version)} · GPL-3.0-or-later</span></div>
+      <div class="small muted" style="line-height:1.55">${t("set.ai_disclaimer")}</div>
+    </div>
   </div>`;
 
   document.getElementById("s-lang").onchange = (e) => changeLang(e.target.value);
