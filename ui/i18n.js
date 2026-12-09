@@ -251,6 +251,8 @@ const I18N = {
   "svc.password": ["Passwort", "Password", "Contraseña", "Mot de passe", "Senha"],
   "svc.system": ["Lokales System", "Local system", "Sistema local", "Système local", "Sistema local"],
   "svc.user": ["Benutzerkonto …", "User account …", "Cuenta de usuario …", "Compte utilisateur …", "Conta de usuário …"],
+  "svc.test_logon": ["Anmeldung testen", "Test sign-in", "Probar inicio de sesión", "Tester la connexion", "Testar login"],
+  "svc.testing": ["Prüfe …", "Checking …", "Comprobando …", "Vérification …", "Verificando …"],
   "svc.username": ["Benutzer", "User", "Usuario", "Utilisateur", "Usuário"],
 
   "tab.edit": ["Bearbeiten", "Edit", "Editar", "Modifier", "Editar"],

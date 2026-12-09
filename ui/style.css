@@ -304,3 +304,5 @@ select { cursor: pointer; }
 .list-row:last-child { border-bottom: 0; }
 .scope-ico { width: 14px; height: 14px; color: var(--muted); }
 .scope-link { display: inline-flex; align-items: center; gap: 6px; }
+.ok-text { color: var(--ok); }
+.err-text { color: var(--err); }

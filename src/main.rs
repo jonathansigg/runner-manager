@@ -68,6 +68,7 @@ struct AppInfo {
     version: String,
     admin: bool,
     computer: String,
+    user: String,
     config: config::AppConfig,
     exe: String,
 }
@@ -78,9 +79,15 @@ fn app_info() -> AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         admin: sys::is_admin(),
         computer: runners::computer_name(),
+        user: format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_else(|_| runners::computer_name()), std::env::var("USERNAME").unwrap_or_default()),
         config: config::load(),
         exe: sys::exe_path().to_string_lossy().into(),
     }
+}
+
+#[tauri::command]
+async fn test_logon(user: String, password: String) -> Result<String, String> {
+    blocking(move || sys::test_logon(&user, &password, &runners::computer_name())).await
 }
 
 #[tauri::command]
@@ -386,6 +393,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             set_lang,
+            test_logon,
             gh_status,
             list_local,
             list_remote,

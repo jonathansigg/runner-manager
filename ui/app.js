@@ -702,8 +702,12 @@ function modeFields(prefix, mode, svc = {}) {
         <div class="field" style="justify-content:flex-end"><label class="check"><input type="checkbox" data-k="delayed" ${svc.delayed ? "checked" : ""}>${t("svc.delayed")}</label></div>
       </div>
       <div class="row ${svc.account === "user" ? "" : "hidden"}" data-user>
-        <div class="field"><label>${t("svc.username")}</label><input type="text" data-k="user" value="${esc(svc.user || (S.info ? `${S.info.computer}\\` : ""))}" placeholder="PC\\name / name@domain"></div>
+        <div class="field"><label>${t("svc.username")}</label><input type="text" data-k="user" value="${esc(svc.user || S.info?.user || "")}" placeholder="PC\\name / name@domain"></div>
         <div class="field"><label>${t("svc.password")}</label><input type="password" data-k="password" autocomplete="off"></div>
+      </div>
+      <div class="row ${svc.account === "user" ? "" : "hidden"}" data-user style="align-items:center;gap:12px">
+        <button type="button" class="btn sm" data-logon style="flex:0 0 auto">${I.check || ""}${t("svc.test_logon")}</button>
+        <span class="small" data-logon-out style="flex:1"></span>
       </div>
       <div class="hint small muted">${t("svc.hint")}</div>
     </div>`;
@@ -713,7 +717,24 @@ function wireModeFields(root, prefix) {
   const svcBox = root.querySelector("[data-svc]");
   root.querySelectorAll(`input[name=${prefix}-mode]`).forEach((r) => (r.onchange = () => svcBox.classList.toggle("hidden", r.value !== "service" || !r.checked)));
   const acc = svcBox.querySelector("[data-k=account]");
-  acc.onchange = () => svcBox.querySelector("[data-user]").classList.toggle("hidden", acc.value !== "user");
+  acc.onchange = () => svcBox.querySelectorAll("[data-user]").forEach((x) => x.classList.toggle("hidden", acc.value !== "user"));
+  const out = svcBox.querySelector("[data-logon-out]");
+  const testBtn = svcBox.querySelector("[data-logon]");
+  svcBox.querySelectorAll("[data-k=user],[data-k=password]").forEach((x) => (x.oninput = () => (out.textContent = "")));
+  testBtn.onclick = async () => {
+    testBtn.disabled = true;
+    out.className = "small muted";
+    out.textContent = t("svc.testing");
+    try {
+      out.textContent = await invoke("test_logon", { user: svcBox.querySelector("[data-k=user]").value, password: svcBox.querySelector("[data-k=password]").value });
+      out.className = "small ok-text";
+    } catch (e) {
+      out.textContent = String(e);
+      out.className = "small err-text";
+    } finally {
+      testBtn.disabled = false;
+    }
+  };
   return () => ({
     mode: root.querySelector(`input[name=${prefix}-mode]:checked`)?.value || "manual",
     service: {

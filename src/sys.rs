@@ -126,6 +126,65 @@ pub fn clean_ps_error(s: &str) -> String {
 }
 
 /// True when this process runs elevated (as administrator).
+/// "PC\name", ".\name" or "name@domain" -> (user, domain)
+pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) {
+    let a = account.trim();
+    match a.split_once('\\') {
+        Some((d, u)) if d == "." || d.is_empty() => (u.to_string(), Some(computer.to_string())),
+        Some((d, u)) => (u.to_string(), Some(d.to_string())),
+        None if a.contains('@') => (a.to_string(), None),
+        None => (a.to_string(), Some(computer.to_string())),
+    }
+}
+
+/// Checks a Windows account's password the way a service start would, without changing anything.
+/// Ok(message) when user and password are right.
+pub fn test_logon(account: &str, password: &str, computer: &str) -> Result<String, String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{LogonUserW, LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT};
+
+    let (user, domain) = split_account(account, computer);
+    if user.is_empty() {
+        return Err(tr("logon.no_user"));
+    }
+    let u = HSTRING::from(user.as_str());
+    let d = domain.as_deref().map(HSTRING::from);
+    let p = HSTRING::from(password);
+    let mut token = HANDLE::default();
+    let res = unsafe {
+        LogonUserW(
+            &u,
+            d.as_ref().map(|x| PCWSTR(x.as_ptr())).unwrap_or(PCWSTR::null()),
+            &p,
+            LOGON32_LOGON_NETWORK,
+            LOGON32_PROVIDER_DEFAULT,
+            &mut token,
+        )
+    };
+    match res {
+        Ok(()) => {
+            unsafe {
+                let _ = CloseHandle(token);
+            }
+            Ok(tr("logon.ok"))
+        }
+        Err(e) => {
+            let code = (e.code().0 as u32) & 0xFFFF;
+            match code {
+                // the password is right, only this logon type is not allowed for the account
+                1385 => Ok(tr("logon.ok")),
+                1326 => Err(tr("logon.wrong")),
+                1327 => Err(tr("logon.restricted")),
+                1330 => Err(tr("logon.expired")),
+                1331 => Err(tr("logon.disabled")),
+                1909 => Err(tr("logon.locked")),
+                _ => Err(trf("logon.failed", &[("code", &code)])),
+            }
+        }
+    }
+}
+
 pub fn is_admin() -> bool {
     #[cfg(windows)]
     unsafe {
