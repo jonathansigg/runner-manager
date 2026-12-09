@@ -308,7 +308,7 @@ function labelChips(r, max = 99) {
 
 function scopeLink(s) {
   if (!s) return '<span class="muted">—</span>';
-  return `<span>${s.kind === "org" ? I.org : I.repo}<a data-act="url" data-url="https://github.com/${esc(s.path)}">${esc(s.path)}</a></span>`;
+  return `<span class="scope-link">${(s.kind === "org" ? I.org : I.repo).replace("<svg", '<svg class="scope-ico"')}<a data-act="url" data-url="https://github.com/${esc(s.path)}">${esc(s.path)}</a></span>`;
 }
 
 function githubRunnerUrl(l) {
@@ -920,30 +920,57 @@ function scopeFields(prefix, scope) {
   return `<div class="field"><span class="lbl">${t("scope.register_for")}</span>
     <div class="row" style="gap:8px">
       <select id="${prefix}-kind" style="flex:0 0 170px"><option value="repo" ${kind === "repo" ? "selected" : ""}>${t("scope.repo")}</option><option value="org" ${kind === "org" ? "selected" : ""}>${t("scope.org")}</option></select>
-      <input type="text" id="${prefix}-path" list="${prefix}-list" placeholder="${esc(scopePlaceholder(kind))}" value="${esc(scope?.path || "")}">
-      <datalist id="${prefix}-list"></datalist>
+      <select id="${prefix}-pick" data-want="${esc(scope?.path || "")}"></select>
     </div>
+    <input type="text" id="${prefix}-path" placeholder="${esc(scopePlaceholder(kind))}" hidden>
     <span class="hint">${t("scope.admin_hint")}</span>
   </div>`;
 }
 
 const cleanPath = (v) => v.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
 
+// Repository / organization picker: a list of everything gh can see with admin rights,
+// plus "Other …" for typing one by hand.
 function wireScopeFields(root, prefix) {
   const kind = root.querySelector(`#${prefix}-kind`);
+  const pick = root.querySelector(`#${prefix}-pick`);
   const path = root.querySelector(`#${prefix}-path`);
-  const list = root.querySelector(`#${prefix}-list`);
+  const OTHER = "__other";
+  let loading = true;
   const fill = () => {
+    const want = pick.value && pick.value !== OTHER ? pick.value : pick.dataset.want || "";
     const sg = S.suggest || { repos: [], orgs: [] };
     const known = knownScopes().filter((s) => s.kind === kind.value).map((s) => s.path);
     const items = [...new Set([...known, ...(kind.value === "repo" ? sg.repos : sg.orgs)])];
-    list.innerHTML = items.map((x) => `<option value="${esc(x)}">`).join("");
+    pick.innerHTML =
+      items.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("") +
+      (loading ? `<option disabled>${t("scope.loading")}</option>` : "") +
+      `<option value="${OTHER}">${t("vars.other")}</option>`;
+    if (want && items.includes(want)) pick.value = want;
+    else if (want) {
+      pick.value = OTHER;
+      path.value = want;
+    } else pick.value = items[0] || OTHER;
     path.placeholder = scopePlaceholder(kind.value);
+    path.hidden = pick.value !== OTHER;
   };
-  kind.onchange = fill;
+  kind.onchange = () => {
+    pick.dataset.want = "";
+    pick.value = "";
+    path.value = "";
+    fill();
+  };
+  pick.onchange = () => {
+    pick.dataset.want = pick.value === OTHER ? "" : pick.value;
+    path.hidden = pick.value !== OTHER;
+    if (!path.hidden) path.focus();
+  };
   fill();
-  loadSuggestions().then(fill);
-  return () => ({ kind: kind.value, path: cleanPath(path.value) });
+  loadSuggestions().then(() => {
+    loading = false;
+    fill();
+  });
+  return () => ({ kind: kind.value, path: pick.value === OTHER ? cleanPath(path.value) : pick.value });
 }
 
 async function openCreate() {

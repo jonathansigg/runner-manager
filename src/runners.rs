@@ -546,6 +546,9 @@ $name = {name}
 $old = Get-Service -Name $name -ErrorAction SilentlyContinue
 if ($old) {{ if ($old.Status -ne 'Stopped') {{ Stop-Service -Name $name -Force }}; & sc.exe delete $name | Out-Null; Start-Sleep -Seconds 2 }}
 {grant}
+# RunnerService.exe logs to this event source; without it, it never starts the listener
+# (config.cmd creates it, a service account may not)
+if (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\ActionsRunnerService')) {{ New-EventLog -LogName Application -Source ActionsRunnerService }}
 New-Service -Name $name -BinaryPathName ('"' + {bin} + '"') -DisplayName {display} -Description 'Self-hosted GitHub Actions runner (Runner Manager)' -StartupType Automatic | Out-Null
 $svc = Get-CimInstance Win32_Service -Filter ("Name='" + $name + "'")
 $res = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{{ StartName = {account}; StartPassword = {password} }}

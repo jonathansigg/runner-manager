@@ -195,6 +195,7 @@ const I18N = {
   "remote.title": ["Nur auf GitHub", "Only on GitHub", "Solo en GitHub", "Uniquement sur GitHub", "Só no GitHub"],
 
   "scope.admin_hint": ["Du brauchst Admin-Rechte auf dem Repository bzw. der Organisation.", "You need admin rights on the repository or organization.", "Necesitas permisos de administrador en el repositorio o la organización.", "Il te faut les droits d'administrateur sur le dépôt ou l'organisation.", "Você precisa de direitos de administrador no repositório ou na organização."],
+  "scope.loading": ["Lade Repositories von GitHub …", "Loading repositories from GitHub …", "Cargando repositorios de GitHub …", "Chargement des dépôts depuis GitHub …", "Carregando repositórios do GitHub …"],
   "scope.org": ["Organisation", "Organization", "Organización", "Organisation", "Organização"],
   "scope.org_ph": ["organisation", "organization", "organización", "organisation", "organização"],
   "scope.register_for": ["Registrieren für", "Register for", "Registrar para", "Enregistrer pour", "Registrar para"],
@@ -294,3 +295,4 @@ const I18N = {
   "vis.private": ["Private Repositories", "Private repositories", "Repositorios privados", "Dépôts privés", "Repositórios privados"],
   "vis.selected": ["Ausgewählte Repositories", "Selected repositories", "Repositorios seleccionados", "Dépôts sélectionnés", "Repositórios selecionados"],
 };
+
