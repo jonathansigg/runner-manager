@@ -30,12 +30,9 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $name = "runner-manager-${{ github.ref_name }}.exe"
-          Copy-Item target/release/runner-manager.exe $name
-          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name" | Out-File -FilePath "$name.sha256" -Encoding ascii
-          # the same file without the version, so releases/latest/download/runner-manager.exe works
-          Copy-Item $name runner-manager.exe
+          # one file name for every release, so releases/latest/download/runner-manager.exe works
+          Copy-Item target/release/runner-manager.exe runner-manager.exe
+          $hash = (Get-FileHash runner-manager.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  runner-manager.exe" | Out-File -FilePath "runner-manager.exe.sha256" -Encoding ascii
       - name: Create release
         shell: pwsh
@@ -43,7 +40,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $name = "runner-manager-$tag.exe"
-          $ghArgs = @($tag, $name, "$name.sha256", "runner-manager.exe", "runner-manager.exe.sha256", "--title", $tag, "--generate-notes")
+          $ghArgs = @($tag, "runner-manager.exe", "runner-manager.exe.sha256", "--title", $tag, "--generate-notes")
           if ($tag.Contains("-")) { $ghArgs += "--prerelease" }
           gh release create @ghArgs
