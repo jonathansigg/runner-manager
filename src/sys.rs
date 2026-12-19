@@ -1,22 +1,33 @@
-//! Windows plumbing: hidden child processes, PowerShell (also elevated), the process list.
+//! Platform plumbing: hidden child processes, the process list, and on Windows PowerShell
+//! (also elevated). Linux has its own small variants (/proc, kill).
 
-use crate::i18n::{tr, trf};
+use crate::i18n::trf;
+#[cfg(windows)]
+use crate::i18n::tr;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(windows)]
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+#[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
 pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// A command that never opens a console window.
 pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut c = Command::new(program);
     #[cfg(windows)]
-    c.creation_flags(CREATE_NO_WINDOW);
-    c
+    {
+        let mut c = Command::new(program);
+        c.creation_flags(CREATE_NO_WINDOW);
+        c
+    }
+    #[cfg(not(windows))]
+    Command::new(program)
 }
 
 pub struct Output {
@@ -70,19 +81,23 @@ pub fn decode(b: &[u8]) -> String {
     }
 }
 
+#[cfg(windows)]
 /// A string as a single-quoted PowerShell literal.
 pub fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+#[cfg(windows)]
 fn encoded(script: &str) -> String {
     use base64::Engine;
     let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     base64::engine::general_purpose::STANDARD.encode(utf16)
 }
 
+#[cfg(windows)]
 const PS_PRELUDE: &str = "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\n";
 
+#[cfg(windows)]
 /// Runs a PowerShell script hidden (Windows PowerShell 5.1, always present).
 pub fn powershell(script: &str) -> Result<Output, String> {
     let mut c = hidden("powershell.exe");
@@ -91,6 +106,7 @@ pub fn powershell(script: &str) -> Result<Output, String> {
     run(c, None)
 }
 
+#[cfg(windows)]
 pub fn powershell_ok(script: &str) -> Result<String, String> {
     let o = powershell(script)?;
     if o.ok {
@@ -100,6 +116,7 @@ pub fn powershell_ok(script: &str) -> Result<String, String> {
     }
 }
 
+#[cfg(windows)]
 /// PowerShell's error records carry position lines ("At line:3 char:1", "+ ~~~") that mean
 /// nothing to a person: keep the message lines.
 pub fn clean_ps_error(s: &str) -> String {
@@ -125,6 +142,7 @@ pub fn clean_ps_error(s: &str) -> String {
     }
 }
 
+#[cfg(windows)]
 /// True when this process runs elevated (as administrator).
 /// "PC\name", ".\name" or "name@domain" -> (user, domain)
 pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) {
@@ -137,6 +155,7 @@ pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) 
     }
 }
 
+#[cfg(windows)]
 /// Checks a Windows account's password the way a service start would, without changing anything.
 /// Ok(message) when user and password are right.
 pub fn test_logon(account: &str, password: &str, computer: &str) -> Result<String, String> {
@@ -194,6 +213,7 @@ pub fn is_admin() -> bool {
     false
 }
 
+#[cfg(windows)]
 /// Runs a PowerShell script with administrator rights: directly when this app is elevated,
 /// otherwise through one UAC prompt. Returns the script's output.
 pub fn powershell_elevated(script: &str) -> Result<String, String> {
@@ -287,11 +307,21 @@ pub fn processes() -> Vec<Proc> {
     out
 }
 
+/// Linux: every process whose /proc/<pid>/exe we may read (our own user's).
 #[cfg(not(windows))]
 pub fn processes() -> Vec<Proc> {
-    Vec::new()
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir("/proc") else { return out };
+    for e in rd.filter_map(|e| e.ok()) {
+        let Some(pid) = e.file_name().to_string_lossy().parse::<u32>().ok() else { continue };
+        let Ok(exe) = std::fs::read_link(e.path().join("exe")) else { continue };
+        let name = exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        out.push(Proc { pid, name, path: exe.to_string_lossy().to_string() });
+    }
+    out
 }
 
+#[cfg(windows)]
 pub fn path_in(path: &str, dir: &Path) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let mut d = dir.to_string_lossy().to_lowercase().replace('/', "\\");
@@ -299,6 +329,12 @@ pub fn path_in(path: &str, dir: &Path) -> bool {
         d.push('\\');
     }
     p.starts_with(&d)
+}
+
+/// Whole-folder prefix match (Path::starts_with compares components, so runner-10 is not runner-1).
+#[cfg(not(windows))]
+pub fn path_in(path: &str, dir: &std::path::Path) -> bool {
+    std::path::Path::new(path).starts_with(dir)
 }
 
 /// Ends a process. Exit code 1 makes the runner's run-helper.cmd stop instead of restarting.
@@ -319,8 +355,8 @@ pub fn kill(pid: u32) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn kill(_pid: u32) -> bool {
-    false
+pub fn kill(pid: u32) -> bool {
+    Command::new("kill").args(["-TERM", &pid.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 pub fn exe_path() -> PathBuf {
@@ -331,12 +367,22 @@ pub fn exe_path() -> PathBuf {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn quotes_powershell_literals() {
         assert_eq!(ps_quote("C:\\a b"), "'C:\\a b'");
         assert_eq!(ps_quote("it's"), "'it''s'");
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn path_in_matches_whole_folders_only_linux() {
+        let d = std::path::Path::new("/home/u/actions-runner/runner-1");
+        assert!(path_in("/home/u/actions-runner/runner-1/bin/Runner.Listener", d));
+        assert!(!path_in("/home/u/actions-runner/runner-10/bin/Runner.Listener", d));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn path_in_matches_whole_folders_only() {
         let d = Path::new("C:\\actions-runner\\runner-1");
@@ -344,6 +390,7 @@ mod tests {
         assert!(!path_in("C:\\actions-runner\\runner-10\\bin\\Runner.Listener.exe", d));
     }
 
+    #[cfg(windows)]
     #[test]
     fn cleans_powershell_errors() {
         let raw = "Something went wrong\nAt line:3 char:1\n+ foo\n+ ~~~\n    + CategoryInfo : x\n";

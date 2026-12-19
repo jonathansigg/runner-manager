@@ -72,7 +72,9 @@ pub fn tail(dir: &Path, file: &str, max: u64) -> Result<Tail, String> {
     if !valid_file(file) {
         return Err(crate::i18n::tr("common.bad_file"));
     }
-    let p = dir.join("_diag").join(file.replace('/', "\\"));
+    #[cfg(windows)]
+    let file = file.replace('/', "\\");
+    let p = dir.join("_diag").join(file);
     let mut f = std::fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let size = f.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
     let start = size.saturating_sub(max);

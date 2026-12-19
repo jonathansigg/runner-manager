@@ -1,4 +1,4 @@
-//! The app's own settings: %APPDATA%\runner-manager\config.json.
+//! The app's own settings: %APPDATA%\runner-manager\config.json (Linux: ~/.config/runner-manager/config.json).
 
 use crate::gh::Scope;
 use serde::{Deserialize, Serialize};
@@ -19,13 +19,37 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> Self {
-        AppConfig { root: "C:\\actions-runner".into(), scopes: Vec::new(), refresh_secs: 5, lang: String::new() }
+        AppConfig { root: default_root(), scopes: Vec::new(), refresh_secs: 5, lang: String::new() }
     }
 }
 
+#[cfg(windows)]
+fn default_root() -> String {
+    "C:\\actions-runner".into()
+}
+
+#[cfg(not(windows))]
+fn default_root() -> String {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    format!("{}/actions-runner", home.trim_end_matches('/'))
+}
+
+#[cfg(windows)]
+fn config_base() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(not(windows))]
+fn config_base() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 fn path() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("runner-manager").join("config.json")
+    config_base().join("runner-manager").join("config.json")
 }
 
 pub fn load() -> AppConfig {

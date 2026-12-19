@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Runner Manager: Windows-only Tauri 2 desktop app (Rust backend + plain HTML/JS UI) that manages
+Runner Manager: Windows-first Tauri 2 desktop app (Linux supported, see below) (Rust backend + plain HTML/JS UI) that manages
 self-hosted GitHub Actions runners. All GitHub access goes through the `gh` CLI (must be installed
 and signed in); tokens are never stored or shown. License: GPL-3.0-or-later.
 
@@ -8,11 +8,17 @@ and signed in); tokens are never stored or shown. License: GPL-3.0-or-later.
 
 - Build: `cargo build --release` -> `target\release\runner-manager.exe` (single file, no installer)
 - Test: `cargo test` (includes the i18n completeness checks)
-- CI (`.github/workflows/ci.yml`) runs test + build on `windows-latest` for every push/PR.
+- CI (`.github/workflows/ci.yml`) runs test + build on `windows-latest` and `ubuntu-latest` for every push/PR.
 - Release: push a tag `vX.Y.Z`; `release.yml` sets the Cargo.toml version from the tag, tests, builds
   and uploads `runner-manager.exe` + `.sha256` (fixed name so `releases/latest/download/` works).
-- The app targets Windows (service/task/UAC code uses the `windows` crate); building or running on
-  Linux/macOS is not supported.
+- Windows is the main target (service/task/UAC code uses the `windows` crate behind `#[cfg(windows)]`).
+  Linux builds and runs too (needs webkit2gtk-4.1, gtk3, libsoup3): `config.sh`/`run.sh` instead of
+  `.cmd`, `actions-runner-linux-x64-*.tar.gz` (extracted with `tar`), config in
+  `~/.config/runner-manager/config.json`, default runner root `~/actions-runner`, "at sign-in" = systemd
+  user unit `runner-manager-<folder>.service`. Not supported on Linux (return an error): system-wide
+  service mode, service-account logon test, restart as admin. macOS is not supported.
+- Platform splits live in small `#[cfg(windows)]` / `#[cfg(not(windows))]` function pairs (`sys.rs`,
+  `runners.rs`, `config.rs`, `main.rs`); keep both variants compiling when changing one.
 
 ## Architecture
 

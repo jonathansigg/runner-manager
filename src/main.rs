@@ -73,13 +73,33 @@ struct AppInfo {
     exe: String,
 }
 
+#[cfg(windows)]
+fn current_user() -> String {
+    format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_else(|_| runners::computer_name()), std::env::var("USERNAME").unwrap_or_default())
+}
+
+#[cfg(not(windows))]
+fn current_user() -> String {
+    std::env::var("USER").unwrap_or_default()
+}
+
+/// Opens a folder or address with the system's default handler.
+fn open_external(target: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
+    #[cfg(windows)]
+    let mut c = std::process::Command::new("explorer.exe");
+    #[cfg(not(windows))]
+    let mut c = std::process::Command::new("xdg-open");
+    c.arg(target).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    c.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn app_info() -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         admin: sys::is_admin(),
         computer: runners::computer_name(),
-        user: format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_else(|_| runners::computer_name()), std::env::var("USERNAME").unwrap_or_default()),
+        user: current_user(),
         config: config::load(),
         exe: sys::exe_path().to_string_lossy().into(),
     }
@@ -87,7 +107,13 @@ fn app_info() -> AppInfo {
 
 #[tauri::command]
 async fn test_logon(user: String, password: String) -> Result<String, String> {
-    blocking(move || sys::test_logon(&user, &password, &runners::computer_name())).await
+    #[cfg(windows)]
+    return blocking(move || sys::test_logon(&user, &password, &runners::computer_name())).await;
+    #[cfg(not(windows))]
+    {
+        let _ = (user, password);
+        Err(tr("linux.unsupported"))
+    }
 }
 
 #[tauri::command]
@@ -251,7 +277,7 @@ fn env_write(folder: String, vars: Vec<(String, String)>) -> Result<(), String> 
 #[tauri::command]
 fn open_folder(folder: String) -> Result<(), String> {
     let d = if folder.is_empty() { root() } else { runner_dir(&folder)? };
-    std::process::Command::new("explorer.exe").arg(d).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_external(d)
 }
 
 #[tauri::command]
@@ -259,7 +285,7 @@ fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://github.com/") {
         return Err(tr("main.only_github"));
     }
-    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_external(url)
 }
 
 #[tauri::command]
@@ -309,7 +335,7 @@ async fn download_package(app: AppHandle, op: String) -> Result<String, String> 
 
 #[tauri::command]
 fn delete_package(file: String) -> Result<(), String> {
-    if !(file.starts_with("actions-runner-win-x64-") && file.ends_with(".zip") && !file.contains(['/', '\\'])) {
+    if !(runners::is_package_file(&file) && !file.contains(['/', '\\'])) {
         return Err(tr("common.bad_file"));
     }
     std::fs::remove_file(root().join(file)).map_err(|e| e.to_string())
@@ -380,6 +406,17 @@ async fn secret_delete(scope: Scope, name: String) -> Result<(), String> {
 /// Starts this app again elevated (one UAC prompt), then the caller closes this window.
 #[tauri::command]
 fn restart_as_admin(app: AppHandle) -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        return Err(tr("linux.unsupported"));
+    }
+    #[cfg(windows)]
+    restart_as_admin_windows(app)
+}
+
+#[cfg(windows)]
+fn restart_as_admin_windows(app: AppHandle) -> Result<(), String> {
     let exe = sys::exe_path();
     sys::powershell_ok(&format!("Start-Process -FilePath {} -Verb RunAs", sys::ps_quote(&exe.to_string_lossy())))
         .map_err(|_| tr("sys.uac_cancelled"))?;
