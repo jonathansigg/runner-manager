@@ -19,6 +19,7 @@ const S = {
   logs: { folder: null, files: [], file: null, live: true, filter: "", wrap: true, text: "", timer: null, size: 0 },
   vars: { scope: null, data: null, loading: false },
   suggest: null,
+  fold: JSON.parse(localStorage.getItem("rm.fold") || '{"g":{},"r":{}}'), // collapsed repo groups / runners
   listFilter: "", // "" = all repos/orgs, else scope path
   packages: null,
 };
@@ -398,6 +399,13 @@ function renderList() {
   </div>`;
 }
 
+function toggleFold(kind, key) {
+  if (S.fold[kind][key]) delete S.fold[kind][key];
+  else S.fold[kind][key] = 1;
+  localStorage.setItem("rm.fold", JSON.stringify(S.fold));
+  renderList();
+}
+
 function groupedCards() {
   const groups = new Map();
   for (const l of S.local) {
@@ -417,7 +425,10 @@ function groupedCards() {
     filter +
     shown
       .map(
-        (k) => `<section class="group"><h3 class="group-head">${esc(k || t("list.no_scope"))}<span class="muted small">${groups.get(k).length}</span></h3><div class="runner-grid">${groups.get(k).map(runnerCard).join("")}</div></section>`
+        (k) => {
+          const closed = !!S.fold.g[k];
+          return `<section class="group ${closed ? "closed" : ""}"><h3 class="group-head" data-act="fold-group" data-key="${esc(k)}" role="button" tabindex="0" aria-expanded="${!closed}"><span class="chev">▾</span>${esc(k || t("list.no_scope"))}<span class="muted small">${groups.get(k).length}</span></h3>${closed ? "" : `<div class="runner-grid">${groups.get(k).map(runnerCard).join("")}</div>`}</section>`;
+        }
       )
       .join("")
   );
@@ -426,8 +437,10 @@ function groupedCards() {
 function runnerCard(l) {
   const r = remoteFor(l);
   const st = statusOf(l, r);
-  return `<div class="card runner-card ${r?.busy ? "busy" : ""}" data-act="open" data-folder="${esc(l.folder)}">
+  const closed = !!S.fold.r[l.folder];
+  return `<div class="card runner-card ${r?.busy ? "busy" : ""} ${closed ? "closed" : ""}" data-act="open" data-folder="${esc(l.folder)}">
     <div class="top">
+      <button class="btn sm icon ghost chev" data-act="fold-runner" data-folder="${esc(l.folder)}" aria-expanded="${!closed}" aria-label="${esc(t("list.fold"))}">▾</button>
       <span class="dot ${st.dot}"></span>
       <span class="name" title="${esc(l.name || l.folder)}">${esc(l.name || l.folder)}</span>
       <div class="pills">
@@ -435,20 +448,20 @@ function runnerCard(l) {
         <span class="pill" title="${esc(modeDesc(l.mode))}">${modeIcon(l.mode)}${modeLabel(l.mode)}</span>
       </div>
     </div>
-    <div class="meta">
+    ${closed ? "" : `<div class="meta">
       ${scopeLink(l.scope)}
       <span>${I.folder}${esc(l.folder)}</span>
       ${l.version ? `<span>${I.ver}v${esc(l.version)}</span>` : ""}
       ${r?.group ? `<span>${I.org}${esc(r.group)}</span>` : ""}
     </div>
-    ${labelChips(r)}
-    <div class="bar">
+    ${labelChips(r)}`}
+    ${closed ? "" : `<div class="bar">
       ${startStopBtn(l, true)}
       <button class="btn sm" data-act="logs" data-folder="${esc(l.folder)}">${I.logs}${t("tab.logs")}</button>
       <button class="btn sm" data-act="edit" data-folder="${esc(l.folder)}">${I.edit}${t("tab.edit")}</button>
       <span class="spacer"></span>
       <button class="btn sm icon ghost" data-act="menu" data-folder="${esc(l.folder)}" aria-label="${esc(t("act.more"))}">${I.more}</button>
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -1599,6 +1612,8 @@ main.addEventListener("change", (e) => {
 document.getElementById("side-lang").addEventListener("change", (e) => changeLang(e.target.value));
 
 const ACT = {
+  "fold-group": (el) => toggleFold("g", el.dataset.key),
+  "fold-runner": (el) => toggleFold("r", el.dataset.folder),
   refresh: () => {
     toast(t("toast.refreshing"), "ok", 1500);
     refreshAll();

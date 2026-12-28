@@ -53,6 +53,7 @@ const I18N = {
 
   "create.expert": ["Expertenmodus: Ordner selbst festlegen", "Expert mode: set the folder yourself", "Modo experto: elegir la carpeta manualmente", "Mode expert : choisir le dossier soi-même", "Modo especialista: definir a pasta manualmente"],
   "list.filter": ["Repository filtern", "Filter by repository", "Filtrar por repositorio", "Filtrer par dépôt", "Filtrar por repositório"],
+  "list.fold": ["Ein-/ausklappen", "Collapse/expand", "Contraer/expandir", "Réduire/développer", "Recolher/expandir"],
   "list.all": ["Alle", "All", "Todos", "Tous", "Todos"],
   "list.no_scope": ["Ohne Repository", "No repository", "Sin repositorio", "Sans dépôt", "Sem repositório"],
   "create.advanced": ["Erweitert", "Advanced", "Avanzado", "Avancé", "Avançado"],
