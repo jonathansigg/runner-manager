@@ -19,6 +19,7 @@ const S = {
   logs: { folder: null, files: [], file: null, live: true, filter: "", wrap: true, text: "", timer: null, size: 0 },
   vars: { scope: null, data: null, loading: false },
   suggest: null,
+  listFilter: "", // "" = all repos/orgs, else scope path
   packages: null,
 };
 
@@ -364,7 +365,7 @@ function renderList() {
   if (!S.localLoaded) cards = `<div class="card empty"><span class="spinner" style="margin:0 auto 10px;display:block"></span>${t("list.loading")}</div>`;
   else if (!S.local.length)
     cards = `<div class="card empty"><div class="big">${th("list.empty_title", { root: cfg?.root })}</div><div>${t("list.empty_text")}</div><div style="margin-top:16px"><button class="btn primary" data-act="create">${I.plus}${t("act.new_runner")}</button></div></div>`;
-  else cards = `<div class="runner-grid">${S.local.map(runnerCard).join("")}</div>`;
+  else cards = groupedCards();
 
   const ro = remoteOnly();
   const roHtml = ro.length
@@ -395,6 +396,31 @@ function renderList() {
     ${cards}
     ${roHtml}
   </div>`;
+}
+
+function groupedCards() {
+  const groups = new Map();
+  for (const l of S.local) {
+    const key = l.scope?.path || "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(l);
+  }
+  const keys = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  if (S.listFilter && !groups.has(S.listFilter)) S.listFilter = "";
+  const shown = S.listFilter ? [S.listFilter] : keys;
+  const filter = keys.length > 1
+    ? `<div class="list-filter"><label for="list-filter">${t("list.filter")}</label><select id="list-filter"><option value="">${t("list.all")} (${S.local.length})</option>${keys
+        .map((k) => `<option value="${esc(k)}" ${k === S.listFilter ? "selected" : ""}>${esc(k || t("list.no_scope"))} (${groups.get(k).length})</option>`)
+        .join("")}</select></div>`
+    : "";
+  return (
+    filter +
+    shown
+      .map(
+        (k) => `<section class="group"><h3 class="group-head">${esc(k || t("list.no_scope"))}<span class="muted small">${groups.get(k).length}</span></h3><div class="runner-grid">${groups.get(k).map(runnerCard).join("")}</div></section>`
+      )
+      .join("")
+  );
 }
 
 function runnerCard(l) {
@@ -990,8 +1016,31 @@ function wireScopeFields(root, prefix) {
   loadSuggestions().then(() => {
     loading = false;
     fill();
+    pick.dispatchEvent(new Event("change"));
   });
   return () => ({ kind: kind.value, path: pick.value === OTHER ? cleanPath(path.value) : pick.value });
+}
+
+const slug = (v) => v.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+const scopeBase = (path) => (path.split("/").pop() || "").trim();
+
+// Suggested runner name: <repo>-<computer>[-n]; for an organization <org>-<computer>[-n].
+function suggestName(scope) {
+  const base = slug(scopeBase(scope?.path || "")) || "runner";
+  const stem = `${base}-${S.info.computer}`.slice(0, 58);
+  const taken = new Set(S.local.map((l) => (l.name || "").toLowerCase()));
+  let name = stem, n = 1;
+  while (taken.has(name.toLowerCase())) name = `${stem}-${++n}`;
+  return name;
+}
+
+// Folder derived from the name, unique below the runner root.
+function suggestFolder(name) {
+  const stem = slug(name).slice(0, 58) || "runner";
+  const taken = new Set(S.local.map((l) => l.folder.toLowerCase()));
+  let f = stem, n = 1;
+  while (taken.has(f)) f = `${stem}-${++n}`;
+  return f;
 }
 
 async function openCreate() {
@@ -1002,14 +1051,15 @@ async function openCreate() {
     return toast(String(e), "err");
   }
   const pkg = d.packages[0];
+  const initName = suggestName(knownScopes()[0]);
   const m = modal({
     title: t("create.title"),
     wide: true,
     body: `<div class="form">
       ${scopeFields("c", knownScopes()[0])}
       <div class="row">
-        <div class="field"><label>${t("create.name")}</label><input type="text" id="c-name" value="${esc(d.name)}" maxlength="64"><span class="hint">${t("create.name_hint")}</span></div>
-        <div class="field"><label>${t("ov.folder")}</label><input type="text" id="c-folder" value="${esc(d.folder)}"><span class="hint mono">${esc(S.info.config.root)}\\…</span></div>
+        <div class="field"><label>${t("create.name")}</label><input type="text" id="c-name" value="${esc(initName)}" maxlength="64"><span class="hint">${t("create.name_hint")}</span></div>
+        <div class="field"><label>${t("ov.folder")}</label><input type="text" id="c-folder" value="${esc(suggestFolder(initName))}" readonly><span class="hint mono">${esc(S.info.config.root)}\\…</span><label class="check" style="margin-top:2px"><input type="checkbox" id="c-expert"><span>${t("create.expert")}</span></label></div>
       </div>
       <div class="field"><span class="lbl">${t("col.labels")}</span><div id="c-labels"></div><span class="hint">${t("create.labels_hint_html")}</span></div>
       <div class="field"><span class="lbl">${t("ov.start_mode")}</span><div id="c-mode">${modeFields("c", "logon")}</div></div>
@@ -1034,11 +1084,25 @@ async function openCreate() {
   const getScope = wireScopeFields(m.el, "c");
   const labels = chipEditor(m.$("#c-labels"), []);
   const getMode = wireModeFields(m.$("#c-mode"), "c");
-  m.$("#c-folder").oninput = (e) => {
-    const n = m.$("#c-name");
-    if (!n.dataset.touched) n.value = `${S.info.computer}-${e.target.value}`;
+  const nameEl = m.$("#c-name"), folderEl = m.$("#c-folder"), expert = m.$("#c-expert");
+  const syncFolder = () => {
+    if (!expert.checked) folderEl.value = suggestFolder(nameEl.value);
   };
-  m.$("#c-name").oninput = (e) => (e.target.dataset.touched = "1");
+  expert.onchange = () => {
+    folderEl.readOnly = !expert.checked;
+    syncFolder();
+  };
+  nameEl.oninput = () => {
+    nameEl.dataset.touched = "1";
+    syncFolder();
+  };
+  // Picking another repo/org renames the runner (unless the name was typed by hand).
+  const rescope = () => {
+    if (!nameEl.dataset.touched) nameEl.value = suggestName(getScope());
+    syncFolder();
+  };
+  for (const id of ["#c-kind", "#c-pick"]) m.$(id).addEventListener("change", rescope);
+  m.$("#c-path").addEventListener("input", rescope);
   m.$("#c-go").onclick = async () => {
     const scope = getScope();
     if (!scope.path) return toast(t("create.need_scope"), "err");
@@ -1525,6 +1589,12 @@ document.getElementById("nav").addEventListener("click", (e) => {
   if (!b) return;
   if (b.dataset.page === "runners") S.detail = null;
   go(b.dataset.page);
+});
+main.addEventListener("change", (e) => {
+  if (e.target.id === "list-filter") {
+    S.listFilter = e.target.value;
+    renderList();
+  }
 });
 document.getElementById("side-lang").addEventListener("change", (e) => changeLang(e.target.value));
 

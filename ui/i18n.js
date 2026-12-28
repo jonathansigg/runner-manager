@@ -51,6 +51,10 @@ const I18N = {
   "col.value": ["Wert", "Value", "Valor", "Valeur", "Valor"],
   "col.visibility": ["Sichtbarkeit", "Visibility", "Visibilidad", "Visibilité", "Visibilidade"],
 
+  "create.expert": ["Expertenmodus: Ordner selbst festlegen", "Expert mode: set the folder yourself", "Modo experto: elegir la carpeta manualmente", "Mode expert : choisir le dossier soi-même", "Modo especialista: definir a pasta manualmente"],
+  "list.filter": ["Repository filtern", "Filter by repository", "Filtrar por repositorio", "Filtrer par dépôt", "Filtrar por repositório"],
+  "list.all": ["Alle", "All", "Todos", "Tous", "Todos"],
+  "list.no_scope": ["Ohne Repository", "No repository", "Sin repositorio", "Sans dépôt", "Sem repositório"],
   "create.advanced": ["Erweitert", "Advanced", "Avanzado", "Avancé", "Avançado"],
   "create.go": ["Erstellen", "Create", "Crear", "Créer", "Criar"],
   "create.group": ["Runner-Gruppe (nur Organisation)", "Runner group (organization only)", "Grupo de runners (solo organización)", "Groupe de runners (organisation uniquement)", "Grupo de runners (só organização)"],
