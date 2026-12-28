@@ -370,7 +370,17 @@ mod tests {
     fn used_keys_exist() {
         let src = format!("{}/src", env!("CARGO_MANIFEST_DIR"));
         let mut files: Vec<_> = ["main.rs", "widgets.rs", "ops.rs"].iter().map(|f| format!("{src}/{f}").into()).collect();
-        files.extend(std::fs::read_dir(format!("{src}/pages")).unwrap().map(|e| e.unwrap().path()));
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else {
+                    out.push(p);
+                }
+            }
+        }
+        walk(std::path::Path::new(&format!("{src}/pages")), &mut files);
         for f in files {
             let s = std::fs::read_to_string(&f).unwrap();
             for call in ["t(\"", "tf(\""] {
