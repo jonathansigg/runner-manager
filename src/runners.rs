@@ -1378,13 +1378,13 @@ mod tests {
         let (src, dir) = (d.join("src"), d.join("runner-1"));
         std::fs::create_dir_all(src.join("bin")).unwrap();
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::copy("/bin/sleep", src.join("bin").join(LISTENER)).unwrap();
+        std::fs::copy("/bin/sh", src.join("bin").join(LISTENER)).unwrap();
         let script = |name: &str, text: &str| {
             std::fs::write(src.join(name), text).unwrap();
             std::fs::set_permissions(src.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
         };
         script(CONFIG_SCRIPT, "#!/bin/sh\necho \"args: $*\"\n[ \"$1\" = bad ] && { echo 'An error' >&2; exit 1; }\nexit 0\n");
-        script("run.sh", "#!/bin/sh\necho listening\n./bin/Runner.Listener 60\n");
+        script("run.sh", "#!/bin/sh\necho listening\n./bin/Runner.Listener -c \"sleep 60; true\"\n");
         let package = d.join(format!("{PKG_PREFIX}1.2.3{PKG_SUFFIX}"));
         let ok = std::process::Command::new("tar").arg("-czf").arg(&package).arg("-C").arg(&src).arg(".").status();
         assert!(ok.unwrap().success());
