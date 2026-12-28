@@ -7,7 +7,7 @@ set -euo pipefail
 APP=runner-manager
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
-ICON_DIR="$DATA_DIR/icons/hicolor/256x256/apps"
+ICON_DIR="$DATA_DIR/icons/hicolor/512x512/apps"
 DESKTOP_DIR="$DATA_DIR/applications"
 DESKTOP="$DESKTOP_DIR/$APP.desktop"
 
