@@ -55,18 +55,24 @@ pub struct AppInfo {
     pub exe: String,
 }
 
+#[cfg(windows)]
+fn current_user() -> String {
+    let domain = std::env::var("USERDOMAIN").unwrap_or_else(|_| runners::computer_name());
+    format!("{domain}\\{}", std::env::var("USERNAME").unwrap_or_default())
+}
+
+#[cfg(not(windows))]
+fn current_user() -> String {
+    std::env::var("USER").unwrap_or_default()
+}
+
 /// Fast.
 pub fn app_info() -> AppInfo {
-    let computer = runners::computer_name();
     AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         admin: sys::is_admin(),
-        user: format!(
-            "{}\\{}",
-            std::env::var("USERDOMAIN").unwrap_or_else(|_| computer.clone()),
-            std::env::var("USERNAME").unwrap_or_default()
-        ),
-        computer,
+        user: current_user(),
+        computer: runners::computer_name(),
         exe: sys::exe_path().to_string_lossy().into(),
     }
 }
@@ -81,7 +87,7 @@ pub fn test_logon(user: &str, password: &str) -> Result<String, String> {
 
 /// Checks and cleans the settings and writes them. Fast. Use `App::save_config` to also apply them.
 pub fn save_config(mut cfg: config::AppConfig) -> Result<config::AppConfig, String> {
-    cfg.root = cfg.root.trim().trim_end_matches(['\\', '/']).to_string();
+    cfg.root = cfg.root.trim().trim_end_matches(std::path::is_separator).to_string();
     if cfg.root.is_empty() {
         return Err(tr("cfg.need_root"));
     }
@@ -105,6 +111,7 @@ pub fn save_config(mut cfg: config::AppConfig) -> Result<config::AppConfig, Stri
 
 /// Starts this app again elevated (one UAC prompt). Close this window when it is `Ok`:
 /// `app.quit = true`.
+#[cfg(windows)]
 pub fn restart_as_admin() -> Result<(), String> {
     let exe = sys::exe_path();
     sys::powershell_ok(&format!("Start-Process -FilePath {} -Verb RunAs", sys::ps_quote(&exe.to_string_lossy())))
@@ -112,9 +119,29 @@ pub fn restart_as_admin() -> Result<(), String> {
         .map_err(|_| tr("sys.uac_cancelled"))
 }
 
+#[cfg(not(windows))]
+pub fn restart_as_admin() -> Result<(), String> {
+    Err(tr("linux.unsupported"))
+}
+
+#[cfg(windows)]
 fn explorer(arg: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
-    let prog = if cfg!(windows) { "explorer.exe" } else { "xdg-open" };
-    Command::new(prog).arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string())
+    Command::new("explorer.exe").arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn explorer(arg: impl AsRef<std::ffi::OsStr>) -> Result<(), String> {
+    let quiet = std::process::Stdio::null;
+    let mut child = Command::new("xdg-open")
+        .arg(arg)
+        .stdin(quiet())
+        .stdout(quiet())
+        .stderr(quiet())
+        .spawn()
+        .map_err(|e| trf("sys.spawn_failed", &[("prog", &"xdg-open"), ("e", &e)]))?;
+    // an ended child stays a zombie until someone waits for it
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// A runner's folder in the file manager; the runner root for "". Fast.
@@ -292,7 +319,7 @@ pub fn download_package(log: Progress) -> Result<String, String> {
 
 /// Fast.
 pub fn delete_package(file: &str) -> Result<(), String> {
-    if !(file.starts_with("actions-runner-win-x64-") && file.ends_with(".zip") && !file.contains(['/', '\\'])) {
+    if !(runners::is_package_file(file) && !file.contains(['/', '\\'])) {
         return Err(tr("common.bad_file"));
     }
     std::fs::remove_file(root().join(file)).map_err(|e| e.to_string())

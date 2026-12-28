@@ -20,8 +20,7 @@ pub fn pick_lang(tag: &str) -> &'static str {
 }
 
 pub fn t(key: &str) -> String {
-    let i = i18n::lang_index();
-    TEXTS.iter().find(|(k, _)| *k == key).map(|(_, v)| v[i].to_string()).unwrap_or_else(|| key.to_string())
+    i18n::find(TEXTS, key)
 }
 
 /// `t` with placeholders: `tf("op.create", &[("name", &name)])`.
@@ -35,7 +34,7 @@ pub fn tf(key: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
 
 // key, [de, en, es, fr, pt-BR]
 #[rustfmt::skip]
-const TEXTS: &[(&str, [&str; 5])] = &[
+pub(crate) const TEXTS: &[(&str, [&str; 5])] = &[
     ("common.cancel", ["Abbrechen", "Cancel", "Cancelar", "Annuler", "Cancelar"]),
     ("common.close", ["Schliessen", "Close", "Cerrar", "Fermer", "Fechar"]),
     ("common.ok", ["OK", "OK", "Aceptar", "OK", "OK"]),
@@ -195,6 +194,7 @@ const TEXTS: &[(&str, [&str; 5])] = &[
 
     ("env.add", ["Variable", "Variable", "Variable", "Variable", "Variável"]),
     ("env.examples_html", ["Beispiele: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=D:\\toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\scripts\\cleanup.ps1. Für Variablen, die Workflows über vars.NAME lesen, siehe „Variablen & Secrets“.", "Examples: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=D:\\toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\scripts\\cleanup.ps1. For variables that workflows read through vars.NAME, see “Variables & secrets”.", "Ejemplos: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=D:\\toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\scripts\\cleanup.ps1. Para variables que los workflows leen con vars.NAME, consulta «Variables y secretos».", "Exemples : LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=D:\\toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\scripts\\cleanup.ps1. Pour les variables que les workflows lisent via vars.NAME, voir « Variables et secrets ».", "Exemplos: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=D:\\toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=C:\\scripts\\cleanup.ps1. Para variáveis que os workflows leem via vars.NAME, veja “Variáveis e segredos”."]),
+    ("env.examples_html.linux", ["Beispiele: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=/opt/toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/scripts/cleanup.sh. Für Variablen, die Workflows über vars.NAME lesen, siehe „Variablen & Secrets“.", "Examples: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=/opt/toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/scripts/cleanup.sh. For variables that workflows read through vars.NAME, see “Variables & secrets”.", "Ejemplos: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=/opt/toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/scripts/cleanup.sh. Para variables que los workflows leen con vars.NAME, consulta «Variables y secretos».", "Exemples : LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=/opt/toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/scripts/cleanup.sh. Pour les variables que les workflows lisent via vars.NAME, voir « Variables et secrets ».", "Exemplos: LANG=en_US.UTF-8, RUNNER_TOOL_CACHE=/opt/toolcache, ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/scripts/cleanup.sh. Para variáveis que os workflows leem via vars.NAME, veja “Variáveis e segredos”."]),
     ("env.save_restart", ["Speichern & neu starten", "Save & restart", "Guardar y reiniciar", "Enregistrer et redémarrer", "Salvar e reiniciar"]),
     ("env.sub", ["Datei {path} – gilt für alle Jobs dieses Runners. Wirkt nach einem Neustart.", "File {path} – applies to every job of this runner. Takes effect after a restart.", "Archivo {path}: se aplica a todos los jobs de este runner. Surte efecto tras reiniciar.", "Fichier {path} – s'applique à tous les jobs de ce runner. Prend effet après un redémarrage.", "Arquivo {path} – vale para todos os jobs deste runner. Vale após reiniciar."]),
     ("env.title", ["Umgebungsvariablen des Runners", "The runner's environment variables", "Variables de entorno del runner", "Variables d'environnement du runner", "Variáveis de ambiente do runner"]),
@@ -235,6 +235,7 @@ const TEXTS: &[(&str, [&str; 5])] = &[
 
     ("mode.logon", ["Bei Anmeldung", "At sign-in", "Al iniciar sesión", "À la connexion", "Ao entrar"]),
     ("mode.logon_desc", ["Startet unsichtbar, sobald du dich bei Windows anmeldest. Sieht deine Tools (z. B. cargo).", "Starts hidden as soon as you sign in to Windows. Sees your tools (e.g. cargo).", "Se inicia oculto en cuanto inicias sesión en Windows. Ve tus herramientas (p. ej. cargo).", "Démarre en arrière-plan dès que tu te connectes à Windows. Voit tes outils (p. ex. cargo).", "Inicia oculto assim que você entra no Windows. Enxerga suas ferramentas (ex.: cargo)."]),
+    ("mode.logon_desc.linux", ["Startet unsichtbar, sobald du dich anmeldest (systemd-Benutzer-Unit). Sieht deine Tools (z. B. cargo).", "Starts hidden as soon as you sign in (systemd user unit). Sees your tools (e.g. cargo).", "Se inicia oculto en cuanto inicias sesión (unidad de usuario de systemd). Ve tus herramientas (p. ej. cargo).", "Démarre en arrière-plan dès que tu te connectes (unité utilisateur systemd). Voit tes outils (p. ex. cargo).", "Inicia oculto assim que você entra (unidade de usuário do systemd). Enxerga suas ferramentas (ex.: cargo)."]),
     ("mode.manual", ["Manuell", "Manual", "Manual", "Manuel", "Manual"]),
     ("mode.manual_desc", ["Startet nur, wenn du ihn hier startest. Läuft unsichtbar im Hintergrund.", "Only starts when you start it here. Runs hidden in the background.", "Solo se inicia cuando lo inicias aquí. Se ejecuta oculto en segundo plano.", "Ne démarre que lorsque tu le démarres ici. Tourne en arrière-plan, sans fenêtre.", "Só inicia quando você o inicia aqui. Roda oculto em segundo plano."]),
     ("mode.service", ["Windows-Dienst", "Windows service", "Servicio de Windows", "Service Windows", "Serviço do Windows"]),
@@ -279,7 +280,9 @@ const TEXTS: &[(&str, [&str; 5])] = &[
     ("ov.start", ["Start", "Start", "Inicio", "Démarrage", "Início"]),
     ("ov.start_mode", ["Start-Art", "Start mode", "Modo de inicio", "Mode de démarrage", "Modo de inicialização"]),
     ("ov.task", ["Aufgabe", "Task", "Tarea", "Tâche", "Tarefa"]),
+    ("ov.task.linux", ["systemd-Unit", "systemd unit", "Unidad de systemd", "Unité systemd", "Unidade do systemd"]),
     ("ov.task_state", ["Aufgaben-Status", "Task status", "Estado de la tarea", "État de la tâche", "Status da tarefa"]),
+    ("ov.task_state.linux", ["Unit-Status", "Unit status", "Estado de la unidad", "État de l'unité", "Status da unidade"]),
     ("ov.this_pc", ["Auf diesem PC", "On this PC", "En este PC", "Sur ce PC", "Neste PC"]),
     ("ov.version", ["Version", "Version", "Versión", "Version", "Versão"]),
     ("ov.work", ["Arbeitsordner", "Work folder", "Carpeta de trabajo", "Dossier de travail", "Pasta de trabalho"]),
@@ -303,6 +306,7 @@ const TEXTS: &[(&str, [&str; 5])] = &[
     ("set.admin_hint", ["Windows-Dienste einrichten, starten und stoppen fragt jeweils nach Administrator-Rechten. Als Administrator gestartet entfällt das.", "Setting up, starting and stopping Windows services asks for administrator rights each time. Started as administrator, it doesn't.", "Configurar, iniciar y detener servicios de Windows pide permisos de administrador cada vez. Si la inicias como administrador, no.", "Configurer, démarrer et arrêter des services Windows demande à chaque fois les droits d'administrateur. Lancée en administrateur, plus de demande.", "Configurar, iniciar e parar serviços do Windows pede direitos de administrador toda vez. Iniciado como administrador, não pede."]),
     ("set.about", ["Über", "About", "Acerca de", "À propos", "Sobre"]),
     ("set.ai_disclaimer", ["Diese App wurde mit starker Hilfe eines KI-Programmierassistenten (Claude) geschrieben und von einem Menschen geprüft und getestet. Sie ändert Runner, Windows-Dienste und GitHub-Einstellungen – prüfe wichtige Änderungen und nutze sie auf eigene Verantwortung.", "This app was written with heavy help from an AI coding assistant (Claude) and reviewed and tested by a human. It changes runners, Windows services and GitHub settings – check important changes and use it at your own risk.", "Esta aplicación se escribió con mucha ayuda de un asistente de programación con IA (Claude) y una persona la revisó y probó. Modifica runners, servicios de Windows y ajustes de GitHub: revisa los cambios importantes y úsala bajo tu propia responsabilidad.", "Cette application a été écrite avec l'aide importante d'un assistant de programmation IA (Claude), puis relue et testée par un humain. Elle modifie des runners, des services Windows et des paramètres GitHub – vérifie les changements importants et utilise-la à tes propres risques.", "Este app foi escrito com muita ajuda de um assistente de programação com IA (Claude) e revisado e testado por uma pessoa. Ele altera runners, serviços do Windows e configurações do GitHub – confira as mudanças importantes e use por sua conta e risco."]),
+    ("set.ai_disclaimer.linux", ["Diese App wurde mit starker Hilfe eines KI-Programmierassistenten (Claude) geschrieben und von einem Menschen geprüft und getestet. Sie ändert Runner, systemd-Units und GitHub-Einstellungen – prüfe wichtige Änderungen und nutze sie auf eigene Verantwortung.", "This app was written with heavy help from an AI coding assistant (Claude) and reviewed and tested by a human. It changes runners, systemd units and GitHub settings – check important changes and use it at your own risk.", "Esta aplicación se escribió con mucha ayuda de un asistente de programación con IA (Claude) y una persona la revisó y probó. Modifica runners, unidades de systemd y ajustes de GitHub: revisa los cambios importantes y úsala bajo tu propia responsabilidad.", "Cette application a été écrite avec l'aide importante d'un assistant de programmation IA (Claude), puis relue et testée par un humain. Elle modifie des runners, des unités systemd et des paramètres GitHub – vérifie les changements importants et utilise-la à tes propres risques.", "Este app foi escrito com muita ajuda de um assistente de programação com IA (Claude) e revisado e testado por uma pessoa. Ele altera runners, unidades do systemd e configurações do GitHub – confira as mudanças importantes e use por sua conta e risco."]),
     ("set.download_latest", ["Neueste Version herunterladen", "Download the latest version", "Descargar la versión más reciente", "Télécharger la dernière version", "Baixar a versão mais recente"]),
     ("set.general", ["Allgemein", "General", "General", "Général", "Geral"]),
     ("set.is_admin", ["Läuft als Administrator", "Running as administrator", "Ejecutándose como administrador", "Exécuté en tant qu'administrateur", "Rodando como administrador"]),

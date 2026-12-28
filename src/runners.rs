@@ -1,9 +1,13 @@
 //! Local runner folders: what they are, how they start (by hand, at sign-in, as a Windows
 //! service), and registering, changing and removing them with config.cmd.
+//! On Linux the same runs with config.sh, run.sh and a systemd user unit for "at sign-in"; a
+//! system-wide service is not supported there.
 
 use crate::gh::{self, Scope};
 use crate::i18n::{tr, trf};
-use crate::sys::{self, ps_quote};
+use crate::sys;
+#[cfg(windows)]
+use crate::sys::ps_quote;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -14,11 +18,59 @@ use std::sync::Mutex;
 
 pub type Progress<'a> = &'a dyn Fn(&str);
 
-pub const HIDDEN_CMD: &str = "run-hidden.cmd";
+/// File names that differ between the systems: our start script, the runner's config script and
+/// listener, and the runner package (prefix + version + suffix).
+#[cfg(windows)]
+mod names {
+    pub const HIDDEN_CMD: &str = "run-hidden.cmd";
+    pub const CONFIG_SCRIPT: &str = "config.cmd";
+    pub const LISTENER: &str = "Runner.Listener.exe";
+    pub const PKG_PREFIX: &str = "actions-runner-win-x64-";
+    pub const PKG_SUFFIX: &str = ".zip";
+}
+#[cfg(not(windows))]
+mod names {
+    pub const HIDDEN_CMD: &str = "run-hidden.sh";
+    pub const CONFIG_SCRIPT: &str = "config.sh";
+    pub const LISTENER: &str = "Runner.Listener";
+    pub const PKG_PREFIX: &str = "actions-runner-linux-x64-";
+    pub const PKG_SUFFIX: &str = ".tar.gz";
+}
+pub use names::*;
 pub const CONSOLE_LOG: &str = "console.log";
 
+#[cfg(windows)]
 pub fn task_name(folder: &str) -> String {
     format!("GitHub Actions Runner {folder}")
+}
+
+/// Linux: the systemd user unit that starts the runner at sign-in.
+#[cfg(not(windows))]
+pub fn task_name(folder: &str) -> String {
+    format!("runner-manager-{folder}.service")
+}
+
+#[cfg(not(windows))]
+fn systemctl(args: &[&str]) -> Result<sys::Output, String> {
+    let mut c = sys::hidden("systemctl");
+    c.arg("--user").args(args);
+    sys::run(c, None)
+}
+
+#[cfg(not(windows))]
+fn systemctl_ok(args: &[&str]) -> Result<(), String> {
+    let o = systemctl(args)?;
+    if o.ok {
+        Ok(())
+    } else {
+        Err(o.text())
+    }
+}
+
+/// Where the user's own systemd units live.
+#[cfg(not(windows))]
+fn unit_dir() -> Option<PathBuf> {
+    Some(crate::config::config_base()?.join("systemd").join("user"))
 }
 
 // ---------------------------------------------------------------- reading a runner folder
@@ -66,6 +118,7 @@ pub struct SystemState {
     tasks: Vec<(TaskInfo, String)>,       // (info, action text)
 }
 
+#[cfg(windows)]
 pub fn system_state() -> SystemState {
     let script = r#"
 $t = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'GitHub Actions Runner*' -or ($_.Actions | Where-Object { "$($_.Arguments) $($_.Execute)" -match 'run(-hidden)?\.cmd' }) } | ForEach-Object {
@@ -102,6 +155,26 @@ ConvertTo-Json -Compress -Depth 4 @{ tasks = $t; services = $s }
     st
 }
 
+/// Linux: our systemd user units.
+#[cfg(not(windows))]
+pub fn system_state() -> SystemState {
+    let mut st = SystemState::default();
+    let Some(Ok(rd)) = unit_dir().map(std::fs::read_dir) else { return st };
+    for e in rd.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.starts_with("runner-manager-") && name.ends_with(".service")) {
+            continue;
+        }
+        let unit = std::fs::read_to_string(e.path()).unwrap_or_default();
+        let exec = unit.lines().find_map(|l| l.strip_prefix("ExecStart=")).unwrap_or_default().to_string();
+        // "activating" also while it waits to start the runner again
+        let up = systemctl(&["is-active", &name]).is_ok_and(|o| ["active", "activating"].contains(&o.stdout.trim()));
+        let state = if up { "Running" } else { "Ready" };
+        st.tasks.push((TaskInfo { name, state: state.into(), ours: exec.contains(HIDDEN_CMD) }, exec));
+    }
+    st
+}
+
 fn read_json(p: &Path) -> Option<Value> {
     let b = std::fs::read(p).ok()?;
     let s = sys::decode(&b);
@@ -113,7 +186,7 @@ static VERSIONS: Mutex<Option<HashMap<String, (std::time::SystemTime, String)>>>
 /// The runner version from `Runner.Listener.exe --version`, cached until the binary changes
 /// (runners update themselves).
 fn version(dir: &Path) -> String {
-    let exe = dir.join("bin").join("Runner.Listener.exe");
+    let exe = dir.join("bin").join(LISTENER);
     let Ok(mtime) = std::fs::metadata(&exe).and_then(|m| m.modified()) else { return String::new() };
     let key = exe.to_string_lossy().to_string();
     if let Some((t, v)) = VERSIONS.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
@@ -160,7 +233,7 @@ fn parse_logged_version(text: &str) -> Option<String> {
 }
 
 pub fn is_runner_dir(dir: &Path) -> bool {
-    dir.join("config.cmd").is_file() && dir.join("bin").is_dir()
+    dir.join(CONFIG_SCRIPT).is_file() && dir.join("bin").is_dir()
 }
 
 pub fn read_local(dir: &Path, st: &SystemState, procs: &[sys::Proc]) -> LocalRunner {
@@ -186,7 +259,7 @@ pub fn read_local(dir: &Path, st: &SystemState, procs: &[sys::Proc]) -> LocalRun
     if let Some((info, _)) = st.tasks.iter().find(|(t, exec)| {
         t.name.eq_ignore_ascii_case(&tn) || {
             let e = exec.to_lowercase();
-            e.contains(&format!("{dir_l}\\run")) || e.contains(&format!("{dir_l}\\{HIDDEN_CMD}"))
+            e.contains(&format!("{dir_l}{}run", std::path::MAIN_SEPARATOR))
         }
     }) {
         r.task = Some(info.clone());
@@ -195,7 +268,7 @@ pub fn read_local(dir: &Path, st: &SystemState, procs: &[sys::Proc]) -> LocalRun
         }
     }
     r.processes = procs.iter().filter(|p| sys::path_in(&p.path, dir)).cloned().collect();
-    r.running = r.processes.iter().any(|p| p.name.eq_ignore_ascii_case("Runner.Listener.exe"))
+    r.running = r.processes.iter().any(|p| p.name.eq_ignore_ascii_case(LISTENER))
         || r.service.as_ref().map(|s| s.state == "Running" || s.state.contains("Pending")).unwrap_or(false);
     r.version = version(dir);
     r
@@ -230,8 +303,15 @@ pub fn next_folder(root: &Path) -> String {
     format!("runner-{}", max + 1)
 }
 
+#[cfg(windows)]
 pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
+}
+
+#[cfg(not(windows))]
+pub fn computer_name() -> String {
+    let name = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    std::fs::read_to_string("/proc/sys/kernel/hostname").ok().and_then(name).unwrap_or_else(|| "PC".into())
 }
 
 // ---------------------------------------------------------------- remote (GitHub) side
@@ -327,11 +407,32 @@ pub fn move_to_group(org: &str, group_id: u64, runner_id: u64) -> Result<(), Str
 
 // ---------------------------------------------------------------- start / stop
 
+#[cfg(windows)]
+const HIDDEN_BODY: &str = "@echo off\r\nrem Written by Runner Manager: starts the runner without a window and keeps its console output.\r\ncd /d \"%~dp0\"\r\nif not exist \"_diag\" mkdir \"_diag\"\r\necho [%DATE% %TIME%] Runner Manager: start >> \"%~dp0_diag\\console.log\"\r\ncall \"%~dp0run.cmd\" >> \"%~dp0_diag\\console.log\" 2>&1\r\necho [%DATE% %TIME%] Runner Manager: runner ended >> \"%~dp0_diag\\console.log\"\r\n";
+
+/// .path is the PATH from the registration; the runner's own service script reads it the same way.
+#[cfg(not(windows))]
+const HIDDEN_BODY: &str = r#"#!/bin/sh
+# Written by Runner Manager: starts the runner and keeps its console output.
+cd "$(dirname "$0")" || exit 1
+mkdir -p _diag
+if [ -f .path ]; then PATH=$(cat .path); export PATH; fi
+echo "[$(date)] Runner Manager: start" >> _diag/console.log
+./run.sh >> _diag/console.log 2>&1
+rc=$?
+echo "[$(date)] Runner Manager: runner ended ($rc)" >> _diag/console.log
+exit $rc
+"#;
+
 fn ensure_hidden_cmd(dir: &Path) -> Result<PathBuf, String> {
     let p = dir.join(HIDDEN_CMD);
-    let body = "@echo off\r\nrem Written by Runner Manager: starts the runner without a window and keeps its console output.\r\ncd /d \"%~dp0\"\r\nif not exist \"_diag\" mkdir \"_diag\"\r\necho [%DATE% %TIME%] Runner Manager: start >> \"%~dp0_diag\\console.log\"\r\ncall \"%~dp0run.cmd\" >> \"%~dp0_diag\\console.log\" 2>&1\r\necho [%DATE% %TIME%] Runner Manager: runner ended >> \"%~dp0_diag\\console.log\"\r\n";
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
-        std::fs::write(&p, body).map_err(|e| format!("{}: {e}", p.display()))?;
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(HIDDEN_BODY) {
+        std::fs::write(&p, HIDDEN_BODY).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     // keep the console log from growing without end
     let log = dir.join("_diag").join(CONSOLE_LOG);
@@ -341,10 +442,10 @@ fn ensure_hidden_cmd(dir: &Path) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+#[cfg(windows)]
 fn spawn_hidden(dir: &Path) -> Result<(), String> {
     let cmd = ensure_hidden_cmd(dir)?;
     let mut c = std::process::Command::new("cmd.exe");
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         c.creation_flags(sys::CREATE_NO_WINDOW | sys::CREATE_NEW_PROCESS_GROUP);
@@ -354,15 +455,27 @@ fn spawn_hidden(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn kill_dir_processes(dir: &Path) -> usize {
+/// In a session of its own, so the runner outlives this app.
+#[cfg(not(windows))]
+fn spawn_hidden(dir: &Path) -> Result<(), String> {
+    let cmd = ensure_hidden_cmd(dir)?;
+    let mut c = sys::hidden("setsid");
+    c.arg("--fork").arg(&cmd).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // setsid itself ends at once
+    c.status().map_err(|e| trf("run.spawn_failed", &[("e", &e)]))?;
+    Ok(())
+}
+
+/// `force` matters on Linux only: there a process is asked to end first.
+fn kill_dir_processes(dir: &Path, force: bool) -> usize {
     let procs: Vec<sys::Proc> = sys::processes().into_iter().filter(|p| sys::path_in(&p.path, dir)).collect();
     // the listener first, so run-helper.cmd sees exit code 1 and does not restart it
     let mut n = 0;
-    for p in procs.iter().filter(|p| p.name.eq_ignore_ascii_case("Runner.Listener.exe")) {
-        n += sys::kill(p.pid) as usize;
+    for p in procs.iter().filter(|p| p.name.eq_ignore_ascii_case(LISTENER)) {
+        n += sys::kill(p.pid, force) as usize;
     }
-    for p in procs.iter().filter(|p| !p.name.eq_ignore_ascii_case("Runner.Listener.exe")) {
-        n += sys::kill(p.pid) as usize;
+    for p in procs.iter().filter(|p| !p.name.eq_ignore_ascii_case(LISTENER)) {
+        n += sys::kill(p.pid, force) as usize;
     }
     n
 }
@@ -379,7 +492,52 @@ fn wait_until(mut f: impl FnMut() -> bool, secs: u64) -> bool {
 }
 
 fn listener_alive(dir: &Path) -> bool {
-    sys::processes().iter().any(|p| sys::path_in(&p.path, dir) && p.name.eq_ignore_ascii_case("Runner.Listener.exe"))
+    sys::processes().iter().any(|p| sys::path_in(&p.path, dir) && p.name.eq_ignore_ascii_case(LISTENER))
+}
+
+/// Ends the runner's processes and waits until the listener is gone.
+fn end_processes(dir: &Path) {
+    kill_dir_processes(dir, false);
+    let _gone = wait_until(|| !listener_alive(dir), 8);
+    #[cfg(not(windows))]
+    if !_gone {
+        kill_dir_processes(dir, true);
+        wait_until(|| !listener_alive(dir), 3);
+    }
+}
+
+#[cfg(windows)]
+fn start_service(name: &str) -> Result<(), String> {
+    sys::powershell_elevated(&format!("Start-Service -Name {}", ps_quote(name))).map(|_| ())
+}
+#[cfg(windows)]
+fn stop_service(name: &str) -> Result<(), String> {
+    sys::powershell_elevated(&format!("Stop-Service -Name {} -Force", ps_quote(name))).map(|_| ())
+}
+#[cfg(windows)]
+fn start_task(name: &str) -> Result<(), String> {
+    sys::powershell_ok(&format!("Start-ScheduledTask -TaskName {}", ps_quote(name))).map(|_| ())
+}
+#[cfg(windows)]
+fn stop_task(name: &str) -> Result<(), String> {
+    sys::powershell_ok(&format!("Stop-ScheduledTask -TaskName {}", ps_quote(name))).map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn start_service(_name: &str) -> Result<(), String> {
+    Err(tr("linux.no_service"))
+}
+#[cfg(not(windows))]
+fn stop_service(_name: &str) -> Result<(), String> {
+    Err(tr("linux.no_service"))
+}
+#[cfg(not(windows))]
+fn start_task(name: &str) -> Result<(), String> {
+    systemctl_ok(&["start", name])
+}
+#[cfg(not(windows))]
+fn stop_task(name: &str) -> Result<(), String> {
+    systemctl_ok(&["stop", name])
 }
 
 pub fn start(dir: &Path) -> Result<String, String> {
@@ -394,12 +552,12 @@ pub fn start(dir: &Path) -> Result<String, String> {
     match r.mode.as_str() {
         "service" => {
             let s = r.service.unwrap();
-            sys::powershell_elevated(&format!("Start-Service -Name {}", ps_quote(&s.name)))?;
+            start_service(&s.name)?;
             Ok(trf("run.service_started", &[("name", &s.name)]))
         }
         "logon" => {
             let t = r.task.unwrap();
-            sys::powershell_ok(&format!("Start-ScheduledTask -TaskName {}", ps_quote(&t.name)))?;
+            start_task(&t.name)?;
             if !wait_until(|| listener_alive(dir), 15) {
                 // the task may be disabled or its action broken: start it directly instead
                 spawn_hidden(dir)?;
@@ -419,19 +577,19 @@ pub fn stop(dir: &Path) -> Result<String, String> {
     let r = read_local(dir, &st, &sys::processes());
     if let Some(s) = r.service.as_ref() {
         if s.state != "Stopped" {
-            sys::powershell_elevated(&format!("Stop-Service -Name {} -Force", ps_quote(&s.name)))?;
+            stop_service(&s.name)?;
         }
         return Ok(trf("run.service_stopped", &[("name", &s.name)]));
     }
     if let Some(t) = r.task.as_ref() {
         if t.state == "Running" {
-            let _ = sys::powershell_ok(&format!("Stop-ScheduledTask -TaskName {}", ps_quote(&t.name)));
+            let _ = stop_task(&t.name);
         }
     }
-    kill_dir_processes(dir);
+    kill_dir_processes(dir, false);
     wait_until(|| !listener_alive(dir), 8);
     if listener_alive(dir) {
-        kill_dir_processes(dir);
+        kill_dir_processes(dir, true);
     }
     Ok(tr("run.stopped"))
 }
@@ -448,6 +606,7 @@ pub struct ServiceOpts {
     pub delayed: bool,
 }
 
+#[cfg(windows)]
 fn register_logon_task(dir: &Path, folder: &str) -> Result<(), String> {
     ensure_hidden_cmd(dir)?;
     let script = format!(
@@ -467,6 +626,7 @@ Register-ScheduledTask -TaskName {name} -Action $action -Trigger $trigger -Princ
     sys::powershell_ok(&script).map(|_| ())
 }
 
+#[cfg(windows)]
 fn remove_task(name: &str) -> Result<(), String> {
     sys::powershell_ok(&format!(
         "$t = Get-ScheduledTask -TaskName {n} -ErrorAction SilentlyContinue\nif ($t) {{ Stop-ScheduledTask -TaskName {n} -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName {n} -Confirm:$false }}",
@@ -476,6 +636,7 @@ fn remove_task(name: &str) -> Result<(), String> {
 }
 
 /// The C# that grants "Log on as a service" to an account (what config.cmd does for its service).
+#[cfg(windows)]
 const LSA_GRANT: &str = r#"
 Add-Type -TypeDefinition @'
 using System;
@@ -509,6 +670,7 @@ pub fn service_name(scope: &Scope, runner_name: &str) -> String {
     n
 }
 
+#[cfg(windows)]
 fn install_service(dir: &Path, r: &LocalRunner, o: &ServiceOpts, start_now: bool) -> Result<String, String> {
     let scope = r.scope.as_ref().ok_or_else(|| tr("run.no_scope"))?;
     let name = service_name(scope, &r.name);
@@ -572,6 +734,7 @@ if ($res.ReturnValue -ne 0) {{ throw ({acc_err}.Replace('{{code}}', "$($res.Retu
     Ok(name)
 }
 
+#[cfg(windows)]
 fn remove_service(dir: &Path, name: &str) -> Result<(), String> {
     sys::powershell_elevated(&format!(
         "$s = Get-Service -Name {n} -ErrorAction SilentlyContinue\nif ($s) {{ if ($s.Status -ne 'Stopped') {{ Stop-Service -Name {n} -Force }}; & sc.exe delete {n} | Out-Null }}",
@@ -579,6 +742,53 @@ fn remove_service(dir: &Path, name: &str) -> Result<(), String> {
     ))?;
     let _ = std::fs::remove_file(dir.join(".service"));
     Ok(())
+}
+
+/// The systemd user unit for "at sign-in". systemd reads % in paths as a placeholder.
+#[cfg(not(windows))]
+fn unit_text(dir: &Path, folder: &str, script: &Path) -> String {
+    let path = |p: &Path| p.to_string_lossy().replace('%', "%%");
+    let quoted = path(script).replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$");
+    format!(
+        "[Unit]\nDescription=GitHub Actions Runner {folder} (Runner Manager)\n\n[Service]\nWorkingDirectory={}\nExecStart=\"{quoted}\"\nRestart=on-failure\nRestartSec=60\n\n[Install]\nWantedBy=default.target\n",
+        path(dir)
+    )
+}
+
+#[cfg(not(windows))]
+fn register_logon_task(dir: &Path, folder: &str) -> Result<(), String> {
+    let script = ensure_hidden_cmd(dir)?;
+    let units = unit_dir().ok_or_else(|| tr("linux.no_home"))?;
+    let name = task_name(folder);
+    std::fs::create_dir_all(&units).map_err(|e| format!("{}: {e}", units.display()))?;
+    let file = units.join(&name);
+    std::fs::write(&file, unit_text(dir, folder, &script)).map_err(|e| format!("{}: {e}", file.display()))?;
+    systemctl_ok(&["daemon-reload"])?;
+    systemctl_ok(&["enable", &name])
+}
+
+#[cfg(not(windows))]
+fn remove_task(name: &str) -> Result<(), String> {
+    let _ = systemctl(&["disable", "--now", name]);
+    if let Some(units) = unit_dir() {
+        let file = units.join(name);
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", file.display())),
+            _ => {}
+        }
+    }
+    let _ = systemctl(&["daemon-reload"]);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn install_service(_dir: &Path, _r: &LocalRunner, _o: &ServiceOpts, _start_now: bool) -> Result<String, String> {
+    Err(tr("linux.no_service"))
+}
+
+#[cfg(not(windows))]
+fn remove_service(_dir: &Path, _name: &str) -> Result<(), String> {
+    Err(tr("linux.no_service"))
 }
 
 /// Tears down whatever makes the runner start (task, service) and stops it.
@@ -589,8 +799,7 @@ fn teardown(dir: &Path, r: &LocalRunner) -> Result<(), String> {
     if let Some(s) = &r.service {
         remove_service(dir, &s.name)?;
     }
-    kill_dir_processes(dir);
-    wait_until(|| !listener_alive(dir), 8);
+    end_processes(dir);
     Ok(())
 }
 
@@ -600,7 +809,7 @@ fn apply_mode(dir: &Path, r: &LocalRunner, mode: &str, svc: &ServiceOpts, start_
         "logon" => {
             register_logon_task(dir, &r.folder)?;
             if start_now {
-                sys::powershell_ok(&format!("Start-ScheduledTask -TaskName {}", ps_quote(&task_name(&r.folder))))?;
+                start_task(&task_name(&r.folder))?;
                 wait_until(|| listener_alive(dir), 15);
             }
             Ok(tr("run.mode_logon"))
@@ -649,10 +858,17 @@ fn strip_ansi(s: &str) -> String {
 /// Runs config.cmd in a runner folder; its output goes to `progress` line by line. Arguments
 /// listed in `secret_args` (tokens) are never echoed.
 fn config_cmd(dir: &Path, args: &[String], progress: Progress) -> Result<(), String> {
-    let mut c = sys::hidden("cmd.exe");
-    c.arg("/c").arg(dir.join("config.cmd")).args(args).current_dir(dir);
+    #[cfg(windows)]
+    let mut c = {
+        let mut c = sys::hidden("cmd.exe");
+        c.arg("/c").arg(dir.join(CONFIG_SCRIPT));
+        c
+    };
+    #[cfg(not(windows))]
+    let mut c = sys::hidden(dir.join(CONFIG_SCRIPT));
+    c.args(args).current_dir(dir);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("config.cmd: {e}"))?;
+    let mut child = c.spawn().map_err(|e| format!("{CONFIG_SCRIPT}: {e}"))?;
     let err = child.stderr.take();
     let err_thread = std::thread::spawn(move || {
         let mut s = String::new();
@@ -749,7 +965,7 @@ pub fn valid_folder(n: &str) -> bool {
     !n.is_empty() && n.len() <= 64 && n != "." && n != ".." && n.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
-// ---------------------------------------------------------------- runner package (zip)
+// ---------------------------------------------------------------- runner package (zip, tar.gz on Linux)
 
 #[derive(Serialize, Clone)]
 pub struct Package {
@@ -759,7 +975,11 @@ pub struct Package {
 }
 
 pub fn version_of_zip(name: &str) -> String {
-    name.trim_start_matches("actions-runner-win-x64-").trim_end_matches(".zip").to_string()
+    name.trim_start_matches(PKG_PREFIX).trim_end_matches(PKG_SUFFIX).to_string()
+}
+
+pub fn is_package_file(name: &str) -> bool {
+    name.starts_with(PKG_PREFIX) && name.ends_with(PKG_SUFFIX)
 }
 
 fn cmp_versions(a: &str, b: &str) -> std::cmp::Ordering {
@@ -773,7 +993,7 @@ pub fn local_packages(root: &Path) -> Vec<Package> {
             rd.filter_map(|e| e.ok())
                 .filter_map(|e| {
                     let n = e.file_name().to_string_lossy().to_string();
-                    (n.starts_with("actions-runner-win-x64-") && n.ends_with(".zip")).then(|| Package {
+                    is_package_file(&n).then(|| Package {
                         version: version_of_zip(&n),
                         size: e.metadata().map(|m| m.len()).unwrap_or(0),
                         file: n,
@@ -797,7 +1017,7 @@ pub fn latest_package() -> Result<Latest, String> {
     let v = gh::get("repos/actions/runner/releases/latest")?;
     let asset = v["assets"]
         .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str().map(|n| n.starts_with("actions-runner-win-x64-") && n.ends_with(".zip")).unwrap_or(false)))
+        .and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(is_package_file)))
         .ok_or_else(|| tr("pkg.no_asset"))?;
     Ok(Latest {
         version: version_of_zip(asset["name"].as_str().unwrap_or("")),
@@ -812,14 +1032,14 @@ pub fn download_latest(root: &Path, progress: Progress) -> Result<PathBuf, Strin
         return Err(tr("pkg.bad_url"));
     }
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let target = root.join(format!("actions-runner-win-x64-{}.zip", l.version));
+    let target = root.join(format!("{PKG_PREFIX}{}{PKG_SUFFIX}", l.version));
     if target.is_file() && std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0) == l.size && l.size > 0 {
         progress(&trf("pkg.already", &[("version", &l.version)]));
         return Ok(target);
     }
     progress(&trf("pkg.downloading", &[("version", &l.version), ("mb", &(l.size / 1_048_576))]));
     let resp = ureq::get(&l.url).call().map_err(|e| trf("pkg.dl_failed", &[("e", &e)]))?;
-    let part = target.with_extension("zip.part");
+    let part = root.join(format!("{PKG_PREFIX}{}{PKG_SUFFIX}.part", l.version));
     let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     let mut rd = resp.into_reader();
     let mut buf = vec![0u8; 256 * 1024];
@@ -846,6 +1066,7 @@ pub fn download_latest(root: &Path, progress: Progress) -> Result<PathBuf, Strin
     Ok(target)
 }
 
+#[cfg(windows)]
 fn extract(zip_path: &Path, dir: &Path, progress: Progress) -> Result<(), String> {
     progress(&trf("pkg.extracting", &[("file", &zip_path.file_name().unwrap_or_default().to_string_lossy())]));
     let f = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
@@ -865,6 +1086,20 @@ fn extract(zip_path: &Path, dir: &Path, progress: Progress) -> Result<(), String
         }
     }
     Ok(())
+}
+
+/// tar keeps the links and the x bits.
+#[cfg(not(windows))]
+fn extract(package: &Path, dir: &Path, progress: Progress) -> Result<(), String> {
+    progress(&trf("pkg.extracting", &[("file", &package.file_name().unwrap_or_default().to_string_lossy())]));
+    let mut c = sys::hidden("tar");
+    c.arg("-xzf").arg(package).arg("-C").arg(dir);
+    let o = sys::run(c, None)?;
+    if o.ok {
+        Ok(())
+    } else {
+        Err(trf("pkg.corrupt", &[("e", &o.text())]))
+    }
 }
 
 // ---------------------------------------------------------------- create / edit / delete
@@ -956,8 +1191,12 @@ pub fn reconfigure(dir: &Path, o: &EditOpts, progress: Progress) -> Result<Strin
     if let Some(s) = &r.service {
         remove_service(dir, &s.name)?;
     }
-    kill_dir_processes(dir);
-    wait_until(|| !listener_alive(dir), 8);
+    // systemd would start the runner again
+    #[cfg(not(windows))]
+    if let Some(t) = r.task.as_ref().filter(|t| t.state == "Running") {
+        let _ = stop_task(&t.name);
+    }
+    end_processes(dir);
     unregister(dir, &scope, progress)?;
     if let Err(e) = register(dir, &scope, &o.reg, progress) {
         return Err(trf("edit.unregistered_now", &[("e", &e)]));
@@ -967,7 +1206,7 @@ pub fn reconfigure(dir: &Path, o: &EditOpts, progress: Progress) -> Result<Strin
         install_service(dir, &r2, &svc, was_running)?;
     } else if was_running {
         if mode == "logon" {
-            let _ = sys::powershell_ok(&format!("Start-ScheduledTask -TaskName {}", ps_quote(&task_name(&r2.folder))));
+            let _ = start_task(&task_name(&r2.folder));
             if !wait_until(|| listener_alive(dir), 15) {
                 spawn_hidden(dir)?;
             }
@@ -1016,7 +1255,7 @@ pub fn delete(dir: &Path, o: &DeleteOpts, progress: Progress) -> Result<String, 
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
                 Err(e) => {
                     last = e.to_string();
-                    kill_dir_processes(dir);
+                    kill_dir_processes(dir, true);
                     false
                 }
             },
@@ -1101,7 +1340,7 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert_eq!(version_of_zip("actions-runner-win-x64-2.338.2.zip"), "2.338.2");
+        assert_eq!(version_of_zip(&format!("{PKG_PREFIX}2.338.2{PKG_SUFFIX}")), "2.338.2");
         assert_eq!(cmp_versions("2.338.2", "2.40.0"), std::cmp::Ordering::Greater);
     }
 
@@ -1128,6 +1367,50 @@ mod tests {
         assert_eq!(read_env(&d), v);
         assert!(write_env(&d, &[("bad key".into(), "x".into())]).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A made-up runner package goes through unpacking, registering, starting and stopping.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_linux_runner_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("rm run {}", std::process::id())); // with spaces
+        let (src, dir) = (d.join("src"), d.join("runner-1"));
+        std::fs::create_dir_all(src.join("bin")).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy("/bin/sleep", src.join("bin").join(LISTENER)).unwrap();
+        let script = |name: &str, text: &str| {
+            std::fs::write(src.join(name), text).unwrap();
+            std::fs::set_permissions(src.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(CONFIG_SCRIPT, "#!/bin/sh\necho \"args: $*\"\n[ \"$1\" = bad ] && { echo 'An error' >&2; exit 1; }\nexit 0\n");
+        script("run.sh", "#!/bin/sh\necho listening\n./bin/Runner.Listener 60\n");
+        let package = d.join(format!("{PKG_PREFIX}1.2.3{PKG_SUFFIX}"));
+        let ok = std::process::Command::new("tar").arg("-czf").arg(&package).arg("-C").arg(&src).arg(".").status();
+        assert!(ok.unwrap().success());
+        assert_eq!(local_packages(&d)[0].version, "1.2.3");
+
+        extract(&package, &dir, &|_| {}).unwrap();
+        assert!(is_runner_dir(&dir));
+        let lines = std::cell::RefCell::new(Vec::new());
+        config_cmd(&dir, &["a b".into()], &|l| lines.borrow_mut().push(l.to_string())).unwrap();
+        assert_eq!(*lines.borrow(), ["args: a b"]);
+        assert_eq!(config_cmd(&dir, &["bad".into()], &|_| {}), Err("An error".into()));
+
+        spawn_hidden(&dir).unwrap();
+        assert!(wait_until(|| listener_alive(&dir), 5));
+        assert!(read_local(&dir, &SystemState::default(), &sys::processes()).running);
+        end_processes(&dir);
+        assert!(!listener_alive(&dir));
+        assert!(std::fs::read_to_string(dir.join("_diag").join(CONSOLE_LOG)).unwrap().contains("listening"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn unit_quotes_paths() {
+        let u = unit_text(Path::new("/a b/100%"), "runner-1", Path::new("/a b/100%/run-hidden.sh"));
+        assert!(u.contains("WorkingDirectory=/a b/100%%\nExecStart=\"/a b/100%%/run-hidden.sh\"\n"), "{u}");
     }
 
     #[test]
