@@ -21,6 +21,7 @@ pub fn main() -> Result<(), String> {
     let mut app = App::demo();
     app.look.appearance = if arg(5, "dark") == "light" { Mode::Light } else { Mode::Dark };
     app.look.wallpaper = arg(6, &app.look.wallpaper);
+    app.cfg.show_lab = arg(1, "").starts_with("look");
     match arg(1, "runners").as_str() {
         "runners" => {}
         "vars" => app.go(Page::Vars),

@@ -13,7 +13,7 @@ use crate::{i18n, pages, sys, task};
 use rust_glass::context::HostCommand;
 use rust_glass::input::Key;
 use rust_glass::prelude::{
-    nav_list, region, vec2, ComboBox, Context, FrameInfo, Icon, Id, Panel, Rect, Segmented, Spinner, TextStyle, Ui, Weight,
+    nav_list, region, vec2, ComboBox, Context, FrameInfo, Icon, Id, Panel, Rect, Segmented, Sense, Spinner, TextStyle, Ui, Weight,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -28,6 +28,10 @@ pub enum Page {
     Settings,
 }
 const PAGES: [Page; 4] = [Page::Runners, Page::Vars, Page::Look, Page::Settings];
+/// So many clicks on the version show or hide the page "Appearance" ...
+const LAB_CLICKS: u32 = 7;
+/// ... with at most this many seconds between two of them.
+const LAB_PAUSE: f64 = 1.5;
 /// How strongly the background color covers an image of the user.
 const IMAGE_VEIL: f32 = 0.42;
 
@@ -87,6 +91,9 @@ pub struct App {
     /// The system's appearance, for `Mode::Auto`; `None` where it is unknown.
     system_dark: Option<bool>,
     system_due: f64,
+
+    /// Clicks on the version so far, and when the last one was.
+    lab_clicks: (u32, f64),
 
     /// Closes the window after this frame.
     pub quit: bool,
@@ -290,6 +297,22 @@ impl App {
         }
     }
 
+    /// Shows the hidden page "Appearance" in the sidebar, or hides it again. This is kept.
+    fn toggle_lab(&mut self) {
+        self.cfg.show_lab = !self.cfg.show_lab;
+        if self.cfg.show_lab {
+            self.go(Page::Look);
+        } else if self.page == Page::Look {
+            self.go(Page::Settings);
+        }
+        self.toast(t(if self.cfg.show_lab { "look.lab_on" } else { "look.lab_off" }));
+        if !self.demo {
+            if let Err(e) = config::save(&self.cfg) {
+                self.toast_err(e);
+            }
+        }
+    }
+
     pub fn dark(&self) -> bool {
         self.look.dark(self.system_dark.unwrap_or(true))
     }
@@ -478,14 +501,22 @@ impl App {
 
         ui.bottom(|ui| self.sidebar_foot(ui));
 
-        let labels = [t("nav.runners"), t("nav.vars"), t("nav.look"), t("nav.settings")];
-        let icons = [Icon::Layers, Icon::Sliders, Icon::Palette, Icon::Gear];
-        let items: [_; 4] = std::array::from_fn(|i| (icons[i], &*labels[i]));
-        let mut i = PAGES.iter().position(|p| *p == self.page).unwrap_or(0);
+        let pages: Vec<Page> = PAGES.into_iter().filter(|p| *p != Page::Look || self.cfg.show_lab).collect();
+        let labels: Vec<(Icon, String)> = pages
+            .iter()
+            .map(|p| match p {
+                Page::Runners => (Icon::Layers, t("nav.runners")),
+                Page::Vars => (Icon::Sliders, t("nav.vars")),
+                Page::Look => (Icon::Palette, t("nav.look")),
+                Page::Settings => (Icon::Gear, t("nav.settings")),
+            })
+            .collect();
+        let items: Vec<(Icon, &str)> = labels.iter().map(|(i, s)| (*i, s.as_str())).collect();
+        let mut i = pages.iter().position(|p| *p == self.page).unwrap_or(0);
         ui.spacing = 2.0; // as nav_list sets it, so `first` is its first row
         let first = Rect::from_min_size(ui.next_pos(), vec2(ui.available_width(), 38.0));
         if nav_list(ui, &mut i, &items) {
-            self.go(PAGES[i]);
+            self.go(pages[i]);
         } else if self.detail.is_some() && ui.ctx.input.pressed && ui.ctx.input.pointer.is_some_and(|p| first.contains(p)) {
             // "Runners" again leads from a runner's detail back to the list
             self.detail = None;
@@ -525,7 +556,17 @@ impl App {
             self.set_language(LANGS[lang].0);
             ui.ctx.request_relayout();
         }
-        ui.caption(&format!("v{}", self.info.version));
+        // no hint that it can be clicked
+        let version = ui.caption(&format!("v{}", self.info.version));
+        if ui.interact(Id::new("version"), version.rect, Sense::Click).clicked() {
+            let (n, last) = self.lab_clicks;
+            let n = if self.now - last <= LAB_PAUSE { n + 1 } else { 1 };
+            self.lab_clicks = (n % LAB_CLICKS, self.now);
+            if n == LAB_CLICKS {
+                self.toggle_lab();
+                ui.ctx.request_repaint();
+            }
+        }
     }
 }
 
@@ -571,6 +612,14 @@ impl rust_glass::App for App {
         self.poll(ctx);
         if ctx.input.modifiers.command && ctx.input.take_key(Key::Char('r')) {
             self.refresh_all();
+            ctx.request_repaint();
+        }
+        if ctx.input.modifiers.command
+            && ctx.input.modifiers.shift
+            && ctx.input.key_once(Key::Char('l'))
+            && ctx.input.take_key(Key::Char('l'))
+        {
+            self.toggle_lab();
             ctx.request_repaint();
         }
 
@@ -634,6 +683,35 @@ mod tests {
         assert!(app.quit);
         let op = app.op.as_ref().unwrap();
         assert_eq!(op.lines(), ["line"]);
+    }
+
+    #[test]
+    fn seven_clicks_on_the_version_show_the_lab() {
+        use rust_glass::input::Event;
+        let mut ctx = Context::new();
+        let mut app = App::demo();
+        rust_glass::App::setup(&mut app, &mut ctx);
+        let mut time = 0.0;
+        let mut send = |app: &mut App, events: &[Event]| {
+            time += 0.05;
+            ctx.begin_frame(vec2(1320.0, 860.0), 1.0, time, events);
+            rust_glass::App::update(app, &mut ctx, &FrameInfo::default());
+            ctx.end_frame();
+        };
+        (0..10).for_each(|_| send(&mut app, &[]));
+        // the last line of the sidebar
+        let at = vec2(44.0, 821.0);
+        for shown in [true, false] {
+            for i in 0..7 {
+                assert_eq!(app.cfg.show_lab, !shown, "click {i}");
+                send(&mut app, &[Event::PointerMoved(at)]);
+                send(&mut app, &[Event::PointerDown]);
+                send(&mut app, &[Event::PointerUp]);
+            }
+            send(&mut app, &[]);
+            assert_eq!(app.cfg.show_lab, shown);
+            assert_eq!(app.page, if shown { Page::Look } else { Page::Settings });
+        }
     }
 
     #[test]

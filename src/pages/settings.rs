@@ -1,4 +1,4 @@
-//! Settings: folder, refresh, language, watched scopes, GitHub CLI, runner package, admin, about.
+//! Settings: folder, refresh, language, watched scopes, appearance, GitHub CLI, runner package, admin, about.
 
 use super::vars::{card_head, field, kind_name, trash, ScopeInput};
 use crate::app::same_scope;
@@ -50,6 +50,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.spacing = 16.0;
         widgets::page_head(ui, &t("nav.settings"), &format!("Runner Manager {}", app.info.version), |_| {});
         ui.card(|ui| general(app, &mut st, ui, &mut action));
+        super::look::card(app, ui);
 
         let columns = if ui.available_width() >= 760.0 { 2 } else { 1 };
         // both cards as high as the higher one, measured in the frame before

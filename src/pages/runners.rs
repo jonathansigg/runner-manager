@@ -285,7 +285,7 @@ fn chips(ui: &mut Ui, r: &RemoteRunner) {
     ui.horizontal(|ui| {
         ui.spacing = 6.0;
         for custom in [false, true] {
-            let (color, hint) = if custom { (colors::ACCENT, "labels.custom") } else { (NEUTRAL, "labels.default") };
+            let (color, hint) = if custom { (colors::ACCENT_TEXT, "labels.custom") } else { (NEUTRAL, "labels.default") };
             for name in labels_of(r, custom) {
                 pill(ui, &name, color).on_hover_text(ui, &t(hint));
             }
@@ -1225,7 +1225,7 @@ impl Logs {
                 for (a, b) in matches(text, &find) {
                     let (x, end) = (l.caret(a).0, l.caret(b).0);
                     let mark = Rect { min: vec2(r.min.x + x, r.min.y + 1.0), max: vec2(r.min.x + end, r.max.y - 1.0) };
-                    p.fill(mark, 3.0, colors::ACCENT_2.alpha(0.4));
+                    p.fill(mark, 3.0, colors::ACCENT.alpha(0.4));
                 }
                 p.text(vec2(r.min.x, r.center().y - l.size.y * 0.5), &l, color);
             }

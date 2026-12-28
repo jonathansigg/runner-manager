@@ -114,6 +114,10 @@ impl Look {
         theme.regular = self.controls.material;
         theme.thick = self.panels.material;
         theme.lens = self.thumbs.material;
+        // Thumbs lie on top of their label. The upper ends have no slider, and those of the
+        // thicker presets would dim the text of the selected segment.
+        theme.lens.light_range.1 = Material::LENS.light_range.1;
+        theme.lens.dark_range.1 = Material::LENS.dark_range.1;
     }
 }
 

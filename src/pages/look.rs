@@ -1,5 +1,6 @@
 //! Appearance: light or dark, wallpaper, the numbers of the glass, export and import. The page
-//! edits `App::look`; every change shows in the next frame.
+//! edits `App::look`; every change shows in the next frame. It is hidden, see `App::toggle_lab`;
+//! the settings show `card`, with light or dark and the wallpaper.
 
 use super::vars::{card_head, field};
 use crate::app::mode_choice;
@@ -123,7 +124,35 @@ fn run(app: &mut App, ui: &mut Ui, action: Action) {
 
 // ---------------------------------------------------------------- general
 
+/// Light or dark and the wallpaper, for the page "Settings".
+pub fn card(app: &mut App, ui: &mut Ui) {
+    let mut st = std::mem::take(&mut app.look_ui);
+    let mut look = app.look.clone();
+    let mut action = None;
+    ui.card(|ui| {
+        ui.subheading(&t("nav.look"));
+        basics(app, &mut st, &mut look, ui, &mut action);
+    });
+    app.look_ui = st;
+    if app.look != look {
+        app.set_look(look);
+        ui.ctx.request_repaint();
+    }
+    if let Some(a) = action {
+        run(app, ui, a);
+        ui.ctx.request_repaint();
+    }
+}
+
 fn general(app: &App, st: &mut State, look: &mut Look, ui: &mut Ui, action: &mut Option<Action>) {
+    basics(app, st, look, ui, action);
+    field(ui, &t("look.tint"), "", |ui| {
+        let w = ui.available_width();
+        ui.add(Slider::new(&mut look.glass_tint, TINT_RANGE.0..=TINT_RANGE.1).width(w));
+    });
+}
+
+fn basics(app: &App, st: &mut State, look: &mut Look, ui: &mut Ui, action: &mut Option<Action>) {
     ui.spacing = 16.0;
     let columns = if ui.available_width() >= 480.0 { 2 } else { 1 };
     ui.grid(columns, 16.0, |ui, column| {
@@ -167,10 +196,6 @@ fn general(app: &App, st: &mut State, look: &mut Look, ui: &mut Ui, action: &mut
             });
         });
     }
-    field(ui, &t("look.tint"), "", |ui| {
-        let w = ui.available_width();
-        ui.add(Slider::new(&mut look.glass_tint, TINT_RANGE.0..=TINT_RANGE.1).width(w));
-    });
 }
 
 // ---------------------------------------------------------------- lens

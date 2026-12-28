@@ -147,7 +147,8 @@ pub fn render(name: &str, dark: bool) -> Picture {
     Picture { width: w, height: h, rgba }
 }
 
-/// Glossy bands that cross the window. `x` goes from 0 to 1.6, `y` from 0 to 1.
+/// Soft, wide bands in one blue-grey hue, barely apart from the ground, so the window looks calm
+/// and even. `x` goes from 0 to 1.6, `y` from 0 to 1.
 fn ribbons(x: f32, y: f32, dark: bool) -> Rgb {
     struct Band {
         y: f32,
@@ -156,44 +157,27 @@ fn ribbons(x: f32, y: f32, dark: bool) -> Rgb {
         speed: f32,
         phase: f32,
         width: f32,
-        dark: (u32, u32),
-        light: (u32, u32),
+        /// How much of the band's color shows.
+        amount: f32,
     }
     #[rustfmt::skip]
-    const BANDS: [Band; 6] = [
-        Band { y: 0.16, slope: -0.10, bow: 0.10, speed: 2.3, phase: 0.4, width: 0.085, dark: (0x17131F, 0x3A2A4C), light: (0xDCD3EE, 0xF8F4FF) },
-        Band { y: 0.95, slope: -0.42, bow: 0.09, speed: 2.0, phase: 2.2, width: 0.105, dark: (0x24101E, 0x6B1F49), light: (0xF3C9DD, 0xFFF1F7) },
-        Band { y: 0.30, slope:  0.34, bow: 0.12, speed: 1.7, phase: 4.0, width: 0.070, dark: (0x101722, 0x2B4159), light: (0xCBDDEE, 0xF3F9FF) },
-        Band { y: 0.72, slope: -0.22, bow: 0.13, speed: 2.6, phase: 5.3, width: 0.060, dark: (0x2A160E, 0x703A24), light: (0xF8D6BF, 0xFFF5EC) },
-        Band { y: 0.02, slope:  0.46, bow: 0.08, speed: 2.1, phase: 1.1, width: 0.050, dark: (0x220E1C, 0x7C2454), light: (0xF4C6DB, 0xFFF0F7) },
-        Band { y: 1.02, slope: -0.05, bow: 0.10, speed: 1.9, phase: 3.1, width: 0.095, dark: (0x12141B, 0x343A4B), light: (0xD3D8E5, 0xF8FAFF) },
+    const BANDS: [Band; 4] = [
+        Band { y: 0.14, slope:  0.10, bow: 0.09, speed: 2.1, phase: 0.4, width: 0.13, amount: 0.60 },
+        Band { y: 0.86, slope: -0.34, bow: 0.10, speed: 1.8, phase: 2.2, width: 0.16, amount: 0.75 },
+        Band { y: 0.34, slope:  0.30, bow: 0.11, speed: 1.6, phase: 4.0, width: 0.12, amount: 0.50 },
+        Band { y: 1.02, slope: -0.08, bow: 0.09, speed: 1.9, phase: 3.1, width: 0.14, amount: 0.60 },
     ];
-    let mut c = if dark {
-        mix(hex(0x17151D), hex(0x0B0C11), x * 0.35 + y * 0.6)
-    } else {
-        mix(hex(0xF7F4F8), hex(0xE4E6EF), x * 0.3 + y * 0.6)
-    };
-    let px = 1.2 / SIZE.1 as f32;
+    let (from, to, band) = if dark { (0x17242C, 0x111B22, 0x1E333D) } else { (0xF1F6F8, 0xDFE8ED, 0xFBFEFF) };
+    let mut c = mix(hex(from), hex(to), x * 0.3 + y * 0.6);
     for b in &BANDS {
         let a = x * b.speed + b.phase;
         let mid = b.y + b.slope * (x - 0.1) + b.bow * a.sin();
         let steep = b.slope + b.bow * b.speed * a.cos();
-        let lean = (1.0 + steep * steep).sqrt();
-        let w = b.width * (1.0 + 0.35 * (x * 1.3 + b.phase * 2.0).sin());
-        // from -1 at the upper edge to 1 at the lower one
-        let d = (y - mid) / (w * lean);
-        let below = (y - 0.035 - mid) / (w * lean);
-        let shadow = step(1.55, 0.7, below.abs()) * if dark { 0.55 } else { 0.10 };
-        c = c.map(|v| v * (1.0 - shadow));
-        let inside = step(1.0 + px / w, 1.0 - px / w, d.abs());
-        if inside > 0.0 {
-            let (low, high) = if dark { b.dark } else { b.light };
-            let lit = (0.5 - 0.5 * d).clamp(0.0, 1.0).powf(1.4) * (0.75 + 0.25 * (x * 2.1 + b.phase).sin());
-            let mut r = mix(hex(low), hex(high), lit);
-            let gloss = (-((d + 0.52) / 0.13).powi(2)).exp() + 0.35 * (-((d - 0.72) / 0.10).powi(2)).exp();
-            r = mix(r, [1.0; 3], gloss * if dark { 0.14 } else { 0.75 });
-            c = mix(c, r, inside);
-        }
+        let w = b.width * (1.0 + 0.25 * (x * 1.3 + b.phase * 2.0).sin()) * (1.0 + steep * steep).sqrt();
+        // from -1 at the upper edge to 1 at the lower one: a soft fold above, fading out below
+        let d = (y - mid) / w;
+        let shape = step(-1.0, -0.72, d) * step(1.0, -0.72, d);
+        c = mix(c, hex(band), shape * b.amount);
     }
     c
 }
@@ -203,16 +187,16 @@ fn mesh(x: f32, y: f32, dark: bool) -> Rgb {
     // center, reach, dark color, light color
     #[rustfmt::skip]
     const SPOTS: [(f32, f32, f32, u32, u32); 6] = [
-        (0.10, 0.05, 0.62, 0x6A2F1B, 0xFFD9C2),
-        (1.45, 0.02, 0.70, 0x6E1846, 0xFFC9E0),
-        (0.80, 0.42, 0.50, 0x241B45, 0xE4DAFF),
-        (0.20, 0.98, 0.62, 0x5A1640, 0xFBD0E6),
+        (0.10, 0.05, 0.62, 0x164A52, 0xCDEBEA),
+        (1.45, 0.02, 0.70, 0x1B3A66, 0xCCDFF8),
+        (0.80, 0.42, 0.50, 0x1E2748, 0xDCE2FB),
+        (0.20, 0.98, 0.62, 0x123F3A, 0xD0EFE2),
         (1.05, 1.02, 0.55, 0x12334A, 0xCDE6F7),
-        (1.60, 0.72, 0.48, 0x4A2A18, 0xFFE6CC),
+        (1.60, 0.72, 0.48, 0x1F4538, 0xDDF2E4),
     ];
     // a gentle warp, so the clouds are not round
     let (u, v) = (x + 0.10 * (y * 4.1 + 0.6).sin(), y + 0.09 * (x * 3.7 + 1.9).sin());
-    let mut c = if dark { hex(0x101016) } else { hex(0xF3F1F6) };
+    let mut c = if dark { hex(0x0E1318) } else { hex(0xF0F4F7) };
     for (cx, cy, reach, d, l) in SPOTS {
         let r2 = ((u - cx).powi(2) + (v - cy).powi(2)) / (reach * reach);
         c = mix(c, hex(if dark { d } else { l }), (-2.4 * r2).exp() * 0.92);
@@ -223,11 +207,11 @@ fn mesh(x: f32, y: f32, dark: bool) -> Rgb {
 /// Layers of hills in a haze.
 fn dunes(x: f32, y: f32, dark: bool) -> Rgb {
     const LAYERS: usize = 6;
-    let sky = if dark { (0x1A1524, 0x43203A) } else { (0xEEF1FA, 0xFFE9E2) };
-    let hill = if dark { (0x4A2440, 0x0D0E14) } else { (0xFBE3E4, 0xD5DAE8) };
+    let sky = if dark { (0x111B26, 0x1D4048) } else { (0xEAF2FA, 0xE3F3F1) };
+    let hill = if dark { (0x1F4650, 0x0B1116) } else { (0xDDEDF0, 0xCCDAE5) };
     let mut c = mix(hex(sky.0), hex(sky.1), y * 2.2);
     let sun = ((x - 1.12).powi(2) + (y - 0.24).powi(2)).sqrt();
-    let glow = if dark { hex(0x8A4530) } else { hex(0xFFFFFF) };
+    let glow = if dark { hex(0x3F7F86) } else { hex(0xFFFFFF) };
     c = mix(c, glow, (-(sun / 0.22).powi(2)).exp() * 0.55);
     for i in 0..LAYERS {
         let t = i as f32 / (LAYERS - 1) as f32;
@@ -240,7 +224,7 @@ fn dunes(x: f32, y: f32, dark: bool) -> Rgb {
             let base = mix(hex(hill.0), hex(hill.1), t);
             // the ridge catches the light
             let ridge = (-into.max(0.0) / 0.045).exp() * if dark { 0.13 } else { 0.55 };
-            let r = mix(base, if dark { hex(0xFFB08A) } else { [1.0; 3] }, ridge);
+            let r = mix(base, if dark { hex(0x9ADFE0) } else { [1.0; 3] }, ridge);
             c = mix(c, r, step(-0.0015, 0.0015, into));
         }
     }
@@ -249,7 +233,7 @@ fn dunes(x: f32, y: f32, dark: bool) -> Rgb {
 
 /// Almost one color.
 fn plain(x: f32, y: f32, dark: bool) -> Rgb {
-    let (from, to) = if dark { (0x24212B, 0x0E0F14) } else { (0xF8F6F9, 0xE3E6EE) };
+    let (from, to) = if dark { (0x1C262D, 0x0D1317) } else { (0xF5F8FA, 0xE0E8ED) };
     mix(hex(from), hex(to), (x * 0.45 + y * 0.75) * 0.8)
 }
 

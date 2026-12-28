@@ -9,13 +9,14 @@ use rust_glass::prelude::{
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-/// The colors of the old web UI, made for a dark background. Text in them goes through `ink`.
+/// Colors made for a dark background. Text in them goes through `ink`.
 pub mod colors {
     use rust_glass::Color;
-    pub const ACCENT: Color = Color::hex(0xFF2D95);
+    pub const ACCENT: Color = Color::hex(0x1496AC);
+    /// The accent for text on small tinted shapes; `ink` darkens it on light ground.
+    pub const ACCENT_TEXT: Color = Color::hex(0x3CC3D9);
     /// The accent of the light appearance, dark enough for white text.
-    pub const ACCENT_LIGHT: Color = Color::hex(0xDB1376);
-    pub const ACCENT_2: Color = Color::hex(0xFF8A3D);
+    pub const ACCENT_LIGHT: Color = Color::hex(0x0E7490);
     pub const OK: Color = Color::hex(0x3DDC97);
     pub const WARN: Color = Color::hex(0xFFB547);
     pub const ERR: Color = Color::hex(0xFF5470);

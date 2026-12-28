@@ -95,6 +95,8 @@ const TEXTS: &[(&str, [&str; 5])] = &[
     ("look.image_use", ["Übernehmen", "Use", "Usar", "Utiliser", "Usar"]),
     ("look.tint", ["Glas: klar bis getönt", "Glass: clear to tinted", "Cristal: claro a tintado", "Verre : clair à teinté", "Vidro: claro a tingido"]),
     ("look.lab", ["Material-Labor", "Material Lab", "Laboratorio de material", "Labo de matière", "Laboratório de material"]),
+    ("look.lab_on", ["Material-Labor eingeblendet.", "Material Lab shown.", "Laboratorio de material visible.", "Labo de matière affiché.", "Laboratório de material visível."]),
+    ("look.lab_off", ["Material-Labor ausgeblendet.", "Material Lab hidden.", "Laboratorio de material oculto.", "Labo de matière masqué.", "Laboratório de material oculto."]),
     ("look.controls", ["Knöpfe", "Buttons", "Botones", "Boutons", "Botões"]),
     ("look.panels", ["Flächen", "Panels", "Paneles", "Panneaux", "Painéis"]),
     ("look.thumbs", ["Regler", "Sliders", "Deslizadores", "Curseurs", "Controles"]),
