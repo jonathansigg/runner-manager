@@ -36,6 +36,13 @@ Languages: Deutsch, English, Español, Français, Português (Brasil).
   organizations: `winget install --id GitHub.cli -e` or your distribution's package, then `gh auth login`.
   Tokens stay inside `gh` and the app; they are never shown or saved.
 
+## Install (Linux)
+
+```
+./install.sh              # builds, installs to ~/.local/bin and adds an app-menu entry (no sudo)
+./install.sh --uninstall
+```
+
 ## Build
 
 ```
