@@ -52,13 +52,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.card(|ui| general(app, &mut st, ui, &mut action));
         super::look::card(app, ui);
 
-        let columns = if ui.available_width() >= 760.0 { 2 } else { 1 };
+        // administrator rights matter for Windows services only
+        let cards = if cfg!(windows) { 2 } else { 1 };
+        let columns = if ui.available_width() >= 760.0 { cards } else { 1 };
         // both cards as high as the higher one, measured in the frame before
         let key = ui.make_id("status cards");
         let known: [f32; 2] = ui.ctx.get(key);
         let mut heights = known;
         ui.grid(columns, 16.0, |ui, column| {
-            for i in 0..2 {
+            for i in 0..cards {
                 if columns == 1 || column == i {
                     ui.card(|ui| {
                         if i == 0 { gh(app, ui, &mut action) } else { admin(app, ui, &mut action) }
@@ -355,9 +357,9 @@ fn packages(st: &State, ui: &mut Ui, action: &mut Option<Action>) {
 
 #[cfg(any(test, debug_assertions))]
 fn demo_packages() -> Packages {
-    use crate::runners::{Latest, Package};
+    use crate::runners::{Latest, Package, PKG_PREFIX, PKG_SUFFIX};
     let package = |v: &str| Package {
-        file: format!("actions-runner-win-x64-{v}.zip"),
+        file: format!("{PKG_PREFIX}{v}{PKG_SUFFIX}"),
         version: v.into(),
         size: 98_000_000,
     };

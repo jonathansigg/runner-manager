@@ -350,7 +350,11 @@ fn chip(ui: &mut Ui, label: &str, locked: bool) -> bool {
 
 // ---------------------------------------------------------------- start mode
 
+#[cfg(windows)]
 const MODES: [&str; 3] = ["manual", "logon", "service"];
+/// Linux has no system-wide service.
+#[cfg(not(windows))]
+const MODES: [&str; 2] = ["manual", "logon"];
 const ACCOUNTS: [&str; 3] = ["network", "system", "user"];
 
 /// "LocalSystem" and the like to "network", "system" or "user"; "" for none.

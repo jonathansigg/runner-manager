@@ -6,11 +6,17 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Linux needs no extra packages: Wayland, X11, xkbcommon and Vulkan are loaded at run time, and
+      # the tests open no window and use no GPU.
       - name: Test
         run: cargo test
       - name: Build

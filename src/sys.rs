@@ -1,4 +1,5 @@
-//! Windows plumbing: hidden child processes, PowerShell (also elevated), the process list.
+//! Platform plumbing: hidden child processes, the process list, the system's appearance, and on
+//! Windows PowerShell (also elevated).
 
 use crate::i18n::{tr, trf};
 use std::io::Write;
@@ -8,7 +9,9 @@ use std::process::{Command, Stdio};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+#[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
 pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// A command that never opens a console window.
@@ -63,9 +66,42 @@ pub fn prefers_dark() -> Option<bool> {
     r.is_ok().then_some(light == 0)
 }
 
+/// Linux: what the desktop portal says (GNOME, KDE and others). Asked in the background, so this never
+/// blocks the UI: it gives the answer to the call before. Only the first call waits a moment.
 #[cfg(not(windows))]
 pub fn prefers_dark() -> Option<bool> {
-    None
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    static ANSWER: Mutex<Option<bool>> = Mutex::new(None);
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
+    if !ASKING.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            let mut c = Command::new("busctl");
+            c.args(["--user", "--timeout=2", "call", "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"]);
+            c.args(["org.freedesktop.portal.Settings", "Read", "ss", "org.freedesktop.appearance", "color-scheme"]);
+            let dark = run(c, None).ok().filter(|o| o.ok).and_then(|o| parse_color_scheme(&o.stdout));
+            *ANSWER.lock().unwrap() = dark;
+            ASKING.store(false, Ordering::SeqCst);
+        });
+    }
+    if !ASKED.swap(true, Ordering::SeqCst) {
+        for _ in 0..30 {
+            if !ASKING.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    *ANSWER.lock().unwrap()
+}
+
+/// busctl's "v v u 1": 1 is dark, 2 light, 0 no preference (GNOME's answer for light).
+#[cfg(not(windows))]
+fn parse_color_scheme(answer: &str) -> Option<bool> {
+    let n: u32 = answer.split_whitespace().last()?.parse().ok()?;
+    Some(n == 1)
 }
 
 /// Runs a command hidden, optionally feeding `stdin`, and collects its output.
@@ -98,19 +134,23 @@ pub fn decode(b: &[u8]) -> String {
 }
 
 /// A string as a single-quoted PowerShell literal.
+#[cfg(windows)]
 pub fn ps_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+#[cfg(windows)]
 fn encoded(script: &str) -> String {
     use base64::Engine;
     let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     base64::engine::general_purpose::STANDARD.encode(utf16)
 }
 
+#[cfg(windows)]
 const PS_PRELUDE: &str = "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\n";
 
 /// Runs a PowerShell script hidden (Windows PowerShell 5.1, always present).
+#[cfg(windows)]
 pub fn powershell(script: &str) -> Result<Output, String> {
     let mut c = hidden("powershell.exe");
     c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand"]);
@@ -118,6 +158,7 @@ pub fn powershell(script: &str) -> Result<Output, String> {
     run(c, None)
 }
 
+#[cfg(windows)]
 pub fn powershell_ok(script: &str) -> Result<String, String> {
     let o = powershell(script)?;
     if o.ok {
@@ -129,6 +170,7 @@ pub fn powershell_ok(script: &str) -> Result<String, String> {
 
 /// PowerShell's error records carry position lines ("At line:3 char:1", "+ ~~~") that mean
 /// nothing to a person: keep the message lines.
+#[cfg(windows)]
 pub fn clean_ps_error(s: &str) -> String {
     let lines: Vec<&str> = s
         .lines()
@@ -152,8 +194,8 @@ pub fn clean_ps_error(s: &str) -> String {
     }
 }
 
-/// True when this process runs elevated (as administrator).
 /// "PC\name", ".\name" or "name@domain" -> (user, domain)
+#[cfg(windows)]
 pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) {
     let a = account.trim();
     match a.split_once('\\') {
@@ -165,11 +207,8 @@ pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) 
 }
 
 #[cfg(not(windows))]
-pub fn test_logon(account: &str, _password: &str, computer: &str) -> Result<String, String> {
-    if split_account(account, computer).0.is_empty() {
-        return Err(tr("logon.no_user"));
-    }
-    Err("Windows only".into())
+pub fn test_logon(_account: &str, _password: &str, _computer: &str) -> Result<String, String> {
+    Err(tr("linux.unsupported"))
 }
 
 /// Checks a Windows account's password the way a service start would, without changing anything.
@@ -221,6 +260,7 @@ pub fn test_logon(account: &str, password: &str, computer: &str) -> Result<Strin
     }
 }
 
+/// True when this process runs elevated (as administrator); never on Linux.
 pub fn is_admin() -> bool {
     #[cfg(windows)]
     unsafe {
@@ -232,6 +272,7 @@ pub fn is_admin() -> bool {
 
 /// Runs a PowerShell script with administrator rights: directly when this app is elevated,
 /// otherwise through one UAC prompt. Returns the script's output.
+#[cfg(windows)]
 pub fn powershell_elevated(script: &str) -> Result<String, String> {
     if is_admin() {
         return powershell_ok(script);
@@ -323,11 +364,24 @@ pub fn processes() -> Vec<Proc> {
     out
 }
 
+/// Linux: every process whose /proc/<pid>/exe we may read (our own user's).
 #[cfg(not(windows))]
 pub fn processes() -> Vec<Proc> {
-    Vec::new()
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir("/proc") else { return out };
+    for e in rd.filter_map(|e| e.ok()) {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
+        let Ok(exe) = std::fs::read_link(e.path().join("exe")) else { continue };
+        let exe = exe.to_string_lossy();
+        // what the kernel adds when an update replaced the file
+        let path = exe.strip_suffix(" (deleted)").unwrap_or(&exe).to_string();
+        let name = path.rsplit('/').next().unwrap_or_default().to_string();
+        out.push(Proc { pid, name, path });
+    }
+    out
 }
 
+#[cfg(windows)]
 pub fn path_in(path: &str, dir: &Path) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let mut d = dir.to_string_lossy().to_lowercase().replace('/', "\\");
@@ -337,9 +391,17 @@ pub fn path_in(path: &str, dir: &Path) -> bool {
     p.starts_with(&d)
 }
 
+/// Compares whole path components, so runner-10 is not in runner-1. The kernel gives real paths:
+/// `dir` may lead there through a link.
+#[cfg(not(windows))]
+pub fn path_in(path: &str, dir: &Path) -> bool {
+    let p = Path::new(path);
+    p.starts_with(dir) || dir.canonicalize().is_ok_and(|d| p.starts_with(d))
+}
+
 /// Ends a process. Exit code 1 makes the runner's run-helper.cmd stop instead of restarting.
 #[cfg(windows)]
-pub fn kill(pid: u32) -> bool {
+pub fn kill(pid: u32, _force: bool) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
     unsafe {
@@ -354,9 +416,12 @@ pub fn kill(pid: u32) -> bool {
     }
 }
 
+/// Asks a process to end; `force` ends it without asking.
 #[cfg(not(windows))]
-pub fn kill(_pid: u32) -> bool {
-    false
+pub fn kill(pid: u32, force: bool) -> bool {
+    let mut c = Command::new("kill");
+    c.arg(if force { "-KILL" } else { "-TERM" }).arg(pid.to_string());
+    run(c, None).is_ok_and(|o| o.ok)
 }
 
 pub fn exe_path() -> PathBuf {
@@ -367,12 +432,40 @@ pub fn exe_path() -> PathBuf {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn quotes_powershell_literals() {
         assert_eq!(ps_quote("C:\\a b"), "'C:\\a b'");
         assert_eq!(ps_quote("it's"), "'it''s'");
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn path_in_matches_whole_folders_only() {
+        let d = Path::new("/home/u/actions-runner/runner-1");
+        assert!(path_in("/home/u/actions-runner/runner-1/bin/Runner.Listener", d));
+        assert!(!path_in("/home/u/actions-runner/runner-10/bin/Runner.Listener", d));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn finds_and_ends_processes() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let me = processes().into_iter().find(|p| p.pid == std::process::id()).unwrap();
+        assert_eq!(Path::new(&me.path), exe_path());
+        assert!(kill(child.id(), false));
+        assert!(!child.wait().unwrap().success());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_the_color_scheme() {
+        assert_eq!(parse_color_scheme("v v u 1\n"), Some(true));
+        assert_eq!(parse_color_scheme("v v u 0\n"), Some(false));
+        assert_eq!(parse_color_scheme(""), None);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn path_in_matches_whole_folders_only() {
         let d = Path::new("C:\\actions-runner\\runner-1");
@@ -380,6 +473,7 @@ mod tests {
         assert!(!path_in("C:\\actions-runner\\runner-10\\bin\\Runner.Listener.exe", d));
     }
 
+    #[cfg(windows)]
     #[test]
     fn cleans_powershell_errors() {
         let raw = "Something went wrong\nAt line:3 char:1\n+ foo\n+ ~~~\n    + CategoryInfo : x\n";

@@ -19,8 +19,32 @@ pub fn lang_index() -> usize {
 }
 
 pub fn tr(key: &str) -> String {
+    find(TEXTS, key)
+}
+
+/// The text of a key in the current language, the key itself when there is none.
+#[cfg(windows)]
+pub fn find(texts: &[(&str, [&str; 5])], key: &str) -> String {
     let i = lang_index();
-    TEXTS.iter().find(|(k, _)| *k == key).map(|(_, v)| v[i].to_string()).unwrap_or_else(|| key.to_string())
+    texts.iter().find(|(k, _)| *k == key).map(|(_, v)| v[i].to_string()).unwrap_or_else(|| key.to_string())
+}
+
+/// On Linux a row "key.linux" comes first; names in the others are exchanged for the Linux ones.
+#[cfg(not(windows))]
+pub fn find(texts: &[(&str, [&str; 5])], key: &str) -> String {
+    const NAMES: [(&str, &str); 7] = [
+        ("config.cmd", "config.sh"),
+        ("C:\\actions-runner", "/home/me/actions-runner"),
+        ("winget install --id GitHub.cli -e", "https://cli.github.com"),
+        ("Windows, X64", "Linux, X64"),
+        ("Windows/X64", "Linux/X64"),
+        ("Windows x64", "Linux x64"),
+        ("Windows-x64", "Linux-x64"),
+    ];
+    let i = lang_index();
+    let own = texts.iter().find(|(k, _)| k.strip_suffix(".linux") == Some(key));
+    let Some((_, v)) = own.or_else(|| texts.iter().find(|(k, _)| *k == key)) else { return key.to_string() };
+    NAMES.iter().fold(v[i].to_string(), |s, (from, to)| s.replace(from, to))
 }
 
 pub fn trf(key: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
@@ -34,6 +58,11 @@ pub fn trf(key: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
 // key, [de, en, es, fr, pt-BR]
 const TEXTS: &[(&str, [&str; 5])] = &[
     ("sys.spawn_failed", ["{prog} konnte nicht gestartet werden: {e}", "Could not start {prog}: {e}", "No se pudo iniciar {prog}: {e}", "Impossible de démarrer {prog} : {e}", "Não foi possível iniciar {prog}: {e}"]),
+    ("linux.no_service", ["Einen systemweiten Dienst gibt es hier unter Linux nicht. Nutze „Bei Anmeldung“ oder den manuellen Start.", "A system-wide service is not supported on Linux. Use “At sign-in” or manual start.", "Un servicio de todo el sistema no está disponible en Linux. Usa «Al iniciar sesión» o el inicio manual.", "Un service système n'est pas pris en charge sous Linux. Utilise « À la connexion » ou le démarrage manuel.", "Um serviço de sistema não é suportado no Linux. Use “Ao entrar” ou início manual."]),
+    ("linux.no_home", ["Das Home-Verzeichnis wurde nicht gefunden.", "The home directory was not found.", "No se encontró el directorio personal.", "Le dossier personnel est introuvable.", "A pasta pessoal não foi encontrada."]),
+    ("linux.unsupported", ["Das gibt es unter Linux nicht.", "Not supported on Linux.", "No disponible en Linux.", "Non pris en charge sous Linux.", "Não suportado no Linux."]),
+    ("run.mode_logon.linux", ["Startet nun bei jeder Anmeldung.", "Now starts at every sign-in.", "Ahora se inicia en cada inicio de sesión.", "Démarre désormais à chaque connexion.", "Agora inicia sempre que você entra."]),
+    ("run.started_task.linux", ["Gestartet (systemd-Unit).", "Started (systemd unit).", "Iniciado (unidad de systemd).", "Démarré (unité systemd).", "Iniciado (unidade do systemd)."]),
     ("sys.uac_cancelled", ["Die Administrator-Abfrage wurde abgebrochen.", "The administrator prompt was cancelled.", "Se canceló la solicitud de administrador.", "La demande d'administrateur a été annulée.", "A solicitação de administrador foi cancelada."]),
     ("logon.ok", ["Anmeldung erfolgreich – Benutzer und Passwort stimmen.", "Sign-in works – user and password are right.", "Inicio de sesión correcto: usuario y contraseña son válidos.", "Connexion réussie – utilisateur et mot de passe corrects.", "Login funcionou – usuário e senha estão corretos."]),
     ("logon.no_user", ["Bitte einen Benutzer angeben.", "Please enter a user.", "Indica un usuario.", "Indique un utilisateur.", "Informe um usuário."]),
@@ -156,6 +185,27 @@ pub(crate) mod tests {
                 }
             }
         }
+    }
+
+    /// No text names something that only Windows has. Where a feature is hidden on Linux, its texts are too.
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_texts() {
+        let hidden = ["sys.", "logon.", "mode.service", "run.mode_service", "del.what_service", "set.admin", "set.is_admin", "svc.", "env.examples_html"];
+        let text = |texts: &[(&str, [&str; 5])]| {
+            for (k, v) in texts {
+                if hidden.iter().any(|h| k.starts_with(h)) || texts.iter().any(|(o, _)| o.strip_suffix(".linux") == Some(k)) {
+                    continue;
+                }
+                for s in v {
+                    let s = find(&[("x", [s; 5])], "x");
+                    assert!(!["Windows", ".cmd", "C:\\", "winget"].iter().any(|w| s.contains(w)), "{k}: {s}");
+                }
+            }
+        };
+        text(TEXTS);
+        text(crate::ui_texts::TEXTS);
+        assert_eq!(find(&[("a", ["1"; 5]), ("a.linux", ["2"; 5])], "a"), "2");
     }
 
     #[test]

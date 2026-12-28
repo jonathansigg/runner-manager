@@ -543,7 +543,7 @@ impl App {
         }
         if self.info.admin {
             widgets::status_line(ui, colors::OK, &t("set.admin"));
-        } else {
+        } else if cfg!(windows) {
             widgets::status_line(ui, colors::MUTED, &t("set.normal_user"));
         }
         let w = ui.available_width();
@@ -747,9 +747,11 @@ impl App {
     pub(crate) fn demo() -> App {
         use crate::runners::Label;
         let (repo, org) = (Scope::repo("octo/website"), Scope::org("octo-org"));
+        // what this system would show
+        let (os, root, service) = if cfg!(windows) { ("Windows", "C:\\actions-runner\\", "service") } else { ("Linux", "/home/me/actions-runner/", "logon") };
         let local = |n: u64, name: &str, scope: &Scope, running: bool, mode: &str| LocalRunner {
             folder: format!("runner-{n}"),
-            dir: format!("C:\\actions-runner\\runner-{n}"),
+            dir: format!("{root}runner-{n}"),
             configured: true,
             name: name.into(),
             agent_id: n,
@@ -764,10 +766,10 @@ impl App {
         let remote = |id: u64, name: &str, status: &str, busy: bool| RemoteRunner {
             id,
             name: name.into(),
-            os: "Windows".into(),
+            os: os.into(),
             status: status.into(),
             busy,
-            labels: ["self-hosted", "Windows", "X64", "gpu"]
+            labels: ["self-hosted", os, "X64", "gpu"]
                 .iter()
                 .map(|l| Label { name: l.to_string(), custom: *l == "gpu" })
                 .collect(),
@@ -779,7 +781,7 @@ impl App {
             info: AppInfo { version: "0.0.0".into(), computer: "PC".into(), user: "PC\\me".into(), ..Default::default() },
             gh: Some(GhStatus { installed: true, signed_in: true, login: "octocat".into(), detail: String::new() }),
             local: vec![
-                local(1, "pc-website", &repo, true, "service"),
+                local(1, "pc-website", &repo, true, service),
                 local(2, "pc-website-2", &repo, false, "manual"),
                 local(3, "pc-org", &org, true, "logon"),
                 local(4, "pc-gone", &org, false, "manual"),

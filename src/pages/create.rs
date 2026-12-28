@@ -194,7 +194,7 @@ fn load_suggestions(app: &mut App) {
 
 fn load_packages(app: &mut App) {
     if app.demo {
-        let p = runners::Package { file: "actions-runner-win-x64-2.330.0.zip".into(), version: "2.330.0".into(), size: 101_000_000 };
+        let p = runners::Package { file: format!("{}2.330.0{}", runners::PKG_PREFIX, runners::PKG_SUFFIX), version: "2.330.0".into(), size: 101_000_000 };
         app.create_ui.package = Some(p.clone());
         app.create_ui.packages = Some(Packages { local: vec![p], latest: Err("demo".into()) });
         return;
@@ -285,7 +285,7 @@ fn create_body(app: &mut App, ui: &mut Ui) {
     if !s.expert {
         s.folder = suggest_folder(&s.name, &app.local);
     }
-    let root = app.cfg.root.trim_end_matches(['\\', '/']);
+    let root = app.cfg.root.trim_end_matches(std::path::is_separator);
     ui.grid(2, 14.0, |ui, i| {
         if i == 0 {
             field(ui, &t("create.name"), |ui| {
@@ -300,7 +300,7 @@ fn create_body(app: &mut App, ui: &mut Ui) {
             field(ui, &t("ov.folder"), |ui| {
                 let w = ui.available_width();
                 ui.add_enabled(s.expert, |ui| ui.add(TextEdit::new(&mut s.folder).width(w)));
-                ui.caption(&format!("{root}\\{}", s.folder));
+                ui.caption(&format!("{root}{}{}", std::path::MAIN_SEPARATOR, s.folder));
             });
         }
     });
