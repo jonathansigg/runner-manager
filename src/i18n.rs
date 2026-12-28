@@ -13,8 +13,13 @@ pub fn set_lang(code: &str) {
     }
 }
 
+/// Index of the current language in `LANGS`; the UI texts (ui_texts.rs) use the same one.
+pub fn lang_index() -> usize {
+    LANG.load(Ordering::Relaxed)
+}
+
 pub fn tr(key: &str) -> String {
-    let i = LANG.load(Ordering::Relaxed);
+    let i = lang_index();
     TEXTS.iter().find(|(k, _)| *k == key).map(|(_, v)| v[i].to_string()).unwrap_or_else(|| key.to_string())
 }
 
@@ -111,10 +116,10 @@ const TEXTS: &[(&str, [&str; 5])] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn placeholders(s: &str) -> Vec<String> {
+    pub(crate) fn placeholders(s: &str) -> Vec<String> {
         let mut v = Vec::new();
         let mut rest = s;
         while let Some(i) = rest.find('{') {
@@ -142,7 +147,7 @@ mod tests {
     #[test]
     fn every_used_key_exists() {
         let keys: std::collections::HashSet<&str> = TEXTS.iter().map(|(k, _)| *k).collect();
-        for f in ["sys.rs", "gh.rs", "runners.rs", "main.rs", "logs.rs", "vars.rs"] {
+        for f in ["sys.rs", "gh.rs", "runners.rs", "ops.rs", "task.rs", "logs.rs", "vars.rs"] {
             let src = std::fs::read_to_string(format!("{}/src/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap();
             for call in ["tr(\"", "trf(\""] {
                 for part in src.split(call).skip(1) {
@@ -150,70 +155,6 @@ mod tests {
                     assert!(keys.contains(key), "{f}: unknown text key {key}");
                 }
             }
-        }
-    }
-
-    fn ui_file(name: &str) -> String {
-        std::fs::read_to_string(format!("{}/ui/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
-    }
-
-    /// ui/i18n.js: `"key": ["de", "en", "es", "fr", "pt-BR"],` one per line.
-    fn ui_rows() -> std::collections::HashMap<String, Vec<String>> {
-        let mut rows = std::collections::HashMap::new();
-        for line in ui_file("i18n.js").lines() {
-            let l = line.trim();
-            if !l.starts_with('"') || !l.contains("\": [") {
-                continue;
-            }
-            let (k, rest) = l.split_once("\": ").unwrap_or_else(|| panic!("bad row: {l}"));
-            let arr: Vec<String> = serde_json::from_str(rest.trim_end_matches(',')).unwrap_or_else(|e| panic!("{k}: {e}"));
-            assert!(rows.insert(k[1..].to_string(), arr).is_none(), "duplicate UI key {k}");
-        }
-        rows
-    }
-
-    #[test]
-    fn ui_rows_complete() {
-        let rows = ui_rows();
-        assert!(rows.len() > 200);
-        for (k, v) in &rows {
-            assert_eq!(v.len(), 5, "{k}: needs 5 languages");
-            let p = placeholders(&v[0]);
-            for (i, s) in v.iter().enumerate() {
-                assert!(!s.trim().is_empty(), "{k} empty in {}", LANGS[i]);
-                assert_eq!(placeholders(s), p, "{k}: placeholders differ in {}", LANGS[i]);
-            }
-        }
-    }
-
-    #[test]
-    fn ui_keys_used_exist() {
-        let rows = ui_rows();
-        let spaces: std::collections::HashSet<&str> = rows.keys().map(|k| k.split('.').next().unwrap()).collect();
-        let mut used: Vec<String> = Vec::new();
-        for f in ["app.js", "index.html"] {
-            let src = ui_file(f);
-            for part in src.split('"').skip(1).step_by(2) {
-                if let Some((ns, rest)) = part.split_once('.') {
-                    if spaces.contains(ns) && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-                        used.push(part.to_string());
-                    }
-                }
-            }
-        }
-        // keys app.js builds from parts
-        for m in ["manual", "logon", "service"] {
-            used.push(format!("mode.{m}"));
-            used.push(format!("mode.{m}_desc"));
-        }
-        for t in ["overview", "logs", "edit", "env"] {
-            used.push(format!("tab.{t}"));
-        }
-        for k in ["job", "console", "runner", "worker", "other"] {
-            used.push(format!("logs.kind_{k}"));
-        }
-        for k in &used {
-            assert!(rows.contains_key(k), "UI key {k} has no texts in ui/i18n.js");
         }
     }
 

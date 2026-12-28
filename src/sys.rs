@@ -13,6 +13,7 @@ pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// A command that never opens a console window.
 pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut c = Command::new(program);
     #[cfg(windows)]
     c.creation_flags(CREATE_NO_WINDOW);
@@ -39,6 +40,32 @@ impl Output {
         }
         s
     }
+}
+
+/// Whether the system asks apps to be dark. `None` where it cannot be read.
+#[cfg(windows)]
+pub fn prefers_dark() -> Option<bool> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut light = 1u32;
+    let mut size = 4u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut light as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+    };
+    r.is_ok().then_some(light == 0)
+}
+
+#[cfg(not(windows))]
+pub fn prefers_dark() -> Option<bool> {
+    None
 }
 
 /// Runs a command hidden, optionally feeding `stdin`, and collects its output.
@@ -137,8 +164,17 @@ pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) 
     }
 }
 
+#[cfg(not(windows))]
+pub fn test_logon(account: &str, _password: &str, computer: &str) -> Result<String, String> {
+    if split_account(account, computer).0.is_empty() {
+        return Err(tr("logon.no_user"));
+    }
+    Err("Windows only".into())
+}
+
 /// Checks a Windows account's password the way a service start would, without changing anything.
 /// Ok(message) when user and password are right.
+#[cfg(windows)]
 pub fn test_logon(account: &str, password: &str, computer: &str) -> Result<String, String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};

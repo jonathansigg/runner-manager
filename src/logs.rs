@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct LogFile {
     pub file: String,
     pub kind: String,
@@ -60,7 +60,7 @@ pub fn valid_file(f: &str) -> bool {
     !name.is_empty() && name.ends_with(".log") && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !name.contains("..")
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Tail {
     pub text: String,
     pub size: u64,
