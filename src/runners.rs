@@ -303,7 +303,7 @@ pub fn delete_remote(scope: &Scope, id: u64) -> Result<(), String> {
     gh::api("DELETE", &format!("{}/actions/runners/{id}", scope.api()), None).map(|_| ())
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Group {
     pub id: u64,
     pub name: String,
@@ -786,7 +786,7 @@ pub fn local_packages(root: &Path) -> Vec<Package> {
     v
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Latest {
     pub version: String,
     pub url: String,

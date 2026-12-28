@@ -13,6 +13,7 @@ pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 /// A command that never opens a console window.
 pub fn hidden(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut c = Command::new(program);
     #[cfg(windows)]
     c.creation_flags(CREATE_NO_WINDOW);
@@ -137,8 +138,17 @@ pub fn split_account(account: &str, computer: &str) -> (String, Option<String>) 
     }
 }
 
+#[cfg(not(windows))]
+pub fn test_logon(account: &str, _password: &str, computer: &str) -> Result<String, String> {
+    if split_account(account, computer).0.is_empty() {
+        return Err(tr("logon.no_user"));
+    }
+    Err("Windows only".into())
+}
+
 /// Checks a Windows account's password the way a service start would, without changing anything.
 /// Ok(message) when user and password are right.
+#[cfg(windows)]
 pub fn test_logon(account: &str, password: &str, computer: &str) -> Result<String, String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};

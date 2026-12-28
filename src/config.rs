@@ -15,11 +15,21 @@ pub struct AppConfig {
     pub refresh_secs: u32,
     /// UI language (de, en, es, fr, pt-BR); empty = the system's.
     pub lang: String,
+    /// Repository groups (scope paths) and runners (folders) folded in the list.
+    pub folded_groups: Vec<String>,
+    pub folded_runners: Vec<String>,
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
-        AppConfig { root: "C:\\actions-runner".into(), scopes: Vec::new(), refresh_secs: 5, lang: String::new() }
+        AppConfig {
+            root: "C:\\actions-runner".into(),
+            scopes: Vec::new(),
+            refresh_secs: 5,
+            lang: String::new(),
+            folded_groups: Vec::new(),
+            folded_runners: Vec::new(),
+        }
     }
 }
 

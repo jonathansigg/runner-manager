@@ -5,7 +5,7 @@ use crate::i18n::tr;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Variable {
     pub name: String,
     pub value: String,
@@ -13,7 +13,7 @@ pub struct Variable {
     pub visibility: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Secret {
     pub name: String,
     pub updated: String,

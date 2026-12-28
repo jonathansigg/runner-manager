@@ -110,7 +110,7 @@ pub fn get(path: &str) -> Result<Value, String> {
     api("GET", path, None)
 }
 
-#[derive(Serialize, Default)]
+#[derive(Clone, Serialize, Default)]
 pub struct GhStatus {
     pub installed: bool,
     pub signed_in: bool,

@@ -30,7 +30,7 @@ Languages: Deutsch, English, Español, Français, Português (Brasil).
 
 ## Requirements
 
-- Windows 10/11 (x64) with WebView2 (preinstalled on Windows 11)
+- Windows 10/11 (x64) and a GPU with DirectX 12 or Vulkan
 - [GitHub CLI](https://cli.github.com/) signed in with admin rights on the repositories or
   organizations: `winget install --id GitHub.cli -e`, then `gh auth login`.
   Tokens stay inside `gh` and the app; they are never shown or saved.
@@ -44,7 +44,7 @@ cargo build --release
 The app is `target\release\runner-manager.exe` (one file, no installer). `cargo test` runs the
 tests, including the check that every text exists in all five languages.
 
-Texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (backend messages): one row per key
+Texts live in `src/ui_texts.rs` (interface) and `src/i18n.rs` (backend messages): one row per key
 with all five languages.
 
 ## AI disclaimer
