@@ -9,6 +9,7 @@ mod config;
 mod gh;
 mod i18n;
 mod logs;
+mod look;
 mod ops;
 mod pages;
 mod runners;
@@ -16,6 +17,7 @@ mod sys;
 mod task;
 mod ui_texts;
 mod vars;
+mod wallpaper;
 mod widgets;
 
 pub use app::App;

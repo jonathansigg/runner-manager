@@ -9,12 +9,13 @@ use rust_glass::prelude::{
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-/// The colors of the old web UI.
+/// The colors of the old web UI, made for a dark background. Text in them goes through `ink`.
 pub mod colors {
     use rust_glass::Color;
     pub const ACCENT: Color = Color::hex(0xFF2D95);
+    /// The accent of the light appearance, dark enough for white text.
+    pub const ACCENT_LIGHT: Color = Color::hex(0xDB1376);
     pub const ACCENT_2: Color = Color::hex(0xFF8A3D);
-    pub const BG: Color = Color::hex(0x0F1115);
     pub const OK: Color = Color::hex(0x3DDC97);
     pub const WARN: Color = Color::hex(0xFFB547);
     pub const ERR: Color = Color::hex(0xFF5470);
@@ -25,16 +26,14 @@ pub mod colors {
 
 // ---------------------------------------------------------------- small pieces
 
-/// The window's background: dark, with a pink and an orange glow for the glass to bend.
-pub fn backdrop(ctx: &mut Context) {
-    let s = ctx.screen;
-    let whole = s.expand(64.0);
-    let mut p = ctx.background();
-    p.fill(whole, 0.0, colors::BG);
-    let blob = |x: f32, y: f32, w: f32, h: f32| Rect::from_center_size(vec2(x, y), vec2(w, h));
-    p.shadow(blob(s.max.x - 120.0, -20.0, 760.0, 240.0), Corner::Capsule, 260.0, colors::ACCENT.alpha(0.20));
-    p.shadow(blob(60.0, 60.0, 420.0, 260.0), Corner::Capsule, 220.0, colors::ACCENT_2.alpha(0.22));
-    p.shadow(blob(120.0, s.max.y, 420.0, 300.0), Corner::Capsule, 240.0, colors::ACCENT.alpha(0.16));
+/// A color for text: as it is on dark ground, darker on light ground.
+pub fn ink(ui: &Ui, c: Color) -> Color {
+    c.lerp(Color::BLACK, 0.48 * (1.0 - ui.surface.darkness()))
+}
+
+/// The hairline around cards.
+pub fn outline(ui: &Ui) -> Color {
+    if ui.surface.darkness() > 0.5 { Color::white(0.08) } else { Color::black(0.07) }
 }
 
 /// A status dot.
@@ -55,9 +54,10 @@ pub fn status_line(ui: &mut Ui, color: Color, text: &str) {
 pub fn pill(ui: &mut Ui, text: &str, color: Color) -> Response {
     let l = ui.layout_text(text, &TextStyle::new(12.0).weight(Weight::Semibold));
     let r = ui.allocate_response(l.size + vec2(18.0, 8.0), Sense::Hover);
+    let text = ink(ui, color);
     let mut p = ui.painter();
     p.fill(r.rect, Corner::Capsule, color.alpha(0.18));
-    p.text_centered(r.rect, &l, color, 1.0);
+    p.text_centered(r.rect, &l, text, 1.0);
     r
 }
 
@@ -256,10 +256,10 @@ pub(crate) fn show_op(app: &mut App, ctx: &mut Context, id: Id) {
             let style = TextStyle::new(12.5).mono();
             match &op.result {
                 Some(Ok(m)) => {
-                    ui.styled_text(&format!("✓ {m}"), style, colors::OK);
+                    ui.styled_text(&format!("✓ {m}"), style, ink(ui, colors::OK));
                 }
                 Some(Err(e)) => {
-                    ui.styled_text(&format!("✗ {e}"), style, colors::ERR);
+                    ui.styled_text(&format!("✗ {e}"), style, ink(ui, colors::ERR));
                 }
                 None => {}
             }

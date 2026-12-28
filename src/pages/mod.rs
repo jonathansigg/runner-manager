@@ -3,6 +3,7 @@
 //! those that open from several places are in create.rs.
 
 pub mod create;
+pub mod look;
 pub mod runners;
 pub mod settings;
 pub mod vars;
@@ -14,6 +15,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     match app.page {
         Page::Runners => runners::show(app, ui),
         Page::Vars => vars::show(app, ui),
+        Page::Look => look::show(app, ui),
         Page::Settings => settings::show(app, ui),
     }
 }

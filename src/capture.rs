@@ -1,9 +1,12 @@
-//! `runner-manager --capture out.png [page] [lang] [width height]`: draws the demo data without a
-//! window and saves the picture. Debug builds only. page: runners, vars, settings, detail,
+//! `runner-manager --capture out.png [page] [lang] [width height] [light|dark]
+//! [wallpaper]`: draws the demo data without a
+//! window and saves the picture. Debug builds only. page: runners, vars, look, look-export,
+//! look-image, settings, detail,
 //! detail-logs, detail-edit, detail-env, create, register, delete, confirm, op.
 //! Needs a Vulkan driver; a software one will do: VK_ICD_FILENAMES=/path/to/lvp_icd.json
 
 use crate::app::{App, Page, Tab};
+use crate::look::Mode;
 use crate::pages::create::{self, Dialog};
 use rust_glass::headless::Headless;
 
@@ -16,9 +19,22 @@ pub fn main() -> Result<(), String> {
     let (w, h) = (size(3, "1320")?, size(4, "860")?);
 
     let mut app = App::demo();
+    app.look.appearance = if arg(5, "dark") == "light" { Mode::Light } else { Mode::Dark };
+    app.look.wallpaper = arg(6, &app.look.wallpaper);
     match arg(1, "runners").as_str() {
         "runners" => {}
         "vars" => app.go(Page::Vars),
+        "look" => app.go(Page::Look),
+        "look-export" => {
+            app.go(Page::Look);
+            app.look_ui.exported = true;
+        }
+        "look-image" => {
+            app.go(Page::Look);
+            // any image will do
+            app.use_image(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.png"));
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
         "settings" => app.go(Page::Settings),
         "detail" => app.open_detail("runner-1", Tab::Overview),
         "detail-logs" => app.open_detail("runner-1", Tab::Logs),

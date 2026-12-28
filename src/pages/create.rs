@@ -403,7 +403,7 @@ fn packages(app: &mut App, ui: &mut Ui) {
 /// Asks in place: a second modal would lose Escape to the dialog.
 fn confirm_delete(app: &mut App, ui: &mut Ui, file: &str) {
     ui.spacing = 8.0;
-    ui.styled_text(&tf("set.pkg_delete_text_html", &[("file", &file)]), TextStyle::new(13.5), colors::WARN);
+    ui.styled_text(&tf("set.pkg_delete_text_html", &[("file", &file)]), TextStyle::new(13.5), widgets::ink(ui, colors::WARN));
     ui.horizontal(|ui| {
         let no = ui.add(Button::new(&t("common.cancel")).small()).clicked();
         let yes = ui.add(Button::new(&t("act.delete")).small().tinted(colors::ERR)).clicked();
@@ -508,7 +508,7 @@ fn delete_body(app: &mut App, ui: &mut Ui) {
     if busy {
         let id = ui.make_id("busy");
         ui.scope_id(id, |ui| {
-            ui.styled_text(&t("del.busy"), TextStyle::new(14.0).weight(Weight::Semibold), colors::WARN)
+            ui.styled_text(&t("del.busy"), TextStyle::new(14.0).weight(Weight::Semibold), widgets::ink(ui, colors::WARN))
         });
     }
     ui.scope(|ui| ui.label(&about));

@@ -42,6 +42,32 @@ impl Output {
     }
 }
 
+/// Whether the system asks apps to be dark. `None` where it cannot be read.
+#[cfg(windows)]
+pub fn prefers_dark() -> Option<bool> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut light = 1u32;
+    let mut size = 4u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut light as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+    };
+    r.is_ok().then_some(light == 0)
+}
+
+#[cfg(not(windows))]
+pub fn prefers_dark() -> Option<bool> {
+    None
+}
+
 /// Runs a command hidden, optionally feeding `stdin`, and collects its output.
 pub fn run(mut cmd: Command, stdin: Option<&[u8]>) -> Result<Output, String> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());

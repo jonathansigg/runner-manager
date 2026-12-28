@@ -12,7 +12,7 @@ use crate::pages::create::{self, Dialog};
 use crate::runners::{EditOpts, Group, LocalRunner, Registration, RemoteRunner, ServiceOpts};
 use crate::task::Task;
 use crate::ui_texts::{t, tf};
-use crate::widgets::{self, colors, dot, fmt_bytes, fmt_time, mono, pill};
+use crate::widgets::{self, colors, dot, fmt_bytes, fmt_time, ink, mono, pill};
 use crate::App;
 use rust_glass::accessibility::Role;
 use rust_glass::context::Cursor;
@@ -27,7 +27,6 @@ const PAGE_WIDTH: f32 = 1180.0;
 const TABS: [Tab; 4] = [Tab::Overview, Tab::Logs, Tab::Edit, Tab::Env];
 /// Pills that say nothing good or bad.
 const NEUTRAL: Color = Color::hex(0xB4BAC8);
-const LINE: Color = Color::white(0.09);
 /// Glass tints of the start and stop buttons: green and red, dark enough for white text.
 const START_TINT: Color = Color::hex(0x1F7A55);
 const STOP_TINT: Color = Color::hex(0x7A2A3C);
@@ -356,7 +355,8 @@ fn start_stop(app: &App, ui: &mut Ui, l: &LocalRunner, small: bool, acts: &mut A
             b = b.icon(i);
         }
         b = match tint {
-            Some(c) => b.tinted(c),
+            // light glass lets more light through; the text on it is white
+            Some(c) => b.tinted(c.lerp(Color::BLACK, 0.2 * (1.0 - ui.surface.darkness()))),
             None => b.prominent(),
         };
         ui.add(if small { b.small() } else { b }).clicked()
@@ -678,7 +678,7 @@ fn runner_card(app: &App, ui: &mut Ui, l: &LocalRunner, acts: &mut Acts) {
         ui.ctx.set(id, size); // read again next frame
     }
     let busy = matches!(remote, Remote::Found(r) if r.busy);
-    let border = if busy { colors::BUSY.alpha(0.6) } else { Color::white(if card.hovered { 0.22 } else { 0.08 }) };
+    let border = if busy { colors::BUSY.alpha(0.6) } else { widgets::outline(ui).fade(if card.hovered { 2.6 } else { 1.0 }) };
     ui.painter().stroke(rect, Corner::Radius(20.0), 1.0, border);
     ui.focus_ring(id, rect, Corner::Radius(20.0));
 }
@@ -686,7 +686,8 @@ fn runner_card(app: &App, ui: &mut Ui, l: &LocalRunner, acts: &mut Acts) {
 fn line(ui: &mut Ui) {
     let w = ui.available_width();
     let r = ui.allocate(vec2(w, 1.0));
-    ui.painter().fill(r, 0.0, LINE);
+    let c = ui.surface.separator_color();
+    ui.painter().fill(r, 0.0, c);
 }
 
 /// Runners GitHub knows that have no folder here.
@@ -861,7 +862,7 @@ fn overview_card(app: &App, ui: &mut Ui, l: &LocalRunner, i: usize, acts: &mut A
             fact(ui, &t(if org { "scope.org" } else { "scope.repo" }), |ui| scope_link(ui, l.scope.as_ref(), 14.0, acts));
             fact(ui, &t("ov.gh_status"), |ui| match remote {
                 Remote::Unknown => { ui.secondary(&t("ov.loading")); }
-                Remote::Missing => { ui.styled_text(&t("ov.not_found"), TextStyle::new(14.0), colors::ERR); }
+                Remote::Missing => { ui.styled_text(&t("ov.not_found"), TextStyle::new(14.0), ink(ui, colors::ERR)); }
                 Remote::Found(r) => {
                     let mut s = t(if r.status == "online" { "st.online" } else { "st.offline" });
                     if r.busy {
@@ -1074,10 +1075,13 @@ impl Logs {
         let side = if all.width() > 760.0 { 260.0 } else { 190.0 };
         let left = Rect { min: all.min, max: vec2(all.min.x + side, all.max.y) };
         let right = Rect { min: vec2(left.max.x + 14.0, all.min.y), max: all.max };
+        // as `Ui::card` draws them
+        let dark = ui.surface.darkness() > 0.5;
+        let (fill, border) = (if dark { Color::gray(0.13).alpha(0.88) } else { Color::white(0.86) }, widgets::outline(ui));
         for r in [left, right] {
             let mut p = ui.painter();
-            p.fill(r, Corner::Radius(20.0), Color::gray(0.13).alpha(0.88));
-            p.stroke(r, Corner::Radius(20.0), 1.0, Color::white(0.08));
+            p.fill(r, Corner::Radius(20.0), fill);
+            p.stroke(r, Corner::Radius(20.0), 1.0, border);
         }
         let pick = ui.in_rect("files", left.shrink(8.0), |ui| self.file_list(ui));
         if let Some(f) = pick {
@@ -1126,12 +1130,13 @@ impl Logs {
         let name = ui.layout_text(name, &TextStyle::new(12.0).mono().truncate(w - 20.0));
         let info = format!("{}   {}", fmt_time(f.modified), fmt_bytes(f.size));
         let info = ui.layout_text(&info, &TextStyle::new(11.5).truncate(w - 20.0));
+        let hover = ui.surface.fill_color().fade(0.5);
         let mut p = ui.painter();
         if open {
             p.fill(rect, Corner::Radius(12.0), colors::ACCENT.alpha(0.16));
             p.stroke(rect, Corner::Radius(12.0), 1.0, colors::ACCENT.alpha(0.35));
         } else if r.hovered {
-            p.fill(rect, Corner::Radius(12.0), Color::white(0.06));
+            p.fill(rect, Corner::Radius(12.0), hover);
         }
         p.text(rect.min + vec2(10.0, 6.0), &name, c);
         p.text(rect.min + vec2(10.0, 25.0), &info, muted);
@@ -1173,7 +1178,7 @@ impl Logs {
         line(ui);
 
         if let Some(e) = &self.error {
-            ui.styled_text(e, TextStyle::new(12.5).mono(), colors::ERR);
+            ui.styled_text(e, TextStyle::new(12.5).mono(), ink(ui, colors::ERR));
             return;
         }
         ui.spacing = 0.0;
@@ -1210,11 +1215,11 @@ impl Logs {
                 let w = ui.available_width();
                 let r = ui.allocate(vec2(w, LOG_ROW));
                 let color = match row.level {
-                    Level::Plain => Color::gray(0.80),
-                    Level::Info => colors::MUTED,
-                    Level::Error => colors::ERR,
-                    Level::Warn => colors::WARN,
-                    Level::Good => colors::OK,
+                    Level::Plain => ui.surface.text_color().fade(0.82),
+                    Level::Info => ink(ui, colors::MUTED),
+                    Level::Error => ink(ui, colors::ERR),
+                    Level::Warn => ink(ui, colors::WARN),
+                    Level::Good => ink(ui, colors::OK),
                 };
                 let mut p = ui.painter();
                 for (a, b) in matches(text, &find) {
@@ -1523,7 +1528,7 @@ impl EditForm {
         });
         match &self.groups {
             None => { ui.secondary(&t("edit.groups_loading")); }
-            Some(Err(e)) => { ui.styled_text(e, TextStyle::new(13.0), colors::ERR); }
+            Some(Err(e)) => { ui.styled_text(e, TextStyle::new(13.0), ink(ui, colors::ERR)); }
             Some(Ok(groups)) => {
                 let default = t("edit.group_default");
                 let names: Vec<String> = groups

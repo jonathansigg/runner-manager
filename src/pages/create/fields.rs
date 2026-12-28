@@ -485,7 +485,7 @@ impl ModeFields {
                 Ok(s) => (s, colors::OK),
                 Err(s) => (s, colors::ERR),
             };
-            ui.styled_text(s, TextStyle::new(13.0), c);
+            ui.styled_text(s, TextStyle::new(13.0), widgets::ink(ui, c));
         }
     }
 }

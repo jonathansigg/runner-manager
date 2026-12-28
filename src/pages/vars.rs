@@ -396,7 +396,7 @@ fn list(ui: &mut Ui, secret: bool, org: bool, rows: Result<Vec<Row>, &String>, a
     });
     let rows = match rows {
         Err(e) => {
-            ui.styled_text(e, TextStyle::new(13.0), colors::ERR);
+            ui.styled_text(e, TextStyle::new(13.0), widgets::ink(ui, colors::ERR));
             return;
         }
         Ok(rows) if rows.is_empty() => {

@@ -2,18 +2,21 @@
 
 use crate::config::{self, AppConfig};
 use crate::gh::{GhStatus, Scope};
+use crate::look::{Look, Mode, MODES};
 use crate::ops::{self, AppInfo, ScopeRunners};
 use crate::runners::{LocalRunner, Progress, RemoteRunner};
 use crate::task::Task;
 use crate::ui_texts::{pick_lang, t, LANGS};
 use crate::widgets::{self, colors, Confirm, OpLog, Toast, ToastKind};
-use crate::{i18n, pages, task};
+use crate::wallpaper::{self, Backdrop, Source};
+use crate::{i18n, pages, sys, task};
 use rust_glass::context::HostCommand;
 use rust_glass::input::Key;
 use rust_glass::prelude::{
-    nav_list, region, vec2, ComboBox, Context, FrameInfo, Icon, Id, Panel, Rect, Spinner, TextStyle, Ui, Weight,
+    nav_list, region, vec2, ComboBox, Context, FrameInfo, Icon, Id, Panel, Rect, Segmented, Spinner, TextStyle, Ui, Weight,
 };
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -21,9 +24,12 @@ pub enum Page {
     #[default]
     Runners,
     Vars,
+    Look,
     Settings,
 }
-const PAGES: [Page; 3] = [Page::Runners, Page::Vars, Page::Settings];
+const PAGES: [Page; 4] = [Page::Runners, Page::Vars, Page::Look, Page::Settings];
+/// How strongly the background color covers an image of the user.
+const IMAGE_VEIL: f32 = 0.42;
 
 /// The tabs of a runner's detail view.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -70,7 +76,17 @@ pub struct App {
     pub runners_ui: pages::runners::State,
     pub create_ui: pages::create::State,
     pub vars_ui: pages::vars::State,
+    pub look_ui: pages::look::State,
     pub settings_ui: pages::settings::State,
+
+    /// How the app looks right now. Change it through `set_look`.
+    pub look: Look,
+    backdrop: Backdrop,
+    /// When a changed look is written to the settings.
+    look_due: Option<f64>,
+    /// The system's appearance, for `Mode::Auto`; `None` where it is unknown.
+    system_dark: Option<bool>,
+    system_due: f64,
 
     /// Closes the window after this frame.
     pub quit: bool,
@@ -102,7 +118,8 @@ impl App {
             pick_lang(&sys_locale::get_locale().unwrap_or_default()).to_string()
         };
         i18n::set_lang(&lang);
-        App { info: ops::app_info(), cfg, ..Default::default() }
+        let look = cfg.look.clone().unwrap_or_default();
+        App { info: ops::app_info(), cfg, look, ..Default::default() }
     }
 
     // ------------------------------------------------------------ background work
@@ -250,6 +267,91 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------ look
+
+    /// Shows `look` from the next frame on. It is saved once it stayed the same for a moment.
+    pub fn set_look(&mut self, look: Look) {
+        if self.look != look {
+            self.look = look;
+            self.look_due = Some(self.now + 0.6);
+        }
+    }
+
+    fn save_look(&mut self) {
+        if self.look_due.take().is_none() {
+            return;
+        }
+        // defaults are not written, so a later version can change them
+        self.cfg.look = (self.look != Look::default()).then(|| self.look.clone());
+        if !self.demo {
+            if let Err(e) = config::save(&self.cfg) {
+                self.toast_err(e);
+            }
+        }
+    }
+
+    pub fn dark(&self) -> bool {
+        self.look.dark(self.system_dark.unwrap_or(true))
+    }
+
+    /// Makes an image file the wallpaper. Nothing changes when it cannot be read.
+    pub fn use_image(&mut self, path: &str) {
+        let path = path.trim().trim_matches('"').to_string();
+        let file = path.clone();
+        self.spawn(move || wallpaper::load(Path::new(&file)), move |app, r| match r {
+            Ok(p) => {
+                app.backdrop.wanted = Some(Source::File(path.clone()));
+                app.backdrop.ready = Some(p);
+                app.backdrop.broken = None;
+                app.set_look(Look { wallpaper: wallpaper::IMAGE.into(), wallpaper_image: path, ..app.look.clone() });
+            }
+            Err(e) => app.toast_err(e),
+        });
+    }
+
+    /// Draws the wallpaper, and loads it when it is another one than before.
+    fn draw_wallpaper(&mut self, ctx: &mut Context) {
+        let dark = ctx.theme.dark;
+        let mut want = self.look.source(dark);
+        if matches!(&want, Source::File(f) if self.backdrop.broken.as_ref() == Some(f)) {
+            want = Look::default().source(dark);
+        }
+        if self.backdrop.wanted.as_ref() != Some(&want) {
+            self.backdrop.wanted = Some(want.clone());
+            match &want {
+                // at the start there is nothing to show meanwhile; pictures of the demo must not
+                // depend on when a thread ends
+                Source::Drawn { name, dark } if self.demo || !self.backdrop.has_picture() => {
+                    self.backdrop.ready = Some(wallpaper::render(name, *dark));
+                }
+                _ => {
+                    let source = want.clone();
+                    let work = move || match &source {
+                        Source::Drawn { name, dark } => Ok(wallpaper::render(name, *dark)),
+                        Source::File(f) => wallpaper::load(Path::new(f)),
+                    };
+                    self.spawn(work, move |app, r| {
+                        if app.backdrop.wanted.as_ref() != Some(&want) {
+                            return; // another one was chosen meanwhile
+                        }
+                        match (r, want) {
+                            (Ok(p), _) => app.backdrop.ready = Some(p),
+                            (Err(e), Source::File(f)) => {
+                                app.toast_err(e);
+                                app.backdrop.broken = Some(f);
+                            }
+                            (Err(e), _) => app.toast_err(e),
+                        }
+                    });
+                }
+            }
+        }
+        let veil = if matches!(self.backdrop.wanted, Some(Source::File(_))) { IMAGE_VEIL } else { 0.0 };
+        self.backdrop.draw(ctx, veil);
+    }
+
+    // ------------------------------------------------------------ navigation
+
     pub fn go(&mut self, page: Page) {
         self.page = page;
         self.detail = None;
@@ -314,8 +416,17 @@ impl App {
         if let Some(op) = &mut self.op {
             op.poll();
         }
+        match self.look_due {
+            Some(due) if self.now >= due => self.save_look(),
+            Some(due) => ctx.request_repaint_after(Duration::from_secs_f64((due - self.now).max(0.01))),
+            None => {}
+        }
         if self.demo {
             return;
+        }
+        if self.look.appearance == Mode::Auto && self.now >= self.system_due {
+            self.system_due = self.now + 2.0;
+            self.system_dark = sys::prefers_dark().or(self.system_dark);
         }
 
         let secs = self.cfg.refresh_secs.max(2) as f64;
@@ -367,8 +478,9 @@ impl App {
 
         ui.bottom(|ui| self.sidebar_foot(ui));
 
-        let labels = [t("nav.runners"), t("nav.vars"), t("nav.settings")];
-        let items = [(Icon::Layers, &*labels[0]), (Icon::Sliders, &*labels[1]), (Icon::Gear, &*labels[2])];
+        let labels = [t("nav.runners"), t("nav.vars"), t("nav.look"), t("nav.settings")];
+        let icons = [Icon::Layers, Icon::Sliders, Icon::Palette, Icon::Gear];
+        let items: [_; 4] = std::array::from_fn(|i| (icons[i], &*labels[i]));
         let mut i = PAGES.iter().position(|p| *p == self.page).unwrap_or(0);
         ui.spacing = 2.0; // as nav_list sets it, so `first` is its first row
         let first = Rect::from_min_size(ui.next_pos(), vec2(ui.available_width(), 38.0));
@@ -403,9 +515,12 @@ impl App {
         } else {
             widgets::status_line(ui, colors::MUTED, &t("set.normal_user"));
         }
+        let w = ui.available_width();
+        if let Some(mode) = mode_choice(ui, self.look.appearance, w) {
+            self.set_look(Look { appearance: mode, ..self.look.clone() });
+        }
         let mut lang = i18n::lang_index();
         let names = LANGS.map(|(_, n)| n);
-        let w = ui.available_width();
         if ComboBox::new(&mut lang, &names).width(w).show(ui) {
             self.set_language(LANGS[lang].0);
             ui.ctx.request_relayout();
@@ -414,14 +529,42 @@ impl App {
     }
 }
 
+/// Auto, light or dark. Returns the new choice.
+pub fn mode_choice(ui: &mut Ui, mode: Mode, width: f32) -> Option<Mode> {
+    let labels = [t("look.auto"), t("look.light"), t("look.dark")];
+    let mut i = MODES.iter().position(|m| *m == mode).unwrap_or(0);
+    ui.add(Segmented::new(&mut i, &[&labels[0], &labels[1], &labels[2]]).width(width));
+    (MODES[i] != mode).then(|| {
+        ui.ctx.request_repaint();
+        MODES[i]
+    })
+}
+
 impl rust_glass::App for App {
+    /// Runs before `setup`, and before the window is told which theme to use.
+    fn window_created(&mut self, window: &rust_glass::winit::window::Window) {
+        self.system_dark = window.theme().map(|t| t == rust_glass::winit::window::Theme::Dark);
+    }
+
     fn setup(&mut self, ctx: &mut Context) {
         task::set_waker(ctx);
-        ctx.theme.dark = true;
-        ctx.theme.accent = colors::ACCENT;
         if !self.demo {
             self.check_gh();
         }
+    }
+
+    fn images_lost(&mut self, _: &mut Context) {
+        self.backdrop.lost();
+    }
+
+    fn file_dropped(&mut self, ctx: &mut Context, path: &Path) {
+        self.use_image(&path.to_string_lossy());
+        ctx.request_repaint();
+    }
+
+    fn close_requested(&mut self, _: &mut Context) -> bool {
+        self.save_look();
+        true
     }
 
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
@@ -431,7 +574,10 @@ impl rust_glass::App for App {
             ctx.request_repaint();
         }
 
-        widgets::backdrop(ctx);
+        let dark = self.dark();
+        self.look.apply(&mut ctx.theme, dark);
+        ctx.theme.accent = if dark { colors::ACCENT } else { colors::ACCENT_LIGHT };
+        self.draw_wallpaper(ctx);
         let screen = ctx.screen;
         let side = Rect::from_min_size(vec2(14.0, 14.0), vec2(224.0, screen.height() - 28.0));
         let main = Rect { min: vec2(side.max.x + 24.0, 0.0), max: vec2(screen.max.x - 24.0, screen.max.y) };
@@ -446,6 +592,7 @@ impl rust_glass::App for App {
         widgets::show_toasts(self, ctx);
 
         if self.quit {
+            self.save_look();
             ctx.host_commands.push(HostCommand::Close);
         }
     }
@@ -487,6 +634,23 @@ mod tests {
         assert!(app.quit);
         let op = app.op.as_ref().unwrap();
         assert_eq!(op.lines(), ["line"]);
+    }
+
+    #[test]
+    fn a_changed_look_shows_at_once_and_is_kept() {
+        let mut ctx = Context::new();
+        let mut app = App::demo();
+        rust_glass::App::setup(&mut app, &mut ctx);
+        frame(&mut app, &mut ctx, 0.1);
+        app.set_look(Look { appearance: Mode::Light, glass_tint: 0.9, ..Look::default() });
+        frame(&mut app, &mut ctx, 0.2);
+        assert!(!ctx.theme.dark && ctx.theme.glass_tint == 0.9 && app.cfg.look.is_none());
+        frame(&mut app, &mut ctx, 1.0);
+        assert_eq!(app.cfg.look.as_ref(), Some(&app.look));
+        // the defaults are not written
+        app.set_look(Look::default());
+        frame(&mut app, &mut ctx, 2.0);
+        assert!(app.cfg.look.is_none());
     }
 
     #[test]

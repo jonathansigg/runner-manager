@@ -1,0 +1,10 @@
+{
+  "appearance": "auto",
+  "wallpaper": "ribbons",
+  "wallpaper_image": "",
+  "glass_tint": 0.35,
+  "controls": { "preset": "regular" },
+  "panels": { "preset": "thick" },
+  "thumbs": { "preset": "lens" },
+  "lens_size": 150.0
+}
