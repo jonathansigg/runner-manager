@@ -91,6 +91,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
     `./data:/data` in a compose file mean the checkout. The manager removes the folder after the runner. `RM_HOST_WORK` is
     an absolute path in `.env`; `install-nas.sh` sets it to its folder + `/work`, the default is `/opt/runner-manager/work`.
 
+  Programs in these runners try IPv4 before IPv6 (`/etc/gai.conf`): the host's IPv6 often leads nowhere at home, and then
+  installs hang while everything at github.com, which has no IPv6 address, works.
+
   The limits: jobs that run at the same time share the ports of the host, so two that publish 5432 collide, also with other
   programs of the NAS and the web UI's port. Use free ports (`-p 0:5432` and `docker compose port`), or set the maximum of the
   target to 1. A server a job starts on `0.0.0.0` can be reached from your LAN while it runs. Only the work folder has the
@@ -106,7 +109,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   gives the webhook an address on the internet without an open port in your router, and creates the webhook (event
   `workflow_job` only) at every active target. See [Webhook and tunnel](#webhook-and-tunnel).
 - **Nothing waits in silence** – a target shows why a job gets no runner: a profile that is not built, labels nobody has, a
-  runner that does not start, GitHub's rate limit, or an idle runner GitHub does not assign the job to (runner groups).
+  runner that does not start (with the end of its output), a runner that does not reach GitHub or the npm registry, GitHub's rate limit, or an
+  idle runner GitHub does not assign the job to (runner groups). If the manager itself waits for docker or GitHub for more than a minute, the page
+  says for what. A job without new output for 10 minutes is told as an event with its last lines; it goes on.
 - **Several profiles per target, chosen by label** – a target has one default profile and any number of others, each with
   a label for the workflow (the profile's id unless you change it). A job gets the profile whose label it asks for:
 
@@ -137,9 +142,17 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
   cache: switch it off for targets that run code of strangers. With `rust`, `node-rust` and `tauri` the build output is in
   `$CARGO_TARGET_DIR`, not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
-  pnpm's store is `/cache/pnpm-store`; a workflow that uses `$RUNNER_TOOL_CACHE/pnpm-store` is in the same volume. Nx keeps an
-  index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
+  Nx keeps an index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
   (`/cache/nx/1`, `/cache/nx/2`, ...) and the next one with that number goes on with it.
+- **pnpm and the tools of `setup-*`: a folder per parallel runner, too** – `/cache/pnpm/1`, `/cache/pnpm/2`, ... and
+  `/cache/tools/1`, ... (`$RUNNER_TOOL_CACHE`). pnpm 11 has the index of its store in one SQLite file; while one install writes there, the others
+  wait without a word. The store is set through the environment, which wins over `pnpm config set store-dir`, but not over
+  `--store-dir`, nor (pnpm 10) over `storeDir` in `pnpm-workspace.yaml`; a store in `$RUNNER_TOOL_CACHE` is separate anyway. What
+  npm, yarn and corepack download is still shared. Each place downloads everything once, and the cache needs room for it:
+  about the size of the store and the tools times the maximum of runners.
+  `node_modules` and the store are different mounts, so pnpm cannot link and **copies** each file (leave `package-import-method` as it
+  is: on Btrfs it may then still share the blocks). So the disk under `RM_HOST_WORK` and the one with docker's volumes decide how long an install
+  takes: put both on the fastest one, e.g. `RM_HOST_WORK=/volume1/docker/runner-manager/work` instead of the system's flash memory.
 - **Rust: a build folder per parallel runner** – the runners of a target have such a place number for Rust, too: `/cache/rust/1`,
   `/cache/rust/2`, ... with `target` and `home` (`$CARGO_HOME`: unpacked sources, `cargo install`). Only what cargo downloads is shared,
   under cargo's own lock. (Before, all of it was shared, and one job tidying up broke another one: `could not execute process rustc ...

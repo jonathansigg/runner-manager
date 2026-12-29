@@ -70,6 +70,22 @@ pub fn open_to_user(dir: Option<&Path>) -> Option<u32> {
     }
 }
 
+/// IPv4 before IPv6 for the runner's programs (glibc's order of addresses, else as it is by default). In the host's
+/// network a runner has the host's IPv6 too, which docker's own network does not have; at home it is often half
+/// broken, and what has an IPv6 address then hangs (registry.npmjs.org) while GitHub, which has none, works.
+const ADDRESS_ORDER: &str = "precedence ::1/128 50\nprecedence ::/0 40\nprecedence 2002::/16 30\nprecedence ::/96 20\nprecedence ::ffff:0:0/96 100\n";
+
+/// The file for the runner's `/etc/gai.conf`. In the root, because docker needs a path of the host.
+pub fn address_order(root: &Path) -> Option<PathBuf> {
+    let p = root.join("gai.conf");
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(ADDRESS_ORDER) {
+        // a folder: docker makes one if the file was missing
+        let _ = std::fs::remove_dir(&p);
+        std::fs::write(&p, ADDRESS_ORDER).ok()?;
+    }
+    Some(p)
+}
+
 /// The folders under `root` that belong to runners that are gone. Nothing else is touched.
 fn left_behind(root: &Path, prefix: &str, alive: &HashSet<&str>) -> Vec<PathBuf> {
     let Ok(list) = std::fs::read_dir(root) else { return Vec::new() };

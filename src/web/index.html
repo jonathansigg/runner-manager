@@ -273,7 +273,7 @@ input:disabled{opacity:.55;cursor:default}
 .disp b,.disp small{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .disp b{flex:1;font:650 13.5px/16px var(--text);color:color-mix(in srgb,var(--led) 76%,#fff)}
 .disp time{font:550 12px/1 var(--text);font-variant-numeric:tabular-nums;color:#cfdce2}
-.disp .job{flex:1;font-size:12px;font-weight:550}.disp .job:empty,.disp .job:not(:empty)+.id{display:none}
+.disp .job{flex:1;font-size:12px;font-weight:550}.disp .job.late{color:#ffb454}#runners td.late{color:var(--amber);font-weight:600}.disp .job:empty,.disp .job:not(:empty)+.id{display:none}
 .disp .id{flex:1;font:500 11px/15px var(--mono);color:#9fb3bc;letter-spacing:-.02em}
 .disp .pct,.gauge{font-size:11.5px;font-variant-numeric:tabular-nums;color:#b9c9d0}
 .disp .gauge{display:none}
@@ -894,7 +894,7 @@ const T = {
     range:(l,a,b) => `${l}: ganze Zahl von ${a} bis ${b} eingeben.`,required:l => l + ": bitte ausfüllen.",
     cleanUp:"Aufräumen",cleanHelp:"Aufräumen entfernt beendete Container, bei GitHub zurückgebliebene Runner ohne Container und alte Arbeitsordner. Laufende Runner und Caches bleiben. Der Manager macht das auch selbst alle 10 Minuten.",cleaned:(c, r, n) => c + r + n ? "Aufgeräumt: " + [c && (c === 1 ? "1 Container" : c + " Container"), r && (r === 1 ? "1 Runner bei GitHub" : r + " Runner bei GitHub"), n && "1 Netzwerk"].filter(Boolean).join(", ") : "Es gab nichts aufzuräumen",cleanFail:e => "Aufräumen unvollständig: " + e,
     pub:"öffentlich",priv:"privat",pubTip:r => "Öffentlich: " + r,pubWarn:"Öffentliches Repository: Fremde können Code auf deinem NAS ausführen",pubText:"Wer einen Fork anlegt und einen Pull Request stellt, kann darin eigene Workflows mitbringen, und die laufen in diesen Runnern. Stelle bei GitHub unter Settings, Actions, General, „Approval for running fork pull request workflows from contributors“ auf „Require approval for all external contributors“ und lass den Docker-Zugriff hier aus.",pubLink:"Einstellung bei GitHub öffnen",pubRoot:"Öffentlich und mit Docker-Zugriff: Ein fremder Pull Request kann das ganze NAS übernehmen",pubRootText:"Der Docker-Socket ist wie Root-Zugriff. Schalte den Docker-Zugriff für dieses Ziel aus oder mach das Repository privat.",
-    runners:"Runner",name:"Name",target:"Ziel",state:"Status",idle:"Leerlauf",noRunners:"Kein Runner läuft. Sie starten von selbst, sobald Jobs warten.",idleFor:t => t + " Leerlauf",
+    runners:"Runner",name:"Name",target:"Ziel",state:"Status",idle:"Leerlauf",noRunners:"Kein Runner läuft. Sie starten von selbst, sobald Jobs warten.",idleFor:t => t + " Leerlauf",noJobFor:t => "seit " + t + " ohne Job",idleShort:t => "frei " + t,quietShort:t => "stumm " + t,quietFor:t => "seit " + t + " keine Ausgabe",
     stopQ:n => n + " entfernen?",stopText:"Ein laufender Job wird dabei abgebrochen.",
     events:"Ereignisse",noEvents:"Noch keine Ereignisse.",
     defaults:"Standard",
@@ -963,7 +963,7 @@ const T = {
     range:(l,a,b) => `${l}: enter a whole number from ${a} to ${b}.`,required:l => l + ": please fill this in.",
     cleanUp:"Clean up",cleanHelp:"Cleaning up removes ended containers, runners left at GitHub without a container, and old work folders. Running runners and caches stay. The manager also does this by itself every 10 minutes.",cleaned:(c, r, n) => c + r + n ? "Cleaned up: " + [c && (c === 1 ? "1 container" : c + " containers"), r && (r === 1 ? "1 runner at GitHub" : r + " runners at GitHub"), n && "1 network"].filter(Boolean).join(", ") : "There was nothing to clean up",cleanFail:e => "Cleaning up is incomplete: " + e,
     pub:"public",priv:"private",pubTip:r => "Public: " + r,pubWarn:"Public repository: strangers can run code on your NAS",pubText:"Whoever forks it and opens a pull request can bring workflows of their own, and those run in these runners. At GitHub, under Settings, Actions, General, set “Approval for running fork pull request workflows from contributors” to “Require approval for all external contributors”, and leave the Docker access off here.",pubLink:"Open the setting at GitHub",pubRoot:"Public and with Docker access: a stranger's pull request can take over the whole NAS",pubRootText:"The Docker socket is like root access. Switch the Docker access off for this target, or make the repository private.",
-    runners:"Runners",name:"Name",target:"Target",state:"State",idle:"Idle",noRunners:"No runner is up. They start by themselves when jobs are waiting.",idleFor:t => "idle for " + t,
+    runners:"Runners",name:"Name",target:"Target",state:"State",idle:"Idle",noRunners:"No runner is up. They start by themselves when jobs are waiting.",idleFor:t => "idle for " + t,noJobFor:t => "no job for " + t,idleShort:t => "idle " + t,quietShort:t => "silent " + t,quietFor:t => "no output for " + t,
     stopQ:n => "Remove " + n + "?",stopText:"A running job will be cancelled.",
     events:"Events",noEvents:"No events yet.",
     defaults:"Defaults",
@@ -1031,6 +1031,8 @@ const clock = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).pa
 const mem = mb => mb == null ? "" : mb < 1000 ? Math.round(mb) + " MB" : (mb / 1024).toLocaleString(LANG, {maximumFractionDigits:1}) + " GB";
 let skew = 0; // server clock minus ours
 const now = () => Date.now() / 1000 + skew;
+/** A job that has written nothing for 5 minutes. */
+const quiet = r => r.state === "busy" && r.quiet_secs >= 300 ? L.quietFor(dur(r.quiet_secs)) : "";
 const born = r => r.started || (r.age_secs == null ? null : S.now - r.age_secs);
 const web = u => /^https:\/\//.test(u || "") ? u : "";
 const link = (t, u) => { if (!web(u)) return el("span", "", t); const a = el("a", "", t); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
@@ -1345,11 +1347,11 @@ function fillRacks(t, by, freed, full, next) {
     u.root.style.setProperty("--r", i % HIGH); u.root.style.setProperty("--n", next());
     const look = STATES.includes(r.state) ? r.state : "exited", live = isLive(r); STATES.forEach(s => u.root.classList.toggle(s, s === look));
     const state = cfg.paused && r.state === "busy" ? L.finishing : L.s[r.state] || r.state, cpu = r.cpu_percent == null ? null : Math.round(Math.min(100, Math.max(0, r.cpu_percent)));
-    text(u.state, state); text(u.job, r.job && r.job.name || "");
+    text(u.state, state); text(u.job, quiet(r) ? L.quietShort(dur(r.quiet_secs)) : r.state === "idle" && r.idle_secs >= 60 && L.idleShort(dur(r.idle_secs)) || r.job && r.job.name || ""); u.job.classList.toggle("late", !!quiet(r));
     u.bar.style.setProperty("--load", cpu || 0); text(u.pct, !live || cpu == null ? "" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
     // a finished runner keeps the time it ended with
     if (live) attr(u.up, "data-since", born(r) == null ? "" : String(born(r))); else if (u.up.dataset.since) delete u.up.dataset.since;
-    const info = [r.scope, r.name, state, r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
+    const info = [r.scope, r.name, state, r.state === "idle" && r.idle_secs >= 60 && L.noJobFor(dur(r.idle_secs)), quiet(r), r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
     if (u.hit.title !== info) { u.hit.title = info; u.hit.setAttribute("aria-label", L.console + ": " + info); }
   });
   // a rack at the back that gets its first runner comes forward, unless something is running in the one in front
@@ -1632,7 +1634,7 @@ function renderRunners(runners) {
       rows.set(r.name, x); $("runners").append(x.tr);
     }
     x.del.hidden = r.state === "removing"; text(x.pill, L.s[r.state] || r.state); x.pill.className = "pill " + (L.s[r.state] ? r.state : "");
-    const d = r.state === "idle" ? dur(r.idle_secs) : ""; text(x.idle, d || "–"); x.idle.dataset.m = d && L.idleFor(d);
+    const d = r.state === "idle" ? dur(r.idle_secs) : "", q = quiet(r); text(x.idle, q || d || "–"); x.idle.dataset.m = q || d && L.idleFor(d); x.idle.classList.toggle("late", !!q);
   });
   $("tablebox").hidden = !runners.length; $("no_runners").hidden = runners.length > 0;
 }

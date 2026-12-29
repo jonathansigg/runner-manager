@@ -88,6 +88,8 @@ case "$*" in
     echo "PID COMMAND"; echo "10 ./bin/Runner.Listener run"
     grep -qsx "$2" workers && echo "11 /actions-runner/bin/Runner.Worker spawnclient 1 2"; true ;;
   "exec "*"/proc/"*) exit 1 ;;
+  "exec "*"registry.npmjs.org") cat network 2>/dev/null; true ;;
+  "exec "*"/actions-runner/_diag 2>/dev/null || exit 0 m=0"*) true ;;
   # the runner's own log files are in "pages"
   "exec "*) [ -d pages ] || exit 1; script="${5//\/actions-runner\/_diag\/pages/$S/pages}"; shift 5; sh -c "$script" "$@" ;;
   "rm "*)
@@ -350,7 +352,7 @@ fn rust_runners_build_apart_from_each_other() {
     let mut s = Server::start(config("rust"));
     s.write("no-jobs", "");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let old = json!({ "rm-cache-o.app": { "scope": "O/App", "last_used": now, "seen": now, "layout": 4, "size_mb": 1.0, "image": "i",
+    let old = json!({ "rm-cache-o.app": { "scope": "O/App", "last_used": now, "seen": now, "layout": 5, "size_mb": 1.0, "image": "i",
         "slots": { "1": now - 90 * 86_400, "2": now - 60 } } });
     std::fs::write(s.dir.join("data/caches.json"), old.to_string()).unwrap();
     s.write("vol/rm-cache-o.app", "");
@@ -363,7 +365,7 @@ fn rust_runners_build_apart_from_each_other() {
     s.until("the free place is cleaned", || s.state()["caches"][0]["size_mb"] == 0.0);
     let calls = s.file("calls");
     let clean = calls.lines().filter(|l| l.contains(" printf '%s")).collect::<Vec<_>>();
-    assert!(clean.len() == 1 && clean[0].contains("rust/2 nx/2 |") && !clean[0].contains("rust/1"), "{calls}");
+    assert!(clean.len() == 1 && clean[0].contains("rust/2 nx/2 pnpm/2 tools/2 |") && !clean[0].contains("rust/1"), "{calls}");
     assert!(s.calls("volume rm").is_empty() && !calls.contains("ls -tr") && !calls.contains("rm -rf target"));
     assert!(s.events().contains("freie Runner-Plätze / free runner places 2"), "{}", s.events());
     let slots = || serde_json::from_str::<Value>(&std::fs::read_to_string(s.dir.join("data/caches.json")).unwrap()).unwrap()["rm-cache-o.app"]["slots"].clone();
@@ -419,10 +421,9 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
         "--label runner-manager.profile=node ",
         "-v rm-cache-o.app:/cache ",
         "-e npm_config_cache=/cache/npm ",
-        "-e npm_config_store_dir=/cache/pnpm-store ",
+        "-e npm_config_store_dir=/cache/pnpm/1 -e pnpm_config_store_dir=/cache/pnpm/1 -e RUNNER_TOOL_CACHE=/cache/tools/1 -e AGENT_TOOLSDIRECTORY=/cache/tools/1 ",
         "-e CARGO_HOME=/cache/rust/1/home ",
         "-e PATH=/opt/cargo/bin:/usr/bin:/cache/rust/1/home/bin ",
-        "-e RUNNER_TOOL_CACHE=/cache/toolcache ",
         "-e NX_CACHE_DIRECTORY=/cache/nx/1/cache ",
         "-e NX_WORKSPACE_DATA_DIRECTORY=/cache/nx/1/data ",
         "-e RUNNER_TOKEN ",
@@ -1089,6 +1090,9 @@ fn plain_self_hosted_jobs_get_runners_with_docker() {
         assert!(run.contains(" --network host ") && run.contains(&format!(" -v {dir}:{dir} ")) && run.contains(&format!(" RUNNER_WORKDIR={dir} ")), "{run}");
         assert!(run.contains("runner-manager.profile=node-docker ") && run.contains("LABELS=docker,node-docker "), "{run}");
         assert!(work.join(name).is_dir());
+        // the host's network has IPv6, too, and at home that is often broken
+        assert!(run.contains(&format!(" -v {}/gai.conf:/etc/gai.conf:ro ", work.display())), "{run}");
+        assert!(std::fs::read_to_string(work.join("gai.conf")).unwrap().contains("::ffff:0:0/96 100"));
     }
     s.until("the old folder goes", || !work.join("rm-o-app-gone").exists());
     assert!(work.join("mine").exists());
@@ -1104,7 +1108,12 @@ fn plain_self_hosted_jobs_get_runners_with_docker() {
     s.write("no-jobs", "");
     s.write("containers", "");
     s.post("/api/refresh", json!({}));
-    s.until("the folders go", || std::fs::read_dir(&work).unwrap().count() == 1);
+    let left = || {
+        let mut v: Vec<String> = std::fs::read_dir(&work).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    };
+    s.until("the folders go", || left() == ["gai.conf", "mine"]);
 }
 
 /// With the host's Docker: what was just started is what the settings ask for, also at the next looks and after
@@ -1167,6 +1176,69 @@ fn a_runner_that_does_not_come_up_says_why() {
     assert_eq!(s.post("/api/config", c).0, 200);
     s.until("a new try", || s.calls("run -d").len() > n);
     s.until("no error any more", || error().is_empty());
+}
+
+/// Two at most for one target, with access to the host's Docker, whatever the global maximum says; and no two of
+/// them share a pnpm store or a folder for tools.
+#[test]
+fn a_target_with_docker_keeps_to_its_own_maximum() {
+    let mut c = config("node-docker");
+    c["scope_settings"]["O/App"]["mount_docker_sock"] = json!(true);
+    c["scope_settings"]["O/App"]["max_runners"] = json!(2);
+    c["max_runners"] = json!(5);
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    let jobs: Vec<Value> = (1..=6).map(|n| json!({ "name": format!("job {n}"), "status": "queued", "html_url": format!("https://github.com/O/App/{n}"), "labels": ["self-hosted"], "created_at": "2026-12-29T10:00:00Z" })).collect();
+    s.write("jobs", &json!({ "jobs": jobs }).to_string());
+    assert_eq!(s.post("/api/config", c.clone()).0, 200);
+    s.until("both start", || s.calls("run -d").len() == 2);
+    let names: Vec<String> = s.calls("run -d").iter().map(|r| r.split(' ').nth(3).unwrap().to_string()).collect();
+    for (busy, looks) in [(false, 2), (true, 3)] {
+        s.runners(&[(1, &names[0], true, busy), (2, &names[1], true, busy)]);
+        s.looks(looks);
+        assert_eq!(s.calls("run -d").len(), 2);
+    }
+    assert_eq!(s.state()["waiting"].as_array().unwrap().len(), 6);
+    let runs = s.calls("run -d");
+    for key in ["npm_config_store_dir=/cache/pnpm/", "pnpm_config_store_dir=/cache/pnpm/", "RUNNER_TOOL_CACHE=/cache/tools/"] {
+        let mut places: Vec<&str> = runs.iter().map(|r| r.split_once(&format!(" {key}")).unwrap().1.split(' ').next().unwrap()).collect();
+        places.sort();
+        assert_eq!(places, ["1", "2"], "{key}");
+    }
+    // one ends: its place, and only that, is free again
+    s.write("containers", &s.file("containers").lines().filter(|l| !l.starts_with(&names[0])).map(|l| format!("{l}\n")).collect::<String>());
+    s.runners(&[(2, &names[1], true, true)]);
+    s.post("/api/refresh", json!({}));
+    s.until("the next one", || s.calls("run -d").len() == 3);
+    s.looks(2);
+    let runs = s.calls("run -d");
+    let place = |r: &str| r.split_once("RUNNER_TOOL_CACHE=/cache/tools/").unwrap().1[..1].to_string();
+    assert_eq!((runs.len(), place(&runs[2])), (3, place(&runs[0])));
+    // the global maximum counts as well
+    c["max_runners"] = json!(1);
+    s.write("containers", "");
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.until("one more", || s.calls("run -d").len() == 4);
+    s.looks(3);
+    assert_eq!(s.calls("run -d").len(), 4);
+}
+
+#[test]
+fn a_runner_without_a_network_is_told_about() {
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    s.write("network", "4 github.com 0 0.1\n6 github.com 6 0.0\n4 registry.npmjs.org 28 5.0\n6 registry.npmjs.org 28 5.0\n");
+    assert_eq!(s.post("/api/config", config("node-docker")).0, 200);
+    s.until("a runner starts", || !s.calls("run -d").is_empty());
+    s.until("the event", || s.events().contains("registry.npmjs.org: "));
+    s.looks(1);
+    let e = s.state()["errors"]["O/App"].as_str().unwrap_or("").to_string();
+    assert!(e.contains("registry.npmjs.org") && e.contains("timeout") && !e.contains("github.com:"), "{e}");
+    // looked twice, then not again
+    let asked = || s.calls("exec ").iter().filter(|l| l.ends_with("registry.npmjs.org")).count();
+    let n = asked();
+    s.looks(2);
+    assert_eq!((n, asked()), (2, 2));
 }
 
 #[test]

@@ -14,7 +14,7 @@ use crate::history::{self, store, Entry, Job, Outcome};
 use crate::profiles::{self, Profile, Recipe};
 use crate::caches::{self, CacheConfig};
 use crate::tunnel::{self, WebhookConfig};
-use crate::{hook, joblog, redact, sys, work};
+use crate::{hook, joblog, redact, sys, watch, work};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -73,6 +73,10 @@ const NEW_RUNS: usize = 30;
 const OFFLINE_GRACE: Duration = Duration::from_secs(300);
 /// A runner without a job that ends within so many seconds did not come up.
 const START_TIME: u64 = 900;
+/// A job is asked for its last output when it has run for so long.
+const QUIET_FROM: Duration = Duration::from_secs(120);
+/// `docker run` of an image that is here, and of one that has to be pulled first.
+const RUN_LIMITS: (Duration, Duration) = (Duration::from_secs(120), Duration::from_secs(1800));
 /// Idle for so long: it did come up.
 const SETTLED: Duration = Duration::from_secs(60);
 /// Seconds the failure of a profile's runners is shown after the last one.
@@ -919,6 +923,8 @@ pub struct RunnerView {
     pub cpu_percent: Option<f64>,
     pub mem_mb: Option<f64>,
     pub job: Option<Job>,
+    /// Busy: how long the job has written nothing.
+    pub quiet_secs: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -1091,6 +1097,10 @@ pub fn snapshot() -> Value {
     let (profiles, caches, webhook) = (profiles::snapshot(&cfg), caches::snapshot(&cfg, &running), tunnel::snapshot(&cfg));
     let s = shared();
     let broken = s.broken.iter().filter(|(t, _)| t.elapsed() < ERROR_LINGER).map(|(_, v)| v);
+    let mut errors = s.errors.clone();
+    if let Some(e) = watch::stuck() {
+        errors.insert("Manager".into(), e);
+    }
     json!({
         "config": s.cfg,
         "runners": s.runners.iter().chain(broken).collect::<Vec<_>>(),
@@ -1100,7 +1110,7 @@ pub fn snapshot() -> Value {
         "docker": { "ok": s.docker_ok, "detail": s.docker_detail },
         // why jobs with the host's Docker cannot mount their folders; "" = they can
         "work_error": work::root().err().unwrap_or(""),
-        "errors": s.errors,
+        "errors": errors,
         "visibility": s.visibility,
         "profiles": profiles,
         "caches": caches,
@@ -1472,6 +1482,7 @@ pub(crate) fn is_our_name(scope: &str, name: &str) -> bool {
 /// already. `slot` is a place in its cache no other running one has.
 fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String, String> {
     let image = cfg.image_of(&scope.path, profile);
+    watch::doing(format!("Cache für / for {}", scope.path));
     // held until the container is there: nobody may empty the volume in between
     let wanted = cfg.cache_enabled_for(&scope.path);
     let _lock = if wanted { caches::try_mounting() } else { None };
@@ -1482,8 +1493,12 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
     let cache = _lock.as_ref().and_then(|_| {
         caches::prepare(&scope.path, &image, slot).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
     });
+    watch::doing(format!("GitHub: Runner anmelden / registration ({})", scope.path));
     let token = gh::runner_token(scope, "registration-token")?;
     let name = container_name(scope);
+    // Err = the image is not here yet
+    let user = profiles::image_user(&image);
+    watch::doing(format!("docker run {name}{}", if user.is_ok() { "" } else { " (docker pull)" }));
     let mut c = docker();
     c.args(["run", "-d", "--name", &name, "--restart", "no", "--label", LABEL, "--label"]);
     c.arg(format!("{LABEL_SCOPE}={}", scope.path));
@@ -1505,7 +1520,7 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         c.args(["--network", "host", "--add-host", "host.docker.internal:host-gateway"]);
         // and the folders it gives them are the host's: its own has the same path there
         // the usual image runs as root, one of somebody's own perhaps not
-        let user = profiles::image_user(&image).unwrap_or_default();
+        let user = user.clone().unwrap_or_default();
         let plain = !matches!(user.split(':').next().unwrap_or(""), "" | "root" | "0");
         let dir = work::root().ok().map(|r| r.join(&name));
         if let Some(d) = &dir {
@@ -1518,6 +1533,9 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
             Ok(root) => {
                 let dir = root.join(&name).display().to_string();
                 c.arg("-v").arg(format!("{dir}:{dir}")).arg("-e").arg(format!("RUNNER_WORKDIR={dir}"));
+                if let Some(p) = work::address_order(root) {
+                    c.arg("-v").arg(format!("{}:/etc/gai.conf:ro", p.display()));
+                }
             }
             Err(e) => event("warn", format!("{name}: Ordner des Jobs sind für docker run -v nicht sichtbar / folders of the job are not visible to docker run -v: {e}")),
         }
@@ -1533,7 +1551,7 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         c.arg("-e").arg(format!("REPO_URL={}", scope.url()));
     }
     c.arg(&image);
-    let o = sys::run(c, None)?;
+    let o = sys::run_within(c, None, if user.is_ok() { RUN_LIMITS.0 } else { RUN_LIMITS.1 })?;
     if o.ok {
         if let Some(v) = &cache {
             caches::used(v, &image, slot);
@@ -1943,7 +1961,7 @@ fn start_failure(f: &Found, tr: &Track) -> Option<(String, Vec<String>)> {
 }
 
 /// The last lines with something in them, without docker's times.
-fn last_lines(log: &str) -> Vec<String> {
+pub(crate) fn last_lines(log: &str) -> Vec<String> {
     let bare = |l: &str| match l.split_once(' ') {
         Some((t, rest)) if chrono::DateTime::parse_from_rfc3339(t).is_ok() => rest.trim_end().to_string(),
         _ if chrono::DateTime::parse_from_rfc3339(l.trim()).is_ok() => String::new(),
@@ -1996,12 +2014,15 @@ struct Track {
     job: Option<Job>,
     job_tries: u32,
     job_next: Instant,
+    /// Since when it has been at work without a break, and what is known about its output.
+    work_since: Option<Instant>,
+    quiet: watch::Quiet,
 }
 
 impl Track {
     fn new(scope: &str, profile: &str, started: u64) -> Track {
         let t = Instant::now();
-        Track { scope: scope.into(), profile: profile.into(), first_seen: t, started, idle_since: None, offline_since: None, exited: None, gh: None, gh_seen: None, missing_since: None, work: Work::Unknown, blind_since: None, busy_at: None, job: None, job_tries: 0, job_next: t }
+        Track { scope: scope.into(), profile: profile.into(), first_seen: t, started, idle_since: None, offline_since: None, exited: None, gh: None, gh_seen: None, missing_since: None, work: Work::Unknown, blind_since: None, busy_at: None, job: None, job_tries: 0, job_next: t, work_since: None, quiet: Default::default() }
     }
 
     fn busy(&self) -> bool {
@@ -2034,6 +2055,7 @@ impl Track {
             cpu_percent: None,
             mem_mb: None,
             job: self.job.clone(),
+            quiet_secs: self.quiet.secs,
         }
     }
 }
@@ -2135,6 +2157,7 @@ fn look_at_visibility(cfg: &Config, mem: &mut Memory) -> BTreeMap<String, Visibi
 /// One look and its consequences.
 fn tick(mem: &mut Memory) {
     let cfg = config();
+    watch::doing("docker ps");
     let found = match list_containers() {
         Ok(f) => f,
         Err(e) => {
@@ -2192,6 +2215,7 @@ fn tick(mem: &mut Memory) {
         }
     }
     for s in &scopes {
+        watch::doing(format!("GitHub: {}", s.path));
         match gh_runners(s) {
             Ok(m) => {
                 known.insert(s.path.clone(), m);
@@ -2247,6 +2271,7 @@ fn tick(mem: &mut Memory) {
     let t = Instant::now();
     let mut ended: BTreeMap<Place, (&Found, String, Vec<String>)> = BTreeMap::new();
     for f in &found {
+        watch::doing(format!("docker top/exec {}", f.name));
         let tr = mem.tracks.entry(f.name.clone()).or_insert_with(|| Track::new(&f.scope, &f.profile, now()));
         tr.started = f.created.unwrap_or(tr.started);
         if !f.running {
@@ -2276,6 +2301,14 @@ fn tick(mem: &mut Memory) {
         }
         if tr.job.is_none() {
             tr.job = hook::job_of(&f.name);
+        }
+        if tr.work == Work::Yes {
+            // a job that has just begun is not silent
+            if tr.work_since.get_or_insert(t).elapsed() >= QUIET_FROM {
+                tr.quiet.look(&f.name, tr.job.as_ref().map(|j| j.name.as_str()), || inspect(&f.name).0);
+            }
+        } else {
+            (tr.work_since, tr.quiet) = (None, Default::default());
         }
         let Some((m, complete)) = known.get(&f.scope) else {
             // not read this time: the last word stays, and every waiting time begins again
@@ -2312,6 +2345,7 @@ fn tick(mem: &mut Memory) {
     }
     let repos: HashSet<&String> = watched.iter().map(|(_, r, _)| r).collect();
     mem.progress.retain(|r, _| repos.contains(r));
+    watch::doing("GitHub: laufende Workflows / workflows in progress");
     read_progress(mem, watched.clone());
     for (s, r, _) in &watched {
         let jobs = queued.entry(s.path.clone()).or_default();
@@ -2401,11 +2435,17 @@ fn tick(mem: &mut Memory) {
         }
     }
 
+    for (scope, e) in watch::network_trouble() {
+        if cfg.scopes.iter().any(|s| s.path == scope) {
+            errors.entry(scope).or_insert(e);
+        }
+    }
     for (scope, e) in not_taken(&conts, &queued, now()) {
         errors.entry(scope).or_insert(e);
     }
 
     // the targets whose image is not there; a failed build is shown at the target
+    watch::doing("docker image ls");
     let images = profiles::refresh();
     let mut unbuilt: HashSet<Place> = HashSet::new();
     for s in &cfg.scopes {
@@ -2450,6 +2490,7 @@ fn tick(mem: &mut Memory) {
                 match spawn(&cfg, &sc, profile, slot) {
                     Ok(name) => {
                         used.push(slot);
+                        watch::check_network(&name, scope);
                         event("info", format!("{name}: gestartet / started ({scope}, {profile})"));
                         let tr = Track::new(scope, profile, now());
                         started.push(tr.view(&name, "starting"));
@@ -2489,6 +2530,7 @@ fn tick(mem: &mut Memory) {
     let going = |c: &Cont| c.leaving || removals.contains(&c.name);
     // an ended one that goes is as good as gone
     let left: Vec<&Cont> = conts.iter().filter(|c| c.running || !going(c)).collect();
+    watch::doing("docker stats");
     let stats = container_stats(&left.iter().filter(|c| c.running).map(|c| c.name.as_str()).collect::<Vec<_>>());
     let mut view: Vec<RunnerView> = left
         .iter()
@@ -2545,12 +2587,14 @@ fn sweep(mem: &mut Memory) {
 
 /// Starts the background loop.
 pub fn start() {
+    watch::start();
     std::thread::spawn(|| {
         let mut mem = Memory::new();
         let mut budget = Budget::new(EVENT_LOOKS);
         loop {
             EVENT.store(false, Ordering::SeqCst);
             tick(&mut mem);
+            watch::doing("");
             let wait = Duration::from_secs(config().poll_secs);
             let t = Instant::now();
             while t.elapsed() < wait && !KICK.swap(false, Ordering::SeqCst) {

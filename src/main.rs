@@ -37,6 +37,7 @@ mod tunnel;
 mod task;
 mod ui_texts;
 mod vars;
+mod watch;
 #[cfg(feature = "gui")]
 mod wallpaper;
 #[cfg(feature = "gui")]
