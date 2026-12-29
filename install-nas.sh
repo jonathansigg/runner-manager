@@ -58,7 +58,15 @@ if [ ! -f .env ]; then
   [ -n "$RM_PASSWORD" ] || echo "Hinweis: ohne Passwort ist die Oberfläche für jeden im LAN offen / no password: the UI is open to your LAN"
 fi
 
+# the host port: kept from .env, else the first free one from 8787 up
+if ! grep -q '^RM_PORT=.' .env; then
+  PORT=8787
+  while (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; do PORT=$((PORT+1)); done
+  echo "RM_PORT=$PORT" >> .env
+fi
+PORT=$(grep '^RM_PORT=' .env | tail -1 | cut -d= -f2)
+
 echo "Baue und starte (der erste Build dauert einige Minuten) / building and starting..."
 $DC up -d --build
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-echo "Fertig / done: http://${IP:-<nas-ip>}:8080  (Benutzer admin) - dort bei GitHub anmelden und Repos wählen"
+echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin) - dort bei GitHub anmelden und Repos wählen"

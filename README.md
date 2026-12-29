@@ -66,14 +66,14 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 
 ```
 cp .env.example .env     # RM_PASSWORD (optional, empty = no login), RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
-docker compose up -d     # then open http://<host>:8080, sign in with a GitHub token and tick the repositories
+docker compose up -d     # then open http://<host>:8787, sign in with a GitHub token and tick the repositories
                          # (like in the desktop app)
 ```
 
 On a UGREEN NAS enable SSH (Control Panel → Terminal) and run `./install-nas.sh` (or the `curl … | bash` line in its
 header): it asks for token, password and targets, writes `.env`, builds and starts the container; `--update` pulls
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
-without the desktop window; the default build has both, `--serve` picks the server.
+without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8787; the script picks a free one); the default build has both, `--serve` picks the server.
 
 ## Build
 
