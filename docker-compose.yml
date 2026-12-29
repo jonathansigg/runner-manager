@@ -1,0 +1,23 @@
+# Runner Manager on a NAS (UGREEN UGOS: Docker -> Project -> Create, or `docker compose up -d`).
+# 1. Create a GitHub token with the `repo` scope (organizations: also `admin:org`), put it in .env as GH_TOKEN=...
+# 2. Set RM_PASSWORD in .env. The web UI is then on http://<nas-ip>:8080 (user: admin).
+services:
+  runner-manager:
+    build: .
+    # image: ghcr.io/jonathansigg/runner-manager:latest   # instead of `build`, once published
+    container_name: runner-manager
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      GH_TOKEN: ${GH_TOKEN:?set GH_TOKEN in .env}
+      RM_PASSWORD: ${RM_PASSWORD:?set RM_PASSWORD in .env}
+      # first start only (afterwards the web UI's settings in /data win):
+      RM_SCOPES: ${RM_SCOPES:-}              # owner/repo or org name, comma separated
+      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once
+      RM_IDLE_TIMEOUT: ${RM_IDLE_TIMEOUT:-300}
+    volumes:
+      - runner-manager-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock   # starts the runner containers next to this one
+volumes:
+  runner-manager-data:

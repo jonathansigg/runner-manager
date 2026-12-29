@@ -1,0 +1,257 @@
+//! Server mode (`--serve`): the web UI and its JSON API on a plain std::net HTTP server, plus the
+//! Docker autoscaler (autoscale.rs). Meant for a NAS or a small server: one container, the
+//! browser as the window.
+//!
+//! Settings from the environment: RM_BIND (default 0.0.0.0:8080), RM_PASSWORD (HTTP Basic
+//! password, user name RM_USER or "admin"), RM_ALLOW_NOAUTH=1 to run without a password.
+
+use crate::autoscale::{self, Config};
+use crate::gh;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+const INDEX: &str = include_str!("web/index.html");
+const MAX_BODY: usize = 64 * 1024;
+
+struct Auth {
+    /// The expected `Authorization` header value, or `None` for open access.
+    header: Option<String>,
+}
+
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+}
+
+pub fn main() -> Result<(), String> {
+    let bind = std::env::var("RM_BIND").ok().filter(|b| !b.trim().is_empty()).unwrap_or_else(|| "0.0.0.0:8080".into());
+    let user = std::env::var("RM_USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "admin".into());
+    let auth = match std::env::var("RM_PASSWORD").ok().filter(|p| !p.is_empty()) {
+        Some(p) => Auth { header: Some(format!("Basic {}", base64(format!("{user}:{p}").as_bytes()))) },
+        None if std::env::var("RM_ALLOW_NOAUTH").as_deref() == Ok("1") => Auth { header: None },
+        None => {
+            return Err("RM_PASSWORD is not set. Set a password, or RM_ALLOW_NOAUTH=1 to run without one.\n\
+                        RM_PASSWORD ist nicht gesetzt. Passwort setzen oder RM_ALLOW_NOAUTH=1 (ohne Passwort)."
+                .into())
+        }
+    };
+    let listener = TcpListener::bind(&bind).map_err(|e| format!("{bind}: {e}"))?;
+    eprintln!("Runner Manager server on http://{bind} (data: {})", autoscale::data_dir().display());
+    autoscale::start();
+    let auth: &'static Auth = Box::leak(Box::new(auth));
+    for stream in listener.incoming().flatten() {
+        std::thread::spawn(move || {
+            let _ = handle(stream, auth);
+        });
+    }
+    Ok(())
+}
+
+fn handle(mut stream: TcpStream, auth: &Auth) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+    let req = match read_request(&mut stream) {
+        Some(r) => r,
+        None => return respond(&mut stream, 400, "text/plain", b"bad request", &[]),
+    };
+    if let Some(expected) = &auth.header {
+        let given = req.header("authorization").unwrap_or("");
+        if !constant_eq(given.as_bytes(), expected.as_bytes()) {
+            return respond(&mut stream, 401, "text/plain", b"login required", &[("WWW-Authenticate", "Basic realm=\"Runner Manager\"")]);
+        }
+    }
+    let (status, ctype, body) = route(&req);
+    respond(&mut stream, status, ctype, &body, &[])
+}
+
+fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    let mut r = BufReader::new(stream.try_clone().ok()?);
+    let mut line = String::new();
+    r.by_ref().take(8192).read_line(&mut line).ok()?;
+    let mut it = line.split_whitespace();
+    let method = it.next()?.to_string();
+    let path = it.next()?.to_string();
+    let mut headers = Vec::new();
+    loop {
+        let mut h = String::new();
+        r.by_ref().take(8192).read_line(&mut h).ok()?;
+        let h = h.trim_end();
+        if h.is_empty() {
+            break;
+        }
+        if headers.len() > 64 {
+            return None;
+        }
+        let (k, v) = h.split_once(':')?;
+        headers.push((k.trim().to_string(), v.trim().to_string()));
+    }
+    let len: usize = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.parse().ok())
+        .unwrap_or(0);
+    if len > MAX_BODY {
+        return None;
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).ok()?;
+    Some(Request { method, path, headers, body })
+}
+
+fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra: &[(&str, &str)]) -> std::io::Result<()> {
+    let text = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Error",
+    };
+    let mut head = format!(
+        "HTTP/1.1 {status} {text}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (k, v) in extra {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+const JSON: &str = "application/json; charset=utf-8";
+
+fn json_reply(v: Value) -> (u16, &'static str, Vec<u8>) {
+    (200, JSON, v.to_string().into_bytes())
+}
+
+fn error_reply(status: u16, e: impl std::fmt::Display) -> (u16, &'static str, Vec<u8>) {
+    (status, JSON, json!({ "error": e.to_string() }).to_string().into_bytes())
+}
+
+/// Pure routing, so it can be tested without a socket.
+pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
+    let path = req.path.split('?').next().unwrap_or("");
+    match (req.method.as_str(), path) {
+        ("GET", "/") => (200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec()),
+        ("GET", "/api/state") => {
+            let mut v = autoscale::snapshot();
+            let st = gh::status();
+            v["gh"] = json!({ "installed": st.installed, "signed_in": st.signed_in, "login": st.login });
+            json_reply(v)
+        }
+        ("POST", _) if path.starts_with("/api/") => {
+            // a custom header cannot be sent cross-site without a CORS preflight, which is never
+            // answered: the browser's saved password cannot be abused by another web page
+            if req.header("x-requested-with") != Some("runner-manager") {
+                return error_reply(403, "missing X-Requested-With");
+            }
+            let body: Value = if req.body.is_empty() { Value::Null } else { serde_json::from_slice(&req.body).unwrap_or(Value::Null) };
+            match path {
+                "/api/config" => match serde_json::from_value::<Config>(body) {
+                    Ok(c) => match autoscale::set_config(c) {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    },
+                    Err(e) => error_reply(400, e),
+                },
+                "/api/pause" => {
+                    let mut c = autoscale::config();
+                    c.paused = body["paused"].as_bool().unwrap_or(!c.paused);
+                    match autoscale::set_config(c) {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    }
+                }
+                "/api/stop" => match body["name"].as_str() {
+                    Some(n) => match autoscale::stop_runner(n) {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    },
+                    None => error_reply(400, "name missing"),
+                },
+                "/api/refresh" => {
+                    autoscale::kick();
+                    json_reply(json!({ "ok": true }))
+                }
+                _ => error_reply(404, "not found"),
+            }
+        }
+        _ => error_reply(404, "not found"),
+    }
+}
+
+fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for i in 0..a.len().max(b.len()) {
+        diff |= (a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0)) as usize;
+    }
+    diff == 0
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Request {
+        Request {
+            method: method.into(),
+            path: path.into(),
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b"admin:secret"), "YWRtaW46c2VjcmV0");
+        assert_eq!(base64(b"a"), "YQ==");
+        assert_eq!(base64(b"ab"), "YWI=");
+    }
+
+    #[test]
+    fn constant_time_compare() {
+        assert!(constant_eq(b"abc", b"abc"));
+        assert!(!constant_eq(b"abc", b"abd"));
+        assert!(!constant_eq(b"abc", b"abcd"));
+    }
+
+    #[test]
+    fn serves_the_page_and_guards_posts() {
+        let (s, t, b) = route(&req("GET", "/", &[], ""));
+        assert_eq!((s, t.starts_with("text/html")), (200, true));
+        assert!(String::from_utf8(b).unwrap().contains("<title>"));
+        assert_eq!(route(&req("POST", "/api/refresh", &[], "")).0, 403);
+        assert_eq!(route(&req("POST", "/api/refresh", &[("X-Requested-With", "runner-manager")], "")).0, 200);
+        assert_eq!(route(&req("GET", "/nope", &[], "")).0, 404);
+        assert_eq!(route(&req("POST", "/api/config", &[("X-Requested-With", "runner-manager")], "{\"max_runners\":0}")).0, 400);
+    }
+}

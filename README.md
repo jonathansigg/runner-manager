@@ -43,6 +43,36 @@ Languages: Deutsch, English, Español, Français, Português (Brasil).
 ./install.sh --uninstall
 ```
 
+## Server mode (NAS, Docker)
+
+`runner-manager --serve` runs without a window: a web UI plus an autoscaler that starts GitHub runners
+as Docker containers when jobs are waiting and removes them again when idle. Built for a NAS
+(e.g. UGREEN UGOS), works on any Docker host.
+
+- **Autoscaling** – every `poll_secs` it looks for queued jobs whose labels your runners can serve
+  (`self-hosted` plus `linux`, the CPU architecture and your extra labels). Missing runners are started as
+  ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
+  for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
+- **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
+  image, labels). The settings are kept in `/data/autoscale.json`.
+- **Security** – the UI is protected by HTTP Basic auth (`RM_PASSWORD`, user `admin` or `RM_USER`) and refuses
+  to start without a password (`RM_ALLOW_NOAUTH=1` overrides). Use it inside your LAN or behind a TLS reverse
+  proxy: Basic auth is not encrypted on plain HTTP. The GitHub token (`GH_TOKEN`, `repo` scope, `admin:org`
+  for organizations) is only given to `gh`; registration tokens go to the containers through their environment,
+  never through a command line or a log. The manager needs the Docker socket (it is root on the host);
+  runner jobs get it only if you switch on *Mount the Docker socket*.
+- **Limits** – organizations: only the 10 most recently pushed repositories (or the list you give) are
+  watched, to spare the GitHub API rate limit.
+
+```
+cp .env.example .env     # GH_TOKEN, RM_PASSWORD, RM_SCOPES=owner/repo, RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
+docker compose up -d     # then open http://<host>:8080
+```
+
+On a UGREEN NAS: Docker app → Project → Create → upload `docker-compose.yml` and the `.env` values (or use
+SSH and the commands above). `cargo build --release --no-default-features` builds the server binary
+without the desktop window; the default build has both, `--serve` picks the server.
+
 ## Build
 
 ```

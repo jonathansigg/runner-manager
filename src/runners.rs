@@ -70,7 +70,7 @@ fn systemctl_ok(args: &[&str]) -> Result<(), String> {
 /// Where the user's own systemd units live.
 #[cfg(not(windows))]
 fn unit_dir() -> Option<PathBuf> {
-    Some(crate::config::config_base()?.join("systemd").join("user"))
+    Some(crate::sys::config_base()?.join("systemd").join("user"))
 }
 
 // ---------------------------------------------------------------- reading a runner folder

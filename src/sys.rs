@@ -104,6 +104,15 @@ fn parse_color_scheme(answer: &str) -> Option<bool> {
     Some(n == 1)
 }
 
+/// $XDG_CONFIG_HOME or ~/.config.
+#[cfg(not(windows))]
+pub fn config_base() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+}
+
 /// Runs a command hidden, optionally feeding `stdin`, and collects its output.
 pub fn run(mut cmd: Command, stdin: Option<&[u8]>) -> Result<Output, String> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());

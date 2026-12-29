@@ -21,3 +21,13 @@ jobs:
         run: cargo test
       - name: Build
         run: cargo build --release
+
+  server:
+    # the headless build (no window libraries) and its Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --no-default-features
+      - run: docker build -t runner-manager .

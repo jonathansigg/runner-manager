@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runner Manager</title>
+<style>
+:root{--bg:#0f1218;--card:#181d27;--line:#2a3140;--fg:#e6e9ef;--dim:#8b94a7;--ok:#3ecf8e;--run:#4c9aff;--warn:#f5a524;--bad:#f0616d}
+@media(prefers-color-scheme:light){:root{--bg:#f4f6fa;--card:#fff;--line:#d9dee8;--fg:#1a2030;--dim:#667085}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{padding:2px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--dim)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}.pill.warn{color:var(--warn);border-color:var(--warn)}.pill.run{color:var(--run);border-color:var(--run)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-size:14px}
+th{color:var(--dim);font-weight:500}
+button{background:var(--run);color:#fff;border:0;border-radius:7px;padding:7px 13px;font:inherit;cursor:pointer}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button.bad{background:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+label{display:block;font-size:13px;color:var(--dim);margin:10px 0 3px}
+input,textarea{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font:inherit}
+textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 14px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--fg);font-size:14px}.chk input{width:auto}
+.ev{font:12px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto}
+.ev .warn{color:var(--warn)}.ev span{color:var(--dim)}
+.msg{margin:8px 0 0;font-size:13px}.msg.err{color:var(--bad)}.msg.okk{color:var(--ok)}
+.dim{color:var(--dim)}
+.q{font-size:28px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1><span id="t_title"></span> <span class="pill" id="p_gh"></span> <span class="pill" id="p_docker"></span> <span class="pill" id="p_paused"></span>
+    <span style="flex:1"></span><button class="sec" id="b_pause"></button><button class="sec" id="b_refresh"></button></h1>
+
+  <div class="card"><h2 id="t_runners"></h2>
+    <div class="row" id="queue" style="margin-bottom:8px"></div>
+    <table><thead><tr><th id="th_name"></th><th id="th_scope"></th><th id="th_state"></th><th id="th_idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table>
+    <p class="dim" id="none" hidden></p>
+    <div id="errors"></div>
+  </div>
+
+  <div class="card"><h2 id="t_settings"></h2>
+    <label id="l_scopes" for="f_scopes"></label><textarea id="f_scopes" placeholder="owner/repo&#10;my-org"></textarea>
+    <label id="l_watch" for="f_watch"></label><textarea id="f_watch" placeholder="my-org/repo-a"></textarea>
+    <div class="grid">
+      <div><label id="l_max" for="f_max"></label><input id="f_max" type="number" min="1" max="64"></div>
+      <div><label id="l_idle" for="f_idle"></label><input id="f_idle" type="number" min="30" max="86400"></div>
+      <div><label id="l_poll" for="f_poll"></label><input id="f_poll" type="number" min="15" max="600"></div>
+    </div>
+    <div class="grid">
+      <div><label id="l_image" for="f_image"></label><input id="f_image"></div>
+      <div><label id="l_labels" for="f_labels"></label><input id="f_labels"></div>
+    </div>
+    <div class="chk"><input id="f_sock" type="checkbox"><label for="f_sock" id="l_sock" style="margin:0;color:var(--fg)"></label></div>
+    <p class="dim" id="h_sock" style="font-size:12px;margin:2px 0 0"></p>
+    <div class="row" style="margin-top:12px"><button id="b_save"></button><span class="msg" id="msg"></span></div>
+  </div>
+
+  <div class="card"><h2 id="t_events"></h2><div class="ev" id="events"></div></div>
+</main>
+<script>
+"use strict";
+const T = {
+  de: {title:"Runner Manager",runners:"Runner",settings:"Einstellungen",events:"Ereignisse",name:"Name",scope:"Ziel",state:"Status",idle:"Leerlauf",
+    none:"Keine Runner. Sie starten automatisch, sobald Jobs warten.",queued:"wartende Jobs",
+    pause:"Pausieren",resume:"Fortsetzen",refresh:"Jetzt prüfen",paused:"pausiert",active:"aktiv",stop:"Entfernen",
+    confirm:"Runner wirklich entfernen? Ein laufender Job wird abgebrochen.",
+    scopes:"Repositories (owner/repo) oder Organisationen (name), eins pro Zeile",watch:"Organisationen: zu beobachtende Repositories (owner/repo), eins pro Zeile. Leer = die 10 zuletzt gepushten",
+    max:"Maximale Runner",idleT:"Leerlauf-Timeout (Sekunden)",poll:"Prüfintervall (Sekunden)",image:"Runner-Image",labels:"Zusätzliche Labels (Komma)",
+    sock:"Docker-Socket in die Runner einhängen (Jobs können Images bauen)",hsock:"Achtung: gibt jedem, der einen Workflow pushen kann, Root-Rechte auf dem Host. Nur für vertrauenswürdige Repositories.",
+    save:"Speichern",saved:"Gespeichert.",gh_ok:"GitHub: ",gh_no:"gh nicht angemeldet",gh_miss:"gh fehlt",docker_ok:"Docker ok",docker_bad:"Docker nicht erreichbar",
+    s:{starting:"startet",idle:"bereit",busy:"arbeitet"}},
+  en: {title:"Runner Manager",runners:"Runners",settings:"Settings",events:"Events",name:"Name",scope:"Target",state:"State",idle:"Idle",
+    none:"No runners. They start automatically when jobs are waiting.",queued:"waiting jobs",
+    pause:"Pause",resume:"Resume",refresh:"Check now",paused:"paused",active:"active",stop:"Remove",
+    confirm:"Really remove this runner? A running job will be cancelled.",
+    scopes:"Repositories (owner/repo) or organizations (name), one per line",watch:"Organizations: repositories to watch (owner/repo), one per line. Empty = the 10 most recently pushed",
+    max:"Maximum runners",idleT:"Idle timeout (seconds)",poll:"Check interval (seconds)",image:"Runner image",labels:"Extra labels (comma)",
+    sock:"Mount the Docker socket into runners (jobs can build images)",hsock:"Warning: gives everyone who can push a workflow root on the host. Only for repositories you trust.",
+    save:"Save",saved:"Saved.",gh_ok:"GitHub: ",gh_no:"gh not signed in",gh_miss:"gh missing",docker_ok:"Docker ok",docker_bad:"Docker unreachable",
+    s:{starting:"starting",idle:"ready",busy:"working"}}
+};
+const L = T[(navigator.language||"en").toLowerCase().startsWith("de") ? "de" : "en"];
+document.documentElement.lang = L === T.de ? "de" : "en";
+const $ = id => document.getElementById(id);
+const set = (id, t) => { $(id).textContent = t; };
+const post = (path, body) => fetch(path, {method:"POST", headers:{"X-Requested-With":"runner-manager","Content-Type":"application/json"}, body:JSON.stringify(body||{})})
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; });
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const pill = (id, text, cls) => { const e = $(id); e.textContent = text; e.className = "pill " + (cls||""); };
+const dur = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s/60) + " min" : (s/3600).toFixed(1) + " h";
+
+[["t_title","title"],["t_runners","runners"],["t_settings","settings"],["t_events","events"],["th_name","name"],["th_scope","scope"],["th_state","state"],["th_idle","idle"],
+ ["none","none"],["b_refresh","refresh"],["l_scopes","scopes"],["l_watch","watch"],["l_max","max"],["l_idle","idleT"],["l_poll","poll"],["l_image","image"],["l_labels","labels"],
+ ["l_sock","sock"],["h_sock","hsock"],["b_save","save"]].forEach(([id,k]) => set(id, L[k]));
+
+let cfg = null, editing = false;
+const lines = v => v.split("\n").map(s => s.trim()).filter(Boolean);
+const scopeStr = s => s.kind === "org" ? s.path : s.path;
+const parseScope = s => s.startsWith("org:") ? {kind:"org",path:s.slice(4)} : s.startsWith("repo:") ? {kind:"repo",path:s.slice(5)} : s.includes("/") ? {kind:"repo",path:s} : {kind:"org",path:s};
+
+function fillForm(c) {
+  $("f_scopes").value = c.scopes.map(scopeStr).join("\n");
+  $("f_watch").value = c.watch_repos.join("\n");
+  $("f_max").value = c.max_runners; $("f_idle").value = c.idle_timeout_secs; $("f_poll").value = c.poll_secs;
+  $("f_image").value = c.image; $("f_labels").value = c.labels; $("f_sock").checked = c.mount_docker_sock;
+}
+document.querySelectorAll("#f_scopes,#f_watch,#f_max,#f_idle,#f_poll,#f_image,#f_labels,#f_sock").forEach(i => i.addEventListener("input", () => { editing = true; }));
+
+function render(s) {
+  cfg = s.config;
+  const g = s.gh;
+  pill("p_gh", !g.installed ? L.gh_miss : g.signed_in ? L.gh_ok + g.login : L.gh_no, g.signed_in ? "ok" : "bad");
+  pill("p_docker", s.docker.ok ? L.docker_ok : L.docker_bad, s.docker.ok ? "ok" : "bad");
+  pill("p_paused", cfg.paused ? L.paused : L.active, cfg.paused ? "warn" : "run");
+  set("b_pause", cfg.paused ? L.resume : L.pause);
+  if (!editing) fillForm(cfg);
+
+  const q = $("queue"); q.replaceChildren();
+  Object.entries(s.queued).forEach(([scope, n]) => {
+    const b = el("div", "", "pill " + (n ? "warn" : "")); b.append(el("b", String(n)), " " + L.queued + " · " + scope); q.append(b);
+  });
+  const tb = $("runners"); tb.replaceChildren();
+  s.runners.forEach(r => {
+    const tr = el("tr"); tr.append(el("td", r.name), el("td", r.scope));
+    const td = el("td"); td.append(el("span", L.s[r.state] || r.state, "pill " + (r.state === "busy" ? "run" : r.state === "idle" ? "ok" : "warn"))); tr.append(td);
+    tr.append(el("td", r.state === "idle" ? dur(r.idle_secs) : "–"));
+    const act = el("td"); const b = el("button", L.stop, "sec");
+    b.addEventListener("click", () => { if (confirm(L.confirm)) post("/api/stop", {name:r.name}).then(load).catch(e => alert(e.message)); });
+    act.append(b); tr.append(act); tb.append(tr);
+  });
+  $("none").hidden = s.runners.length > 0;
+  const er = $("errors"); er.replaceChildren();
+  Object.entries(s.errors).forEach(([k, v]) => { const p = el("p", k + ": " + v, "msg err"); er.append(p); });
+  if (!s.docker.ok && s.docker.detail) er.append(el("p", "docker: " + s.docker.detail, "msg err"));
+
+  const ev = $("events"); ev.replaceChildren();
+  s.events.forEach(e => {
+    const d = el("div", "", e.level === "warn" ? "warn" : ""); d.append(el("span", new Date(e.ts*1000).toLocaleTimeString() + "  "), e.msg); ev.append(d);
+  });
+}
+
+function load() { return fetch("/api/state").then(r => r.json()).then(render).catch(() => {}); }
+$("b_refresh").addEventListener("click", () => post("/api/refresh").then(() => setTimeout(load, 1500)));
+$("b_pause").addEventListener("click", () => post("/api/pause", {paused:!cfg.paused}).then(load));
+$("b_save").addEventListener("click", () => {
+  const c = Object.assign({}, cfg, {
+    scopes: lines($("f_scopes").value).map(parseScope), watch_repos: lines($("f_watch").value),
+    max_runners: +$("f_max").value, idle_timeout_secs: +$("f_idle").value, poll_secs: +$("f_poll").value,
+    image: $("f_image").value.trim(), labels: $("f_labels").value.trim(), mount_docker_sock: $("f_sock").checked
+  });
+  const m = $("msg");
+  post("/api/config", c).then(() => { editing = false; m.className = "msg okk"; m.textContent = L.saved; return load(); })
+    .catch(e => { m.className = "msg err"; m.textContent = e.message; });
+});
+load(); setInterval(load, 4000);
+</script>
+</body>
+</html>
