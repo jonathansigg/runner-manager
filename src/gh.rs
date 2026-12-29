@@ -64,8 +64,18 @@ impl Scope {
     }
 }
 
+/// A token given at run time (server mode: the web UI's sign-in); `gh` then uses it as GH_TOKEN.
+static TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_token(t: Option<String>) {
+    *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = t;
+}
+
 fn gh() -> std::process::Command {
     let mut c = sys::hidden("gh");
+    if let Some(t) = TOKEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        c.env("GH_TOKEN", t);
+    }
     c.env("GH_PROMPT_DISABLED", "1").env("NO_COLOR", "1").env("GH_NO_UPDATE_NOTIFIER", "1");
     c
 }

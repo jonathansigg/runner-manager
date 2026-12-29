@@ -181,6 +181,64 @@ fn config_path() -> PathBuf {
     data_dir().join("autoscale.json")
 }
 
+fn token_path() -> PathBuf {
+    data_dir().join("token")
+}
+
+/// The token of an earlier sign-in in the web UI, unless GH_TOKEN is set in the environment.
+pub fn load_token() {
+    if std::env::var("GH_TOKEN").is_ok_and(|t| !t.is_empty()) {
+        return;
+    }
+    if let Ok(t) = std::fs::read_to_string(token_path()) {
+        let t = t.trim();
+        if !t.is_empty() {
+            gh::set_token(Some(t.to_string()));
+        }
+    }
+}
+
+/// Signs in with a GitHub token: checked with `gh`, kept in the data directory (mode 600).
+pub fn login(token: &str) -> Result<String, String> {
+    let token = token.trim();
+    if token.is_empty() || !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err("Ungültiges Token / invalid token".into());
+    }
+    gh::set_token(Some(token.to_string()));
+    let st = gh::status();
+    if !st.signed_in {
+        gh::set_token(None);
+        load_token();
+        return Err("Token abgelehnt / token rejected".into());
+    }
+    let p = token_path();
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    write_private(&p, token)?;
+    kick();
+    Ok(st.login)
+}
+
+pub fn logout() {
+    gh::set_token(None);
+    let _ = std::fs::remove_file(token_path());
+    kick();
+}
+
+#[cfg(unix)]
+fn write_private(p: &std::path::Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(p).map_err(|e| e.to_string())?;
+    f.write_all(text.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(unix))]
+fn write_private(p: &std::path::Path, text: &str) -> Result<(), String> {
+    std::fs::write(p, text).map_err(|e| e.to_string())
+}
+
 fn load_config() -> Config {
     match std::fs::read_to_string(config_path()) {
         Ok(s) => serde_json::from_str(&s).ok().filter(|c: &Config| c.validate().is_ok()).unwrap_or_default(),

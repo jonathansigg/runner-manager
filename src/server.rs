@@ -47,6 +47,7 @@ pub fn main() -> Result<(), String> {
     };
     let listener = TcpListener::bind(&bind).map_err(|e| format!("{bind}: {e}"))?;
     eprintln!("Runner Manager server on http://{bind} (data: {})", autoscale::data_dir().display());
+    autoscale::load_token();
     autoscale::start();
     let auth: &'static Auth = Box::leak(Box::new(auth));
     for stream in listener.incoming().flatten() {
@@ -152,6 +153,7 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
             v["gh"] = json!({ "installed": st.installed, "signed_in": st.signed_in, "login": st.login });
             json_reply(v)
         }
+        ("GET", "/api/repos") => json_reply(json!({ "repos": gh::repo_list(), "orgs": gh::org_list() })),
         ("POST", _) if path.starts_with("/api/") => {
             // a custom header cannot be sent cross-site without a CORS preflight, which is never
             // answered: the browser's saved password cannot be abused by another web page
@@ -182,6 +184,17 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     },
                     None => error_reply(400, "name missing"),
                 },
+                "/api/login" => match body["token"].as_str() {
+                    Some(t) => match autoscale::login(t) {
+                        Ok(login) => json_reply(json!({ "ok": true, "login": login })),
+                        Err(e) => error_reply(400, e),
+                    },
+                    None => error_reply(400, "token missing"),
+                },
+                "/api/logout" => {
+                    autoscale::logout();
+                    json_reply(json!({ "ok": true }))
+                }
                 "/api/refresh" => {
                     autoscale::kick();
                     json_reply(json!({ "ok": true }))

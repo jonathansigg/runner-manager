@@ -40,6 +40,12 @@ textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px}
   <h1><span id="t_title"></span> <span class="pill" id="p_gh"></span> <span class="pill" id="p_docker"></span> <span class="pill" id="p_paused"></span>
     <span style="flex:1"></span><button class="sec" id="b_pause"></button><button class="sec" id="b_refresh"></button></h1>
 
+  <div class="card" id="login" hidden><h2 id="t_login"></h2>
+    <p class="dim" id="h_login" style="margin:0 0 8px"></p>
+    <div class="row"><input id="f_token" type="password" autocomplete="off" style="flex:1;min-width:220px"><button id="b_login"></button></div>
+    <p class="msg err" id="login_msg"></p>
+  </div>
+
   <div class="card"><h2 id="t_runners"></h2>
     <div class="row" id="queue" style="margin-bottom:8px"></div>
     <table><thead><tr><th id="th_name"></th><th id="th_scope"></th><th id="th_state"></th><th id="th_idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table>
@@ -48,7 +54,10 @@ textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px}
   </div>
 
   <div class="card"><h2 id="t_settings"></h2>
-    <label id="l_scopes" for="f_scopes"></label><textarea id="f_scopes" placeholder="owner/repo&#10;my-org"></textarea>
+    <label id="l_scopes" for="f_search"></label>
+    <input id="f_search" type="search" autocomplete="off">
+    <div id="picker" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:7px;margin-top:6px"></div>
+    <p class="dim" id="picker_msg" style="font-size:12px;margin:4px 0 0"></p>
     <label id="l_watch" for="f_watch"></label><textarea id="f_watch" placeholder="my-org/repo-a"></textarea>
     <div class="grid">
       <div><label id="l_max" for="f_max"></label><input id="f_max" type="number" min="1" max="64"></div>
@@ -70,6 +79,8 @@ textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px}
 "use strict";
 const T = {
   de: {title:"Runner Manager",runners:"Runner",settings:"Einstellungen",events:"Ereignisse",name:"Name",scope:"Ziel",state:"Status",idle:"Leerlauf",
+    login:"Bei GitHub anmelden",hlogin:"Persönliches Zugriffstoken (Scope repo, für Organisationen auch admin:org). Es bleibt auf dem Server im Datenordner und wird nie angezeigt.",tok:"Token einfügen",signin:"Anmelden",logout:"Abmelden",
+    search:"Repositories und Organisationen suchen und anhaken, für die Runner laufen sollen",loading:"Lade …",org:"Organisation",nores:"Keine Treffer",
     none:"Keine Runner. Sie starten automatisch, sobald Jobs warten.",queued:"wartende Jobs",
     pause:"Pausieren",resume:"Fortsetzen",refresh:"Jetzt prüfen",paused:"pausiert",active:"aktiv",stop:"Entfernen",
     confirm:"Runner wirklich entfernen? Ein laufender Job wird abgebrochen.",
@@ -79,6 +90,8 @@ const T = {
     save:"Speichern",saved:"Gespeichert.",gh_ok:"GitHub: ",gh_no:"gh nicht angemeldet",gh_miss:"gh fehlt",docker_ok:"Docker ok",docker_bad:"Docker nicht erreichbar",
     s:{starting:"startet",idle:"bereit",busy:"arbeitet"}},
   en: {title:"Runner Manager",runners:"Runners",settings:"Settings",events:"Events",name:"Name",scope:"Target",state:"State",idle:"Idle",
+    login:"Sign in to GitHub",hlogin:"Personal access token (scope repo, for organizations also admin:org). It stays on the server in the data folder and is never shown.",tok:"Paste token",signin:"Sign in",logout:"Sign out",
+    search:"Search repositories and organizations and tick those that should get runners",loading:"Loading …",org:"organization",nores:"No matches",
     none:"No runners. They start automatically when jobs are waiting.",queued:"waiting jobs",
     pause:"Pause",resume:"Resume",refresh:"Check now",paused:"paused",active:"active",stop:"Remove",
     confirm:"Really remove this runner? A running job will be cancelled.",
@@ -99,21 +112,18 @@ const pill = (id, text, cls) => { const e = $(id); e.textContent = text; e.class
 const dur = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s/60) + " min" : (s/3600).toFixed(1) + " h";
 
 [["t_title","title"],["t_runners","runners"],["t_settings","settings"],["t_events","events"],["th_name","name"],["th_scope","scope"],["th_state","state"],["th_idle","idle"],
- ["none","none"],["b_refresh","refresh"],["l_scopes","scopes"],["l_watch","watch"],["l_max","max"],["l_idle","idleT"],["l_poll","poll"],["l_image","image"],["l_labels","labels"],
+ ["none","none"],["b_refresh","refresh"],["l_scopes","search"],["t_login","login"],["h_login","hlogin"],["b_login","signin"],["b_logout","logout"],["l_watch","watch"],["l_max","max"],["l_idle","idleT"],["l_poll","poll"],["l_image","image"],["l_labels","labels"],
  ["l_sock","sock"],["h_sock","hsock"],["b_save","save"]].forEach(([id,k]) => set(id, L[k]));
 
 let cfg = null, editing = false;
 const lines = v => v.split("\n").map(s => s.trim()).filter(Boolean);
-const scopeStr = s => s.kind === "org" ? s.path : s.path;
-const parseScope = s => s.startsWith("org:") ? {kind:"org",path:s.slice(4)} : s.startsWith("repo:") ? {kind:"repo",path:s.slice(5)} : s.includes("/") ? {kind:"repo",path:s} : {kind:"org",path:s};
 
 function fillForm(c) {
-  $("f_scopes").value = c.scopes.map(scopeStr).join("\n");
   $("f_watch").value = c.watch_repos.join("\n");
   $("f_max").value = c.max_runners; $("f_idle").value = c.idle_timeout_secs; $("f_poll").value = c.poll_secs;
   $("f_image").value = c.image; $("f_labels").value = c.labels; $("f_sock").checked = c.mount_docker_sock;
 }
-document.querySelectorAll("#f_scopes,#f_watch,#f_max,#f_idle,#f_poll,#f_image,#f_labels,#f_sock").forEach(i => i.addEventListener("input", () => { editing = true; }));
+document.querySelectorAll("#f_watch,#f_max,#f_idle,#f_poll,#f_image,#f_labels,#f_sock").forEach(i => i.addEventListener("input", () => { editing = true; }));
 
 function render(s) {
   cfg = s.config;
@@ -123,6 +133,9 @@ function render(s) {
   pill("p_paused", cfg.paused ? L.paused : L.active, cfg.paused ? "warn" : "run");
   set("b_pause", cfg.paused ? L.resume : L.pause);
   if (!editing) fillForm(cfg);
+  $("login").hidden = g.signed_in; $("b_logout").hidden = !g.signed_in;
+  if (g.signed_in && !avail) loadRepos(); if (!g.signed_in) avail = null;
+  drawPicker();
 
   const q = $("queue"); q.replaceChildren();
   Object.entries(s.queued).forEach(([scope, n]) => {
@@ -148,12 +161,42 @@ function render(s) {
   });
 }
 
+let avail = null, loadingRepos = false;
+function loadRepos() {
+  if (loadingRepos) return; loadingRepos = true;
+  fetch("/api/repos").then(r => r.json()).then(j => { avail = [...j.orgs.map(o => ({kind:"org", path:o})), ...j.repos.map(r => ({kind:"repo", path:r}))]; drawPicker(); })
+    .catch(() => {}).finally(() => { loadingRepos = false; });
+}
+function drawPicker() {
+  const box = $("picker"); if (!cfg) return;
+  const q = $("f_search").value.trim().toLowerCase();
+  const sel = new Set(cfg.scopes.map(s => s.kind + ":" + s.path));
+  const all = new Map(); cfg.scopes.forEach(s => all.set(s.kind + ":" + s.path, s)); (avail || []).forEach(s => { const k = s.kind + ":" + s.path; if (!all.has(k)) all.set(k, s); });
+  const items = [...all.entries()].filter(([, s]) => s.path.toLowerCase().includes(q));
+  box.replaceChildren();
+  set("picker_msg", avail ? "" : L.loading);
+  items.forEach(([k, s]) => {
+    const row = el("label", "", "chk"); row.style.cssText = "margin:0;padding:6px 10px;border-bottom:1px solid var(--line);cursor:pointer";
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = sel.has(k);
+    cb.addEventListener("change", () => {
+      const scopes = cfg.scopes.filter(x => x.kind + ":" + x.path !== k); if (cb.checked) scopes.push(s);
+      post("/api/config", Object.assign({}, cfg, {scopes})).then(load).catch(e => { alert(e.message); load(); });
+    });
+    row.append(cb, el("span", s.path)); if (s.kind === "org") row.append(el("span", L.org, "pill")); box.append(row);
+  });
+  if (!items.length) box.append(el("p", L.nores, "dim"));
+}
+$("f_search").addEventListener("input", drawPicker);
+$("b_login").addEventListener("click", () => {
+  post("/api/login", {token:$("f_token").value}).then(() => { $("f_token").value = ""; $("login_msg").textContent = ""; load(); }).catch(e => { $("login_msg").textContent = e.message; });
+});
+$("b_logout").addEventListener("click", () => { post("/api/logout").then(() => { avail = null; load(); }); });
 function load() { return fetch("/api/state").then(r => r.json()).then(render).catch(() => {}); }
 $("b_refresh").addEventListener("click", () => post("/api/refresh").then(() => setTimeout(load, 1500)));
 $("b_pause").addEventListener("click", () => post("/api/pause", {paused:!cfg.paused}).then(load));
 $("b_save").addEventListener("click", () => {
   const c = Object.assign({}, cfg, {
-    scopes: lines($("f_scopes").value).map(parseScope), watch_repos: lines($("f_watch").value),
+    watch_repos: lines($("f_watch").value),
     max_runners: +$("f_max").value, idle_timeout_secs: +$("f_idle").value, poll_secs: +$("f_poll").value,
     image: $("f_image").value.trim(), labels: $("f_labels").value.trim(), mount_docker_sock: $("f_sock").checked
   });
