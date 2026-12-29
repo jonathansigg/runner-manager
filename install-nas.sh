@@ -69,4 +69,5 @@ PORT=$(grep '^RM_PORT=' .env | tail -1 | cut -d= -f2)
 echo "Baue und starte (der erste Build dauert einige Minuten) / building and starting..."
 $DC up -d --build
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
-echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin) - dort bei GitHub anmelden und Repos wählen"
+echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
+echo "Dort 'Sign in with GitHub' klicken, den Code auf https://github.com/login/device eingeben und Repos wählen / sign in there with the shown code, then pick repositories"

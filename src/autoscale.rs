@@ -7,6 +7,7 @@
 //! environment, never through a command line, a log or this module's state.
 
 use crate::gh::{self, Scope};
+use crate::gh_login;
 use crate::sys;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +23,25 @@ const LABEL_SCOPE: &str = "runner-manager.scope";
 /// A container that has not registered with GitHub after this long is broken.
 const REGISTER_GRACE: Duration = Duration::from_secs(180);
 const MAX_RUNNERS_CEILING: u32 = 64;
+
+/// What one scope does differently; `None` = the global value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScopeSettings {
+    /// Off = no new runners here, the queue is not read; idle runners still go after the timeout.
+    pub enabled: bool,
+    /// The most runners for this scope; the global maximum still counts over all scopes.
+    pub max_runners: Option<u32>,
+    pub idle_timeout_secs: Option<u64>,
+    pub labels: Option<String>,
+    pub image: Option<String>,
+}
+
+impl Default for ScopeSettings {
+    fn default() -> Self {
+        ScopeSettings { enabled: true, max_runners: None, idle_timeout_secs: None, labels: None, image: None }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +67,8 @@ pub struct Config {
     /// Gives the runners the host's Docker socket so jobs can build images. That is root on the
     /// host for everyone who can push a workflow: only for repositories you trust.
     pub mount_docker_sock: bool,
+    /// Differences per scope, by scope path. The fields above are the defaults.
+    pub scope_settings: BTreeMap<String, ScopeSettings>,
 }
 
 impl Default for Config {
@@ -61,12 +83,51 @@ impl Default for Config {
             poll_secs: 30,
             paused: false,
             mount_docker_sock: false,
+            scope_settings: BTreeMap::new(),
         }
     }
 }
 
 fn safe_chars(s: &str, extra: &str) -> bool {
     s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+}
+
+fn check_image(v: &str) -> Result<(), String> {
+    if v.trim().is_empty() || !safe_chars(v, "._:/@-") {
+        return Err("Ungültiges Image / invalid image".into());
+    }
+    Ok(())
+}
+
+fn check_labels(v: &str) -> Result<(), String> {
+    if !safe_chars(v, "._,- ") {
+        return Err("Ungültige Labels / invalid labels".into());
+    }
+    Ok(())
+}
+
+fn check_max_runners(v: u32) -> Result<(), String> {
+    if !(1..=MAX_RUNNERS_CEILING).contains(&v) {
+        return Err(format!("max_runners: 1-{MAX_RUNNERS_CEILING}"));
+    }
+    Ok(())
+}
+
+fn check_idle_timeout(v: u64) -> Result<(), String> {
+    if !(30..=86_400).contains(&v) {
+        return Err("idle_timeout_secs: 30-86400".into());
+    }
+    Ok(())
+}
+
+impl ScopeSettings {
+    /// The same rules as for the global values.
+    fn validate(&self) -> Result<(), String> {
+        self.max_runners.map_or(Ok(()), check_max_runners)?;
+        self.idle_timeout_secs.map_or(Ok(()), check_idle_timeout)?;
+        self.labels.as_deref().map_or(Ok(()), check_labels)?;
+        self.image.as_deref().map_or(Ok(()), check_image)
+    }
 }
 
 impl Config {
@@ -82,17 +143,12 @@ impl Config {
                 return Err(format!("Ungültiges Repository / invalid repository: {r}"));
             }
         }
-        if self.image.trim().is_empty() || !safe_chars(&self.image, "._:/@-") {
-            return Err("Ungültiges Image / invalid image".into());
-        }
-        if !safe_chars(&self.labels, "._,- ") {
-            return Err("Ungültige Labels / invalid labels".into());
-        }
-        if !(1..=MAX_RUNNERS_CEILING).contains(&self.max_runners) {
-            return Err(format!("max_runners: 1-{MAX_RUNNERS_CEILING}"));
-        }
-        if !(30..=86_400).contains(&self.idle_timeout_secs) {
-            return Err("idle_timeout_secs: 30-86400".into());
+        check_image(&self.image)?;
+        check_labels(&self.labels)?;
+        check_max_runners(self.max_runners)?;
+        check_idle_timeout(self.idle_timeout_secs)?;
+        for (path, s) in &self.scope_settings {
+            s.validate().map_err(|e| format!("{path}: {e}"))?;
         }
         if !(15..=600).contains(&self.poll_secs) {
             return Err("poll_secs: 15-600".into());
@@ -100,16 +156,39 @@ impl Config {
         Ok(())
     }
 
-    /// The runner labels as the runner is configured (without the ones it always has).
-    fn label_list(&self) -> Vec<String> {
-        self.labels.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+    /// Settings of scopes that are not (or no longer) chosen go away.
+    fn drop_unknown_scopes(&mut self) {
+        let Config { scopes, scope_settings, .. } = self;
+        scope_settings.retain(|k, _| scopes.iter().any(|s| &s.path == k));
     }
 
-    /// The labels a job may ask for to be served by our runners.
-    fn served_labels(&self) -> HashSet<String> {
+    fn enabled_for(&self, scope: &str) -> bool {
+        self.scope_settings.get(scope).is_none_or(|s| s.enabled)
+    }
+
+    fn max_runners_for(&self, scope: &str) -> u32 {
+        self.scope_settings.get(scope).and_then(|s| s.max_runners).unwrap_or(self.max_runners)
+    }
+
+    fn idle_timeout_for(&self, scope: &str) -> Duration {
+        Duration::from_secs(self.scope_settings.get(scope).and_then(|s| s.idle_timeout_secs).unwrap_or(self.idle_timeout_secs))
+    }
+
+    fn image_for(&self, scope: &str) -> &str {
+        self.scope_settings.get(scope).and_then(|s| s.image.as_deref()).unwrap_or(&self.image)
+    }
+
+    /// The runner labels as the runner is configured (without the ones it always has).
+    fn label_list(&self, scope: &str) -> Vec<String> {
+        let labels = self.scope_settings.get(scope).and_then(|s| s.labels.as_deref()).unwrap_or(&self.labels);
+        labels.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+    }
+
+    /// The labels a job may ask for to be served by our runners of this scope.
+    fn served_labels(&self, scope: &str) -> HashSet<String> {
         let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
         let mut set: HashSet<String> = ["self-hosted", "linux", arch].iter().map(|s| s.to_string()).collect();
-        set.extend(self.label_list().into_iter().map(|l| l.to_lowercase()));
+        set.extend(self.label_list(scope).into_iter().map(|l| l.to_lowercase()));
         set
     }
 
@@ -216,13 +295,30 @@ pub fn login(token: &str) -> Result<String, String> {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     write_private(&p, token)?;
+    gh_login::cancel();
     kick();
     Ok(st.login)
 }
 
-pub fn logout() {
+fn forget_token() {
     gh::set_token(None);
     let _ = std::fs::remove_file(token_path());
+}
+
+pub fn logout() {
+    gh_login::cancel();
+    forget_token();
+    gh::hosts_logout();
+    kick();
+}
+
+/// The device flow is confirmed: from now on gh's own login counts, not an older token.
+pub fn device_login_done() {
+    forget_token();
+    event("info", "Bei GitHub angemeldet / signed in to GitHub");
+    if std::env::var("GH_TOKEN").is_ok_and(|t| !t.is_empty()) {
+        event("warn", "GH_TOKEN ist gesetzt und hat Vorrang, aus .env entfernen / GH_TOKEN is set and wins, remove it from .env");
+    }
     kick();
 }
 
@@ -303,7 +399,7 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &BTreeMap<String, u32>, failed
             alive.push(c);
         } else if c.gh.is_none() && c.age > REGISTER_GRACE {
             actions.push(Action::Remove { name: c.name.clone(), reason: "nicht bei GitHub angemeldet / never registered" });
-        } else if q == 0 && c.idle_for.is_some_and(|d| d >= Duration::from_secs(cfg.idle_timeout_secs)) {
+        } else if (q == 0 || !cfg.enabled_for(&c.scope)) && c.idle_for.is_some_and(|d| d >= cfg.idle_timeout_for(&c.scope)) {
             actions.push(Action::Remove { name: c.name.clone(), reason: "Leerlauf / idle" });
         } else {
             alive.push(c);
@@ -314,13 +410,15 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &BTreeMap<String, u32>, failed
     }
     let mut room = (cfg.max_runners as usize).saturating_sub(alive.len());
     for s in &cfg.scopes {
-        if failed.contains(&s.path) || room == 0 {
+        if failed.contains(&s.path) || room == 0 || !cfg.enabled_for(&s.path) {
             continue;
         }
         let waiting = queued.get(&s.path).copied().unwrap_or(0) as usize;
         // starting and idle runners will take a waiting job; busy ones will not
         let supply = alive.iter().filter(|c| c.scope == s.path && c.state() != "busy").count();
-        let n = waiting.saturating_sub(supply).min(room);
+        let here = alive.iter().filter(|c| c.scope == s.path).count();
+        let scope_room = (cfg.max_runners_for(&s.path) as usize).saturating_sub(here);
+        let n = waiting.saturating_sub(supply).min(room).min(scope_room);
         for _ in 0..n {
             actions.push(Action::Spawn { scope: s.path.clone() });
         }
@@ -395,7 +493,8 @@ pub fn config() -> Config {
     shared().cfg.clone()
 }
 
-pub fn set_config(c: Config) -> Result<(), String> {
+pub fn set_config(mut c: Config) -> Result<(), String> {
+    c.drop_unknown_scopes();
     c.validate()?;
     save_config(&c)?;
     shared().cfg = c;
@@ -485,13 +584,13 @@ fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
     c.env("RUNNER_TOKEN", &token);
     c.args(["-e", "RUNNER_TOKEN", "-e", "EPHEMERAL=true", "-e"]);
     c.arg(format!("RUNNER_NAME={name}"));
-    c.arg("-e").arg(format!("LABELS={}", cfg.label_list().join(",")));
+    c.arg("-e").arg(format!("LABELS={}", cfg.label_list(&scope.path).join(",")));
     if scope.kind == "org" {
         c.arg("-e").arg(format!("ORG_NAME={}", scope.path)).args(["-e", "RUNNER_SCOPE=org"]);
     } else {
         c.arg("-e").arg(format!("REPO_URL={}", scope.url()));
     }
-    c.arg(&cfg.image);
+    c.arg(cfg.image_for(&scope.path));
     let o = sys::run(c, None)?;
     if o.ok {
         Ok(name)
@@ -592,7 +691,6 @@ fn tick(tracks: &mut HashMap<String, Track>, repo_cache: &mut HashMap<String, (I
         s.docker_ok = true;
         s.docker_detail.clear();
     }
-    let served = cfg.served_labels();
     let mut failed: HashSet<String> = HashSet::new();
     let mut errors: BTreeMap<String, String> = BTreeMap::new();
     let mut known: HashMap<String, HashMap<String, GhRunner>> = HashMap::new();
@@ -619,9 +717,10 @@ fn tick(tracks: &mut HashMap<String, Track>, repo_cache: &mut HashMap<String, (I
                 continue;
             }
         }
-        if !cfg.scopes.contains(s) {
+        if !cfg.scopes.contains(s) || !cfg.enabled_for(&s.path) {
             continue;
         }
+        let served = cfg.served_labels(&s.path);
         let mut total = 0;
         match watched_repos(&cfg, s, repo_cache) {
             Err(e) => {
@@ -703,9 +802,19 @@ fn tick(tracks: &mut HashMap<String, Track>, repo_cache: &mut HashMap<String, (I
         }
     }
     let waiting: u32 = queued.values().sum();
-    if !cfg.paused && waiting > 0 && conts.iter().filter(|c| c.running).count() >= cfg.max_runners as usize {
+    let running = |scope: Option<&str>| conts.iter().filter(|c| c.running && scope.is_none_or(|s| c.scope == s)).count();
+    let full = if cfg.paused || waiting == 0 {
+        None
+    } else if running(None) >= cfg.max_runners as usize {
+        Some(format!("Maximum {} erreicht, {waiting} Jobs warten / limit reached, jobs waiting", cfg.max_runners))
+    } else {
+        // room left overall, but a scope is at its own maximum
+        queued.iter().find(|(p, n)| **n > 0 && running(Some(p)) >= cfg.max_runners_for(p) as usize).map(|(p, n)| {
+            format!("{p}: Maximum {} erreicht, {n} Jobs warten / limit reached, jobs waiting", cfg.max_runners_for(p))
+        })
+    };
+    if let Some(msg) = full {
         let mut s = shared();
-        let msg = format!("Maximum {} erreicht, {waiting} Jobs warten / limit reached, jobs waiting", cfg.max_runners);
         if s.events.front().map(|e| e.msg.as_str()) != Some(msg.as_str()) {
             s.events.push_front(Event { ts: now(), level: "info", msg });
         }
@@ -852,12 +961,79 @@ mod tests {
 
     #[test]
     fn job_labels() {
-        let served = cfg(1).served_labels();
+        let served = cfg(1).served_labels("o/a");
         let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(job_matches(&l(&["self-hosted"]), &served));
         assert!(job_matches(&l(&["self-hosted", "Linux", "docker"]), &served));
         assert!(!job_matches(&l(&["self-hosted", "gpu"]), &served));
         assert!(!job_matches(&l(&["ubuntu-latest"]), &served));
+    }
+
+    fn with(max: u32, scope: &str, s: ScopeSettings) -> Config {
+        Config { scope_settings: [(scope.to_string(), s)].into(), ..cfg(max) }
+    }
+
+    #[test]
+    fn a_scope_has_its_own_maximum_below_the_global_one() {
+        let c = with(4, "o/a", ScopeSettings { max_runners: Some(2), ..Default::default() });
+        let count = |a: &[Action], s: &str| a.iter().filter(|a| matches!(a, Action::Spawn { scope } if scope == s)).count();
+        // o/a stops at 2, org gets the rest of the global 4
+        let a = plan(&c, &[], &q(&[("o/a", 5), ("org", 5)]), &HashSet::new());
+        assert_eq!((count(&a, "o/a"), count(&a, "org")), (2, 2));
+        // busy runners of the scope count, those of others do not
+        let busy = [cont("b", "o/a", true, Some((true, true)), None, 100), cont("o", "org", true, Some((true, true)), None, 100)];
+        assert_eq!(count(&plan(&c, &busy, &q(&[("o/a", 5)]), &HashSet::new()), "o/a"), 1);
+        // the global maximum wins over a larger one
+        let c = with(3, "o/a", ScopeSettings { max_runners: Some(10), ..Default::default() });
+        assert_eq!(spawns(&plan(&c, &[], &q(&[("o/a", 9)]), &HashSet::new())), 3);
+    }
+
+    #[test]
+    fn a_scope_has_its_own_idle_timeout() {
+        let c = with(3, "o/a", ScopeSettings { idle_timeout_secs: Some(600), ..Default::default() });
+        let idle = |n: &str, s: &str, secs| cont(n, s, true, Some((true, false)), Some(secs), 999);
+        let a = plan(&c, &[idle("a", "o/a", 599), idle("b", "org", 61)], &q(&[]), &HashSet::new());
+        assert_eq!(a, vec![Action::Remove { name: "b".into(), reason: "Leerlauf / idle" }]);
+        assert_eq!(plan(&c, &[idle("a", "o/a", 600)], &q(&[]), &HashSet::new()).len(), 1);
+    }
+
+    #[test]
+    fn a_disabled_scope_starts_nothing_and_drains() {
+        let c = with(3, "o/a", ScopeSettings { enabled: false, ..Default::default() });
+        assert_eq!(plan(&c, &[], &q(&[("o/a", 2), ("org", 1)]), &HashSet::new()), vec![Action::Spawn { scope: "org".into() }]);
+        let run = |state, idle| plan(&c, &[cont("r", "o/a", true, Some(state), idle, 999)], &q(&[("o/a", 2)]), &HashSet::new());
+        assert_eq!(run((true, false), Some(61)).len(), 1);
+        assert!(run((true, false), Some(59)).is_empty());
+        assert!(run((true, true), None).is_empty());
+    }
+
+    #[test]
+    fn a_scope_has_its_own_labels_and_image() {
+        let c = with(3, "o/a", ScopeSettings { labels: Some("GPU, big".into()), image: Some("me/r:1".into()), ..Default::default() });
+        let job = |l: &str| ["self-hosted".to_string(), l.to_string()];
+        assert!(job_matches(&job("gpu"), &c.served_labels("o/a")));
+        assert!(!job_matches(&job("docker"), &c.served_labels("o/a")));
+        assert!(job_matches(&job("docker"), &c.served_labels("org")));
+        assert!(!job_matches(&job("gpu"), &c.served_labels("org")));
+        assert_eq!(c.label_list("o/a"), ["GPU", "big"]);
+        assert_eq!((c.image_for("o/a"), c.image_for("org")), ("me/r:1", Config::default().image.as_str()));
+    }
+
+    #[test]
+    fn scope_settings_are_validated_and_optional() {
+        let bad = |s: ScopeSettings| with(3, "o/a", s).validate().is_err();
+        assert!(!bad(ScopeSettings { max_runners: Some(64), idle_timeout_secs: Some(30), labels: Some("".into()), ..Default::default() }));
+        assert!(bad(ScopeSettings { max_runners: Some(0), ..Default::default() }));
+        assert!(bad(ScopeSettings { idle_timeout_secs: Some(29), ..Default::default() }));
+        assert!(bad(ScopeSettings { labels: Some("x;rm".into()), ..Default::default() }));
+        assert!(bad(ScopeSettings { image: Some("".into()), ..Default::default() }));
+        // a file from before, and a partial entry
+        let old: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"max_runners":5}"#).unwrap();
+        assert_eq!((old.max_runners, old.scope_settings.len()), (5, 0));
+        let mut c: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"scope_settings":{"o/a":{"max_runners":1},"gone/x":{}}}"#).unwrap();
+        assert_eq!(c.scope_settings["o/a"], ScopeSettings { max_runners: Some(1), ..Default::default() });
+        c.drop_unknown_scopes();
+        assert_eq!(c.scope_settings.keys().collect::<Vec<_>>(), ["o/a"]);
     }
 
     #[test]

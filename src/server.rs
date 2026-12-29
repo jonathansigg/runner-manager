@@ -7,6 +7,7 @@
 
 use crate::autoscale::{self, Config};
 use crate::gh;
+use crate::gh_login;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -46,6 +47,10 @@ pub fn main() -> Result<(), String> {
             Auth { header: None }
         }
     };
+    // gh keeps its login (device flow) next to our settings; set before any thread starts
+    if std::env::var_os("GH_CONFIG_DIR").is_none_or(|d| d.is_empty()) {
+        std::env::set_var("GH_CONFIG_DIR", autoscale::data_dir().join("gh"));
+    }
     let listener = TcpListener::bind(&bind).map_err(|e| format!("{bind}: {e}"))?;
     eprintln!("Runner Manager server on http://{bind} (data: {})", autoscale::data_dir().display());
     autoscale::load_token();
@@ -155,6 +160,7 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
             let mut v = autoscale::snapshot();
             let st = gh::status();
             v["gh"] = json!({ "installed": st.installed, "signed_in": st.signed_in, "login": st.login });
+            v["gh_login"] = gh_login::state();
             json_reply(v)
         }
         ("GET", "/api/repos") => json_reply(json!({ "repos": gh::repo_list(), "orgs": gh::org_list() })),
@@ -195,6 +201,14 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     },
                     None => error_reply(400, "token missing"),
                 },
+                "/api/gh/login/start" => match gh_login::start(autoscale::device_login_done) {
+                    Ok((code, url)) => json_reply(json!({ "code": code, "url": url })),
+                    Err(e) => error_reply(400, e),
+                },
+                "/api/gh/login/cancel" => {
+                    gh_login::cancel();
+                    json_reply(json!({ "ok": true }))
+                }
                 "/api/logout" => {
                     autoscale::logout();
                     json_reply(json!({ "ok": true }))

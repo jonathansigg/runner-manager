@@ -9,6 +9,7 @@ mod capture;
 #[cfg(feature = "gui")]
 mod config;
 mod gh;
+mod gh_login;
 mod i18n;
 mod logs;
 #[cfg(feature = "gui")]

@@ -80,6 +80,45 @@ fn gh() -> std::process::Command {
     c
 }
 
+/// `gh` with its own stored login (hosts file) only: no token from us or the environment.
+pub fn hosts_command() -> std::process::Command {
+    let mut c = sys::hidden("gh");
+    c.env_remove("GH_TOKEN").env_remove("GITHUB_TOKEN");
+    c.env("NO_COLOR", "1").env("GH_NO_UPDATE_NOTIFIER", "1");
+    c
+}
+
+/// Removes gh's stored login for github.com, all accounts. Errors do not matter: maybe there is none.
+pub fn hosts_logout() {
+    let logout = |user: Option<&str>| {
+        let mut c = hosts_command();
+        c.env("GH_PROMPT_DISABLED", "1").args(["auth", "logout", "--hostname", "github.com"]);
+        if let Some(u) = user {
+            c.args(["--user", u]);
+        }
+        sys::run(c, None).is_ok_and(|o| o.ok)
+    };
+    if logout(None) {
+        return;
+    }
+    // several accounts: gh wants a name
+    let mut c = hosts_command();
+    c.args(["auth", "status", "--hostname", "github.com"]);
+    if let Ok(o) = sys::run(c, None) {
+        for u in accounts(&o.text()) {
+            logout(Some(&u));
+        }
+    }
+}
+
+/// The account names in `gh auth status`: "Logged in to github.com account NAME (...)".
+fn accounts(status: &str) -> Vec<String> {
+    status
+        .lines()
+        .filter_map(|l| l.split_once(" to github.com account ")?.1.split_whitespace().next().map(String::from))
+        .collect()
+}
+
 fn gh_error(o: &sys::Output) -> String {
     let t = o.text();
     let t = t.trim();
@@ -213,6 +252,12 @@ mod tests {
         assert_eq!(Scope::from_url("https://github.com/my-org/"), Some(Scope::org("my-org")));
         assert_eq!(Scope::from_url("https://github.com/enterprises/x"), None);
         assert_eq!(Scope::from_url("https://github.com"), None);
+    }
+
+    #[test]
+    fn accounts_from_status() {
+        let s = "github.com\n  ✓ Logged in to github.com account foo (/data/gh/hosts.yml)\n  - Active account: true\n  X Failed to log in to github.com account b-r (default)\n";
+        assert_eq!(accounts(s), ["foo", "b-r"]);
     }
 
     #[test]

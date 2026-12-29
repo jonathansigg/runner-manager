@@ -55,10 +55,17 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
 - **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
+- **Settings per repository/organization** – each target can override maximum, idle timeout, labels and image, or be
+  switched off (no new runners, idle ones still go). Empty = the global value; the global maximum always counts over
+  all targets.
+- **Sign in without a token** – open the web UI → **Sign in with GitHub** → enter the shown code at
+  <https://github.com/login/device>. The GitHub CLI in the container does the sign-in (scopes `repo`, `read:org`,
+  `admin:org`) and keeps it in `/data/gh`, so it survives restarts and updates.
 - **Security** – the UI is protected by HTTP Basic auth (`RM_PASSWORD`, user `admin` or `RM_USER`) ; an empty
   password means **no login at all**, so everyone in your LAN can reach it (and thereby start containers). Use it inside your LAN or behind a TLS reverse
-  proxy: Basic auth is not encrypted on plain HTTP. The GitHub token (sign in in the web UI, or `GH_TOKEN`; `repo` scope, `admin:org`
-  for organizations) is kept in `/data/token` (mode 600), never shown and only given to `gh`; registration tokens go to the containers through their environment,
+  proxy: Basic auth is not encrypted on plain HTTP. The GitHub sign-in is stored unencrypted
+  in the data volume (`/data/gh`, readable only for the container's user) and never shown; signing out removes it. As a fallback the web UI also takes a
+  token (kept in `/data/token`, mode 600), and `GH_TOKEN` in the environment wins over both. Registration tokens go to the containers through their environment,
   never through a command line or a log. The manager needs the Docker socket (it is root on the host);
   runner jobs get it only if you switch on *Mount the Docker socket*.
 - **Limits** – organizations: only the 10 most recently pushed repositories (or the list you give) are
@@ -66,12 +73,12 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 
 ```
 cp .env.example .env     # RM_PASSWORD (optional, empty = no login), RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
-docker compose up -d     # then open http://<host>:8080, sign in with a GitHub token and tick the repositories
-                         # (like in the desktop app)
+docker compose up -d     # then open http://<host>:8080, "Sign in with GitHub", enter the code at
+                         # github.com/login/device and pick the repositories
 ```
 
 On a UGREEN NAS enable SSH (Control Panel → Terminal) and run `./install-nas.sh` (or the `curl … | bash` line in its
-header): it asks for token, password and targets, writes `.env`, builds and starts the container; `--update` pulls
+header): it asks for an optional password, the maximum and the idle timeout, writes `.env`, builds and starts the container; `--update` pulls
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8080; the script picks a free one); the default build has both, `--serve` picks the server.
 
