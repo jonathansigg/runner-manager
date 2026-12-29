@@ -32,7 +32,12 @@ fi
 
 if [ "$MODE" = uninstall ]; then
   [ -d "$DIR" ] || { echo "nichts unter $DIR / nothing in $DIR"; exit 0; }
+  echo "Webhook in Benutzung? Dann zuerst in der Web-Oberfläche 'Stoppen und entfernen', sonst bleiben die Webhooks bei GitHub stehen / webhook in use? First press 'Stop and remove' in the web UI, or the webhooks stay at GitHub"
+  # the tunnel is started by the manager, so compose does not know it
+  D=${DC%%docker*}docker
+  $D rm -f runner-manager-tunnel >/dev/null 2>&1 || true
   (cd "$DIR" && $DC down)
+  $D network rm zz-runner-manager-tunnel >/dev/null 2>&1 || true
   echo "Container entfernt. Daten (Volume) und $DIR bleiben; mit '$DC down -v' im Ordner löschst du auch die Einstellungen."
   exit 0
 fi
@@ -63,6 +68,13 @@ if ! grep -q '^RM_PORT=.' .env; then
   PORT=8080
   while (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; do PORT=$((PORT+1)); done
   echo "RM_PORT=$PORT" >> .env
+fi
+# work folders of runners with Docker access: the same absolute path on the host and in the containers
+if ! grep -q '^RM_HOST_WORK=.' .env; then
+  case "$PWD" in
+    *[!A-Za-z0-9/._@-]*) echo "Hinweis: $PWD enthält Zeichen, die Docker-Mounts stören; RM_HOST_WORK bleibt beim Standard / unusual characters in this path, RM_HOST_WORK keeps its default" ;;
+    *) echo "RM_HOST_WORK=$PWD/work" >> .env ;;
+  esac
 fi
 PORT=$(grep '^RM_PORT=' .env | tail -1 | cut -d= -f2)
 

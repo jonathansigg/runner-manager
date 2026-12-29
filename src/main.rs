@@ -11,7 +11,9 @@ mod config;
 mod gh;
 mod gh_login;
 mod history;
+mod hook;
 mod i18n;
+mod joblog;
 mod logs;
 #[cfg(feature = "gui")]
 mod look;
@@ -22,11 +24,13 @@ mod pages;
 mod runners;
 mod autoscale;
 mod caches;
+mod cleanup;
 mod profiles;
 mod profile_import;
 mod redact;
 mod server;
 mod sys;
+mod tunnel;
 #[cfg(feature = "gui")]
 mod task;
 mod ui_texts;
@@ -35,6 +39,7 @@ mod vars;
 mod wallpaper;
 #[cfg(feature = "gui")]
 mod widgets;
+mod work;
 
 #[cfg(feature = "gui")]
 pub use app::App;

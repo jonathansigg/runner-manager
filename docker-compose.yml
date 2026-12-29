@@ -18,8 +18,12 @@ services:
       RM_SCOPES: ${RM_SCOPES:-}              # optional: owner/repo or org name, comma separated
       RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once
       RM_IDLE_TIMEOUT: ${RM_IDLE_TIMEOUT:-300}
+      RM_HOST_WORK: ${RM_HOST_WORK:-/opt/runner-manager/work}
     volumes:
       - runner-manager-data:/data
       - /var/run/docker.sock:/var/run/docker.sock   # starts the runner containers next to this one
+      # Work folders of runners with Docker access. The same path on both sides, on purpose: what a job mounts with
+      # `docker run -v "$PWD:..."` is a path of the host. Another place: RM_HOST_WORK=/volume1/... in .env (absolute).
+      - ${RM_HOST_WORK:-/opt/runner-manager/work}:${RM_HOST_WORK:-/opt/runner-manager/work}
 volumes:
   runner-manager-data:

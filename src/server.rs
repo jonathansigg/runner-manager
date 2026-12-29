@@ -9,7 +9,7 @@ use crate::autoscale::{self, Config};
 use crate::gh;
 use crate::gh_login;
 use crate::history;
-use crate::{caches, profile_import, profiles};
+use crate::{caches, cleanup, joblog, profile_import, profiles, tunnel};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -35,7 +35,7 @@ pub struct Request {
 }
 
 impl Request {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 }
@@ -59,6 +59,8 @@ pub fn main() -> Result<(), String> {
     autoscale::load_token();
     autoscale::start();
     caches::start();
+    cleanup::start();
+    tunnel::start();
     let auth: &'static Auth = Box::leak(Box::new(auth));
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || {
@@ -69,6 +71,10 @@ pub fn main() -> Result<(), String> {
 }
 
 fn handle(mut stream: TcpStream, auth: &Auth) -> std::io::Result<()> {
+    if tunnel::is_tunnel_side(stream.local_addr()?.ip()) {
+        // the tunnel's container: it gets the webhook's port and nothing else
+        return Ok(());
+    }
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
     stream.set_write_timeout(Some(Duration::from_secs(15)))?;
     let req = match read_request(&mut stream) {
@@ -87,6 +93,13 @@ fn handle(mut stream: TcpStream, auth: &Auth) -> std::io::Result<()> {
 
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
     let mut r = BufReader::new(stream.try_clone().ok()?);
+    let mut req = read_head(&mut r)?;
+    read_body(&mut r, &mut req, MAX_BODY).ok()?;
+    Some(req)
+}
+
+/// The request line and the headers; the body is still empty.
+pub(crate) fn read_head(r: &mut impl BufRead) -> Option<Request> {
     let mut line = String::new();
     r.by_ref().take(8192).read_line(&mut line).ok()?;
     let mut it = line.split_whitespace();
@@ -106,28 +119,52 @@ fn read_request(stream: &mut TcpStream) -> Option<Request> {
         let (k, v) = h.split_once(':')?;
         headers.push((k.trim().to_string(), v.trim().to_string()));
     }
-    let len: usize = headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, v)| v.parse().ok())
-        .unwrap_or(0);
-    if len > MAX_BODY {
-        return None;
-    }
-    let mut body = vec![0; len];
-    r.read_exact(&mut body).ok()?;
-    Some(Request { method, path, headers, body })
+    Some(Request { method, path, headers, body: Vec::new() })
 }
 
-fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra: &[(&str, &str)]) -> std::io::Result<()> {
+/// Reads the body, at most `max` bytes; the error is the status to answer with.
+pub(crate) fn read_body(r: &mut impl BufRead, req: &mut Request, max: usize) -> Result<(), u16> {
+    if req.header("transfer-encoding").is_some_and(|t| t.eq_ignore_ascii_case("chunked")) {
+        let mut body = Vec::new();
+        loop {
+            let mut line = String::new();
+            r.by_ref().take(256).read_line(&mut line).map_err(|_| 400u16)?;
+            let size = line.split(';').next().unwrap_or("").trim();
+            let len = usize::from_str_radix(size, 16).map_err(|_| 400u16)?;
+            if len > max - body.len() {
+                return Err(413);
+            }
+            if len == 0 {
+                req.body = body;
+                return Ok(());
+            }
+            let start = body.len();
+            // and the end of the line
+            body.resize(start + len + 2, 0);
+            r.read_exact(&mut body[start..]).map_err(|_| 400u16)?;
+            body.truncate(start + len);
+        }
+    }
+    let len: usize = req.header("content-length").map_or(Ok(0), |v| v.parse()).map_err(|_| 400u16)?;
+    if len > max {
+        return Err(413);
+    }
+    req.body = vec![0; len];
+    r.read_exact(&mut req.body).map_err(|_| 400u16)
+}
+
+pub(crate) fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra: &[(&str, &str)]) -> std::io::Result<()> {
     let text = match status {
         200 => "OK",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        413 => "Content Too Large",
+        429 => "Too Many Requests",
         503 => "Service Unavailable",
         _ => "Error",
     };
@@ -208,13 +245,21 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
         ("GET", "/manifest.webmanifest") => (200, "application/manifest+json", MANIFEST.as_bytes().to_vec()),
         ("GET", "/api/state") => {
             let mut v = autoscale::snapshot();
-            let st = gh::status();
+            let st = gh::recent_status();
             v["gh"] = json!({ "installed": st.installed, "signed_in": st.signed_in, "login": st.login });
             v["gh_login"] = gh_login::state();
             json_reply(v)
         }
-        ("GET", "/api/repos") => json_reply(json!({ "repos": gh::repo_list(), "orgs": gh::org_list() })),
+        ("GET", "/api/repos") => {
+            let list = gh::repo_list_with_visibility();
+            let public: Vec<&String> = list.iter().filter(|(_, p)| *p).map(|(n, _)| n).collect();
+            json_reply(json!({ "repos": list.iter().map(|(n, _)| n).collect::<Vec<_>>(), "public": public, "orgs": gh::org_list() }))
+        },
         ("GET", "/api/logs") => match autoscale::logs(query.get("name"), query.count("tail", 300, 2000)) {
+            Ok(v) => json_reply(v),
+            Err((status, e)) => error_reply(status, e),
+        },
+        ("GET", "/api/joblog") => match joblog::get(query.get("name"), query.get("rev").parse().unwrap_or(0), query.get("from").parse().unwrap_or(0)) {
             Ok(v) => json_reply(v),
             Err((status, e)) => error_reply(status, e),
         },
@@ -239,7 +284,11 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
             let body: Value = if req.body.is_empty() { Value::Null } else { serde_json::from_slice(&req.body).unwrap_or(Value::Null) };
             match path {
                 "/api/config" => match serde_json::from_value::<Config>(body) {
-                    Ok(c) => match autoscale::set_config(c) {
+                    Ok(mut c) => match {
+                        // has its own buttons: a page that is still open from before must not switch it off
+                        c.webhook = autoscale::config().webhook;
+                        autoscale::set_config(c)
+                    } {
                         Ok(()) => json_reply(json!({ "ok": true })),
                         Err(e) => error_reply(400, e),
                     },
@@ -252,6 +301,10 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                         Ok(()) => json_reply(json!({ "ok": true })),
                         Err(e) => error_reply(400, e),
                     }
+                }
+                "/api/cleanup" => {
+                    let r = cleanup::run();
+                    json_reply(json!({ "ok": r.errors.is_empty(), "removed": r }))
                 }
                 "/api/stop" => match body["name"].as_str() {
                     Some(n) => match autoscale::stop_runner(n) {
@@ -302,6 +355,18 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                 },
                 "/api/cache/clean" => {
                     caches::clean_now();
+                    json_reply(json!({ "ok": true }))
+                }
+                "/api/webhook/setup" => match tunnel::setup(body["token"].as_str().unwrap_or(""), body["public_url"].as_str().unwrap_or("")) {
+                    Ok(()) => json_reply(json!({ "ok": true })),
+                    Err(e) => error_reply(400, e),
+                },
+                "/api/webhook/stop" => match tunnel::stop() {
+                    Ok(()) => json_reply(json!({ "ok": true })),
+                    Err(e) => error_reply(400, e),
+                },
+                "/api/webhook/check" => {
+                    tunnel::check();
                     json_reply(json!({ "ok": true }))
                 }
                 "/api/refresh" => {
@@ -398,6 +463,7 @@ mod tests {
     fn logs_need_a_proper_name() {
         for n in ["", "?name=", "?name=..%2Fautoscale", "?name=--help", "?name=a%00b"] {
             assert_eq!(route(&req("GET", &format!("/api/logs{n}"), &[], "")).0, 400, "{n}");
+            assert_eq!(route(&req("GET", &format!("/api/joblog{n}"), &[], "")).0, 400, "{n}");
         }
     }
 

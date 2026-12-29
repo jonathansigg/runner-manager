@@ -103,7 +103,7 @@ pub fn cancel() {
 pub fn start(on_ok: fn()) -> Result<(String, String), String> {
     let mut c = gh::hosts_command();
     c.args(["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--insecure-storage"]);
-    c.args(["--scopes", "repo,read:org,admin:org"]);
+    c.args(["--scopes", "repo,read:org,admin:org,admin:org_hook"]);
     start_command(c, on_ok, CODE_TIMEOUT)
 }
 

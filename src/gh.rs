@@ -35,7 +35,7 @@ impl Scope {
     }
 
     pub fn valid(&self) -> bool {
-        let ok_chars = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+        let ok_chars = |s: &str| !matches!(s, "" | "." | "..") && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
         match self.kind.as_str() {
             "repo" => {
                 let p: Vec<&str> = self.path.split('/').collect();
@@ -68,6 +68,7 @@ impl Scope {
 static TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 pub fn set_token(t: Option<String>) {
+    forget_status();
     *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = t;
 }
 
@@ -90,6 +91,7 @@ pub fn hosts_command() -> std::process::Command {
 
 /// Removes gh's stored login for github.com, all accounts. Errors do not matter: maybe there is none.
 pub fn hosts_logout() {
+    forget_status();
     let logout = |user: Option<&str>| {
         let mut c = hosts_command();
         c.env("GH_PROMPT_DISABLED", "1").args(["auth", "logout", "--hostname", "github.com"]);
@@ -122,6 +124,10 @@ fn accounts(status: &str) -> Vec<String> {
 fn gh_error(o: &sys::Output) -> String {
     let t = o.text();
     let t = t.trim();
+    if t.to_lowercase().contains("rate limit") {
+        // also a 403, but no matter of rights
+        return t.to_string();
+    }
     if t.contains("HTTP 403") || t.contains("Resource not accessible") {
         return format!("{t}\n({})", tr("gh.need_admin"));
     }
@@ -135,6 +141,9 @@ fn gh_error(o: &sys::Output) -> String {
     }
 }
 
+/// One answer of GitHub takes no longer; without a limit a dead connection would stop everything.
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// `gh api` with an optional JSON body. An empty answer (204) is `Value::Null`.
 pub fn api(method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
     let mut c = gh();
@@ -144,7 +153,7 @@ pub fn api(method: &str, path: &str, body: Option<&Value>) -> Result<Value, Stri
         c.args(["--input", "-"]);
     }
     // sys::run fails only when gh cannot be started at all
-    let o = sys::run(c, data.as_deref()).map_err(|_| tr("gh.missing"))?;
+    let o = sys::run_within(c, data.as_deref(), LIMIT).map_err(|_| tr("gh.missing"))?;
     if !o.ok {
         return Err(gh_error(&o));
     }
@@ -157,6 +166,14 @@ pub fn api(method: &str, path: &str, body: Option<&Value>) -> Result<Value, Stri
 
 pub fn get(path: &str) -> Result<Value, String> {
     api("GET", path, None)
+}
+
+/// The log of an ended job, as text.
+pub fn job_log(repo: &str, id: u64) -> Result<String, String> {
+    let mut c = gh();
+    c.args(["api", &format!("repos/{repo}/actions/jobs/{id}/logs")]);
+    let o = sys::run_within(c, None, LIMIT).map_err(|_| tr("gh.missing"))?;
+    if o.ok { Ok(o.stdout) } else { Err(gh_error(&o)) }
 }
 
 /// GitHub's code search. `-f` takes the text as it is, whatever it contains.
@@ -178,6 +195,29 @@ pub struct GhStatus {
     pub detail: String,
 }
 
+/// The last answer of `status` and when.
+static STATUS: std::sync::Mutex<Option<(std::time::Instant, GhStatus)>> = std::sync::Mutex::new(None);
+
+fn forget_status() {
+    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// `status` for the web UI, which asks every few seconds in every open tab: each answer costs questions at
+/// GitHub, and they are limited to 5000 an hour, for the runners too.
+pub fn recent_status() -> GhStatus {
+    // held while asking: many tabs, one question
+    let mut last = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, s)) = last.as_ref().filter(|(t, s)| t.elapsed().as_secs() < if s.signed_in { 300 } else { 5 }) {
+        return s.clone();
+    }
+    let mut new = status();
+    if let Some((_, old)) = last.as_ref().filter(|(_, o)| o.signed_in && !new.signed_in && new.detail.to_lowercase().contains("rate limit")) {
+        new = old.clone();
+    }
+    *last = Some((std::time::Instant::now(), new.clone()));
+    new
+}
+
 pub fn status() -> GhStatus {
     let mut st = GhStatus::default();
     let mut c = gh();
@@ -190,9 +230,12 @@ pub fn status() -> GhStatus {
             st.installed = true;
             st.detail = o.text();
             if o.ok {
-                if let Ok(u) = get("user") {
-                    st.signed_in = true;
-                    st.login = u["login"].as_str().unwrap_or("").to_string();
+                match get("user") {
+                    Ok(u) => {
+                        st.signed_in = true;
+                        st.login = u["login"].as_str().unwrap_or("").to_string();
+                    }
+                    Err(e) => st.detail = e,
                 }
             }
         }
@@ -223,20 +266,19 @@ pub fn set_secret(scope: &Scope, name: &str, value: &str, visibility: &str) -> R
     }
 }
 
-/// Repositories the signed-in user can see (for suggestions), newest first.
+/// Repositories the signed-in user can see (for suggestions), newest first, and whether each is public.
+pub fn repo_list_with_visibility() -> Vec<(String, bool)> {
+    let v = get("user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member,collaborator").unwrap_or_default();
+    v.as_array().into_iter().flatten().filter(|r| r["permissions"]["admin"].as_bool().unwrap_or(false)).filter_map(|r| Some((r["full_name"].as_str()?.to_string(), is_public(r) == Some(true)))).collect()
+}
+
 pub fn repo_list() -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(v) = get("user/repos?per_page=100&sort=pushed&affiliation=owner,organization_member,collaborator") {
-        if let Some(a) = v.as_array() {
-            for r in a {
-                let admin = r["permissions"]["admin"].as_bool().unwrap_or(false);
-                if let (true, Some(n)) = (admin, r["full_name"].as_str()) {
-                    out.push(n.to_string());
-                }
-            }
-        }
-    }
-    out
+    repo_list_with_visibility().into_iter().map(|(n, _)| n).collect()
+}
+
+/// Whether a repository of GitHub's answer is public; `None` = it does not say.
+pub fn is_public(repo: &Value) -> Option<bool> {
+    repo["private"].as_bool().map(|p| !p)
 }
 
 pub fn org_list() -> Vec<String> {

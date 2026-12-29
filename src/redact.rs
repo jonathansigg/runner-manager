@@ -5,7 +5,7 @@ const PREFIXES: [&str; 6] = ["ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat
 /// Options whose next word is a secret.
 const OPTIONS: [&str; 3] = ["--token", "--pat", "--jitconfig"];
 /// Variables whose value is a secret, as `NAME=value` or `NAME: value`.
-const VARIABLES: [&str; 4] = ["RUNNER_TOKEN", "ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
+const VARIABLES: [&str; 5] = ["RUNNER_TOKEN", "ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "TUNNEL_TOKEN"];
 /// The length of a runner registration/removal token: capital letters and digits.
 const REGISTRATION_LEN: usize = 29;
 const MASK: &str = "***";

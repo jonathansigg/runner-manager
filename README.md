@@ -52,21 +52,23 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 - **Autoscaling** – every `poll_secs` it looks for queued jobs whose labels your runners can serve
   (`self-hosted` plus `linux`, the CPU architecture, your extra labels and the label of a profile). Missing runners are started as
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
-  for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
+  for the **idle timeout** is deregistered and removed; one with a job is never touched (see [below](#when-a-runner-is-removed)). Scale to zero.
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
   Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it.
 - **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
-- **Console and history** – each runner shows its state (starting, idle, busy, done, error), job, CPU and memory, and
-  its console output. An ended container stays visible for 20 seconds (3 minutes after an error), then it is removed
-  and listed in the history. Kept in `/data`: the newest 500 history entries (`history.json`) and the last 400 log
+- **Console and history** – each runner shows its state (starting, idle, busy, done, error, being removed), job, CPU and memory. A
+  click opens the log of its job like GitHub shows it: steps with result and duration, the running one open, groups to fold, colours,
+  search, times; *Raw* shows the plain console. GitHub hands out the log of a job only after its end, so the manager reads it in the
+  runner's own files (`_diag/pages`); when that does not work, you see the console. An ended container stays visible for 20 seconds (3 minutes after an error), then it is removed
+  and listed in the history, with the reason of its removal. Kept in `/data`: the newest 500 history entries (`history.json`) and the last 400 log
   lines of the newest 60 runners (`logs/`). Tokens are masked in everything shown and saved.
 - **Settings per repository/organization** – each target can override maximum, idle timeout, labels and image, or be
   switched off (no new runners, idle ones still go). Empty = the global value; the global maximum always counts over
   all targets.
 - **Profiles: what is installed in the runners** – the plain runner image has no Node.js, so e.g. `pnpm/action-setup`
   fails there with `spawn npm ENOENT`. Choose a profile per target instead: `node` (Node.js 24 LTS, npm, pnpm, yarn through
-  corepack, build tools), `node-docker` (the same plus Docker CLI, buildx, compose), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, `go`, `java` (JDK 21, Maven, Gradle),
+  corepack, build tools), `node-docker` (the same plus Docker CLI, buildx, compose), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, `tauri` (Rust stable, Node.js 22, WebKitGTK 4.1, GTK 3), `go`, `java` (JDK 21, Maven, Gradle),
   `dotnet` (SDK LTS), `php` (with Composer), `ruby`, `flutter`, `docker` (CLI, buildx, compose; both
   need *Docker access*, see below), `playwright` (with browsers), `cpp` (GCC, Clang, CMake, Ninja, ccache), `android` (SDK, JDK 21; x86_64 only),
   or your own one: Debian/Ubuntu packages, shell commands (run as root while the image is built; begin with
@@ -80,18 +82,38 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 - **Docker access, per target** – off by default. *Docker access* in the settings of a target mounts the host's Docker socket
   into its runners, so jobs can use `docker` and `docker compose`. **That is like root access to the NAS** for everyone who
   can run a workflow in that repository: they can read and change every container, volume and file of the host. Switch it on
-  only for private repositories where you trust everybody involved, never for a public one: there, a pull request from a
-  stranger's fork can start workflows, too. *Defaults* (or `RM_MOUNT_DOCKER_SOCK=1` at the first start) sets it for all
+  only for private repositories where you trust everybody involved, never for a public one (see the next point). *Defaults* (or `RM_MOUNT_DOCKER_SOCK=1` at the first start) sets it for all
   targets that do not decide for themselves.
-  The job's containers run next to the runner, not inside it. So ports they publish are at `host.docker.internal:<port>`,
-  not at `localhost`; and bind mounts (`./data:/data`) mean folders of the host, where the checkout does not exist: copy
-  files into the image or use named volumes. The same goes for `services:` in a workflow.
+  The job's containers run next to the runner, not inside it. So that workflows need no changes, these runners
+  - are in the **network of the host** (`--network host`): ports published by `docker compose`, `docker run -p` or `services:`
+    are at `localhost:<port>` (and still at `host.docker.internal:<port>`);
+  - work in a folder with the **same path on the host** (`$RM_HOST_WORK/<runner>`), so `docker run -v "$PWD:/x"` and
+    `./data:/data` in a compose file mean the checkout. The manager removes the folder after the runner. `RM_HOST_WORK` is
+    an absolute path in `.env`; `install-nas.sh` sets it to its folder + `/work`, the default is `/opt/runner-manager/work`.
+
+  The limits: jobs that run at the same time share the ports of the host, so two that publish 5432 collide, also with other
+  programs of the NAS and the web UI's port. Use free ports (`-p 0:5432` and `docker compose port`), or set the maximum of the
+  target to 1. A server a job starts on `0.0.0.0` can be reached from your LAN while it runs. Only the work folder has the
+  same path: `/tmp`, `$HOME` and `/cache` of the runner are not folders of the host. `container:` jobs do not work, as GitHub's runner
+  mounts its own program folder into them, which the host does not have. Containers a job leaves running stay and keep their ports: end with
+  `docker compose down -v` in a step with `if: always()`.
+- **Public repositories** – whoever forks one can open a pull request with workflows of their own, and those run in your runners. A
+  public target has a badge and a warning, a red one if it also has Docker access. In the repository, under *Settings → Actions → General*,
+  set *Approval for running fork pull request workflows from contributors* to *Require approval for all external contributors*, and leave
+  Docker access off.
+- **Webhook & Tunnel: jobs start at once** – instead of finding a waiting job at its next look, the manager can be told by
+  GitHub. *Webhook* → *Set up* does everything: it starts a [`cloudflared`](https://github.com/cloudflare/cloudflared) container, which
+  gives the webhook an address on the internet without an open port in your router, and creates the webhook (event
+  `workflow_job` only) at every active target. See [Webhook and tunnel](#webhook-and-tunnel).
+- **Nothing waits in silence** – a target shows why a job gets no runner: a profile that is not built, labels nobody has, a
+  runner that does not start, GitHub's rate limit, or an idle runner GitHub does not assign the job to (runner groups).
 - **Several profiles per target, chosen by label** – a target has one default profile and any number of others, each with
   a label for the workflow (the profile's id unless you change it). A job gets the profile whose label it asks for:
 
   ```yaml
   runs-on: [self-hosted, docker, node-rust]   # the profile with the label node-rust
   runs-on: self-hosted                        # the target's default profile
+  runs-on: node-rust                          # also works: GitHub does not insist on self-hosted
   ```
 
   A runner is registered with the general labels plus the one of its profile, so GitHub never gives it a job that asks for
@@ -105,7 +127,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   job, make a combined one and give it a label.
 - **No runners from old settings** – when a target's profile, its recipe, a label, the image, the Docker socket or the cache
   switch changes, idle runners from before are deregistered and removed at the next check, also while paused. One
-  that has a job finishes it first, and one is only removed when GitHub says that it is online without a job. (After an update from a version without this check, that applies to all runners once.)
+  that has a job finishes it first. (After an update from a version without this check, that applies to all runners once.)
 - **Profiles of others** – *Search online* finds files named `runner-manager-profile.json` on GitHub and the entries of
   [`profiles/index.json`](profiles/index.json). See [Sharing a profile](#sharing-a-profile).
 - **Cache per target** – each repository/organization has a volume `rm-cache-<owner>.<repo>`, mounted at `/cache` in its
@@ -120,14 +142,16 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   (`/cache/nx/1`, `/cache/nx/2`, ...) and the next one with that number goes on with it.
 - **Sign in without a token** – open the web UI → **Sign in with GitHub** → enter the shown code at
   <https://github.com/login/device>. The GitHub CLI in the container does the sign-in (scopes `repo`, `read:org`,
-  `admin:org`) and keeps it in `/data/gh`, so it survives restarts and updates.
+  `admin:org`, `admin:org_hook`; the last one is for the webhooks of organizations: sign in again if you did before it was added) and keeps it in `/data/gh`, so it survives restarts and updates.
 - **Security** – the UI is protected by HTTP Basic auth (`RM_PASSWORD`, user `admin` or `RM_USER`) ; an empty
   password means **no login at all**, so everyone in your LAN can reach it (and thereby start containers). Use it inside your LAN or behind a TLS reverse
   proxy: Basic auth is not encrypted on plain HTTP. The GitHub sign-in is stored unencrypted
   in the data volume (`/data/gh`, readable only for the container's user) and never shown; signing out removes it. As a fallback the web UI also takes a
   token (kept in `/data/token`, mode 600), and `GH_TOKEN` in the environment wins over both. Registration tokens go to the containers through their environment,
-  never through a command line or a log. The manager needs the Docker socket (it is root on the host);
+  never through a command line or a log; so does the token of a tunnel (`/data/tunnel-token`, mode 600). The manager needs the Docker socket (it is root on the host);
   runner jobs get it only if you switch on *Docker access* for their target.
+- **GitHub's rate limit** (5000 questions an hour) – the manager keeps what it knows about queued runs and looks at runs in progress
+  only as often as the limit allows. When it is used up anyway (other programs of the account count too), the target says so.
 - **Limits** – organizations: only the 10 most recently pushed repositories (or the list you give) are
   watched, to spare the GitHub API rate limit.
 
@@ -141,6 +165,60 @@ On a UGREEN NAS enable SSH (Control Panel → Terminal) and run `./install-nas.s
 header): it asks for an optional password, the maximum and the idle timeout, writes `.env`, builds and starts the container; `--update` pulls
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8080; the script picks a free one); the default build has both, `--serve` picks the server.
+
+### When a runner is removed
+
+The manager removes a runner by itself only if it is certain that it has no job. All of this must be true:
+
+- GitHub's list could be read completely and does not say busy. An error, a used-up rate limit or an expired sign-in means
+  "unknown", and the runner stays;
+- no job process (`Runner.Worker`) runs in the container (`docker top`). If Docker does not answer, the runner stays;
+- it was not seen with a job in the last 2 minutes;
+- both are still true right before the removal, and GitHub accepts the deregistration (it refuses for a runner with a job).
+
+Only *Stop* in the web UI ends a runner with a job, after a question. Removals happen in the background and are repeated until they succeed;
+until then the runner shows *being removed* and keeps its place. **Events** has a line for each one with reason, state at GitHub, exit code
+and duration. "Removed from outside" means that it was not the manager: a job with Docker access can remove other containers, too.
+
+Runners have no limit for memory or CPU. If the host runs out of memory, the kernel may end a job; the history then says so.
+Restarting or updating the manager does not touch runners, it goes on with them. Restarting Docker or the NAS does end their jobs.
+
+**Clean up** (in the runners window, `./runner-manager cleanup`, and by itself every 10 minutes) removes what was left over: ended
+containers of the manager, offline runners at GitHub with its names and without a container, work folders and unused networks of its own.
+It never takes running runners, runners with other names, or caches.
+
+### Webhook and tunnel
+
+There are two kinds of tunnel:
+
+| | Quick tunnel (default) | Your own tunnel |
+|---|---|---|
+| Needs | nothing | a Cloudflare account with a domain |
+| Address | `https://<random>.trycloudflare.com`, new at every start | yours, fixed |
+| Meant for | trying it out: Cloudflare promises no availability | permanent use |
+
+After every change of the address the manager updates the webhooks by itself. For a tunnel of your own, create one in Cloudflare
+Zero Trust (*Networks → Tunnels*, type Cloudflared), enter `http://runner-manager-hook:8081` as the service of the public host name
+(the window shows the address), and paste its token and the host name under *Use your own tunnel*. **Enter only that service:** for a
+named tunnel, Cloudflare's settings decide what it leads to.
+
+- **What is exposed** – only a listener of its own (port 8081, `RM_HOOK_PORT`), never the web UI. It answers `POST /hook` and gives a 404
+  for everything else. The body may have 1 MB, too many requests are refused, and only requests with GitHub's HMAC-SHA256
+  signature count, made with a random secret (`/data/webhook.json`, mode 600; never shown or logged). An event can only make the
+  manager look for jobs; which runners start is decided as always.
+- **How the tunnel gets there** – the manager creates the docker network `zz-runner-manager-tunnel` and joins it with the name
+  `runner-manager-hook`; the container `runner-manager-tunnel` is in that network only. The listener opens its port only on the
+  manager's address there, and the web UI answers nothing that comes in at that address. No port is published on the host, and
+  `docker-compose.yml` needs no change. (Not in a container, or with `network_mode: host`: the listener is on `127.0.0.1` and the tunnel
+  in the host's network.) If the manager does not recognise its own container, set `RM_CONTAINER` to its name.
+- **Runners with Docker access** are in the network of the host, not in the tunnel's one. Their jobs could reach the
+  listener like any program on the host, and are refused without the signature. (They are root on the host anyway.)
+- **The regular check stays**, so a lost event or a tunnel that is down only costs time. Many events at once are
+  combined, to spare GitHub's rate limit.
+- **Rights** – the account must be an admin of the repository (owner of the organization). A fine-grained token needs *Webhooks: read
+  and write*, a classic one for organizations `admin:org_hook`. What is missing is shown at the target.
+- **Stop and remove** deletes the webhooks at GitHub, the container, the network, the token and the secret. Do that before you
+  uninstall the manager.
 
 ### Sharing a profile
 

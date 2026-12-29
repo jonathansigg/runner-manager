@@ -156,7 +156,7 @@ impl Store {
     }
 
     fn has_log(&self, name: &str) -> bool {
-        valid_name(name) && self.log_path(name).is_file()
+        valid_name(name) && (self.log_path(name).is_file() || self.job_path(name).is_file())
     }
 
     /// Sets `has_log` to what is really there; true when something changed.
@@ -218,6 +218,40 @@ impl Store {
             return None;
         }
         std::fs::read_to_string(self.log_path(name)).ok()
+    }
+
+    fn job_path(&self, name: &str) -> PathBuf {
+        self.dir.join("logs").join(format!("{name}.job.json"))
+    }
+
+    /// Keeps the log of the runner's job (joblog.rs), of as many runners as there are other logs.
+    pub fn save_job(&mut self, name: &str, text: &str) -> Result<(), String> {
+        if !valid_name(name) {
+            return Err(format!("invalid name: {name}"));
+        }
+        let new = self.job_path(name);
+        write_atomic(&new, text)?;
+        let mut files: Vec<_> = std::fs::read_dir(self.dir.join("logs"))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().ends_with(".job.json"))
+            .map(|f| (f.metadata().and_then(|m| m.modified()).ok(), f.path()))
+            .collect();
+        files.sort_by(|a, b| (b.1 == new).cmp(&(a.1 == new)).then_with(|| b.cmp(a)));
+        for (_, p) in files.iter().skip(MAX_LOGS) {
+            let _ = std::fs::remove_file(p);
+        }
+        if self.refresh_logs() {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    pub fn read_job(&self, name: &str) -> Option<String> {
+        if !valid_name(name) {
+            return None;
+        }
+        std::fs::read_to_string(self.job_path(name)).ok()
     }
 
     /// Whether this runner is in the history.

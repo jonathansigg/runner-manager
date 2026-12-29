@@ -30,10 +30,11 @@ case "${1:-help}" in
   start) $DC up -d;;
   stop) $DC stop;;
   restart) $DC restart;;
+  cleanup) api POST /api/cleanup '{}' | pretty . && echo "🧹 aufgeräumt / cleaned up";;
   pause) api POST /api/pause '{"paused":true}' >/dev/null && echo "⏸ pausiert / paused";;
   resume) api POST /api/pause '{"paused":false}' >/dev/null && echo "▶ läuft / resumed";;
   version) echo "Branch: $(git rev-parse --abbrev-ref HEAD)  Commit: $(git rev-parse --short HEAD)  Tag: $(env_get RM_TAG)"
     $DC images 2>/dev/null | tail -n +1;;
   uninstall) exec ./install-nas.sh --uninstall;;
-  *) echo "Befehle / commands: status update logs [-f] start stop restart pause resume version uninstall";;
+  *) echo "Befehle / commands: status update logs [-f] cleanup start stop restart pause resume version uninstall";;
 esac

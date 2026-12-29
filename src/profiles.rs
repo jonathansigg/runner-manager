@@ -90,16 +90,36 @@ pub struct Preset {
 /// no download in the job and still switches to the version of the project's `packageManager` field.
 /// The machine id: Nx names its cache's index after it, and without one after the host name, which every
 /// container has another one of.
-const NODE_SETUP: &str = "\
-curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+macro_rules! node_setup {
+    ($major:literal) => {
+        concat!(
+            "curl -fsSL https://deb.nodesource.com/setup_",
+            $major,
+            ".x | bash -
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs
 command -v corepack || npm install -g corepack
 rm -f /usr/bin/pnpm /usr/bin/pnpx /usr/local/bin/pnpm /usr/local/bin/pnpx
 corepack enable yarn || true
 npm install -g --force pnpm
 [ -s /etc/machine-id ] || od -An -N16 -tx1 /dev/urandom | tr -d ' \\n' > /etc/machine-id
-rm -rf /var/lib/apt/lists/* /root/.npm";
+rm -rf /var/lib/apt/lists/* /root/.npm"
+        )
+    };
+}
+const NODE_SETUP: &str = node_setup!("24");
+/// For the preset of Tauri projects, which are not all ready for 24.
+const NODE22_SETUP: &str = node_setup!("22");
 const NODE_VERIFY: &str = "node -v | grep '^v24[.]' && npm -v && pnpm -v";
+
+/// Handy in Tauri projects (icon scripts, checks of shell scripts), but no reason for a build to fail on a base
+/// image that does not have them. What is needed is in `apt`.
+const TAURI_EXTRAS: &str = "\
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+for p in python3-pil shellcheck; do
+apt-get install -y --no-install-recommends $p || echo \"$p: not available, skipped\"
+done
+rm -rf /var/lib/apt/lists/*";
 
 /// Writable for everyone: a job may add targets and toolchains, whatever user it runs as.
 const RUST_SETUP: &str = "\
@@ -261,6 +281,19 @@ pub const PRESETS: &[Preset] = &[
         setup: &[NODE_SETUP, RUST_SETUP],
         env: RUST_ENV,
         verify: &[NODE_VERIFY, RUST_VERIFY],
+        cargo_target: true,
+    },
+    Preset {
+        id: "tauri",
+        label: "Tauri / GTK",
+        description: "Rust stable, Node.js 22 LTS, npm, pnpm, WebKitGTK 4.1, GTK 3 und mehr für Tauri unter Linux / and more for Tauri on Linux",
+        apt: &[
+            "ca-certificates", "curl", "gnupg", "git", "build-essential", "pkg-config", "xz-utils", "python3", "libssl-dev", "libgtk-3-dev",
+            "libwebkit2gtk-4.1-dev", "librsvg2-dev", "libayatana-appindicator3-dev",
+        ],
+        setup: &[NODE22_SETUP, RUST_SETUP, TAURI_EXTRAS],
+        env: RUST_ENV,
+        verify: &["rustc --version && node -v && pnpm -v && pkg-config --exists webkit2gtk-4.1 gtk+-3.0"],
         cargo_target: true,
     },
     Preset {
@@ -1242,6 +1275,11 @@ mod tests {
             ("node-docker", "docker-compose"),
             ("node-docker", "setup_24.x"),
             ("node-rust", "setup_24.x"),
+            ("tauri", "setup_22.x"),
+            ("tauri", "npm install -g --force pnpm"),
+            ("tauri", "libwebkit2gtk-4.1-dev"),
+            ("tauri", "ENV CARGO_HOME="),
+            ("tauri", "pkg-config --exists webkit2gtk-4.1 gtk+-3.0"),
             ("playwright", "setup_24.x"),
             ("playwright", "install --with-deps"),
             ("cpp", "ninja-build"),

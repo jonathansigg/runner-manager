@@ -3,6 +3,7 @@ gen/
 *.exe
 *.pdb
 .env
+/work/
 .vscode/
 .idea/
 .remember/

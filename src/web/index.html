@@ -238,7 +238,7 @@ input:disabled{opacity:.55;cursor:default}
 .unit{position:absolute;z-index:1;left:5px;right:5px;top:calc(5px + var(--r)*(var(--uh) + 4px));height:var(--uh);container-type:size;--lag:0s;cursor:pointer;color:#dfe8ec;translate:calc(var(--px)*2px) calc(var(--py)*1.5px);transition:--led .3s var(--lag),--gl .45s var(--lag)}
 .unit.starting,.unit.busy{--led:#ff9d2e;--gl:22px}.unit.starting{--gl:10px}
 .unit.idle,.unit.done{--led:#3ddf9b;--gl:16px}.unit.done{--gl:7px}
-.unit.error{--led:#ff5b54;--gl:22px}
+.unit.error{--led:#ff5b54;--gl:22px}.unit.removing{--led:#8fabb7;--gl:7px}.unit.removing .box{opacity:.72}
 .unit.exited{--led:#8fa3ad;--gl:0px}
 .powering .unit{--lag:calc(var(--n)*95ms)}
 .box{position:absolute;inset:0;display:flex;align-items:stretch;gap:7px;padding:5px 15px 8px;border-radius:4px;
@@ -471,7 +471,7 @@ dialog.win[open]{display:flex}
 
 /* menu windows */
 dialog.win{--w:860px;--h:760px;width:min(var(--w),calc(100vw - 40px));max-height:min(var(--h),calc(100dvh - 48px))}
-#w_history{--w:1120px;height:min(var(--h),calc(100dvh - 48px))}#w_events{--w:760px}#w_profiles{--w:900px}#w_caches{--w:940px}#w_runners{--w:920px}#w_targets{--w:760px}
+#w_history{--w:1120px;height:min(var(--h),calc(100dvh - 48px))}#w_events{--w:760px}#w_profiles{--w:900px}#w_caches{--w:940px}#w_runners{--w:920px}#w_hook{--w:760px}#w_targets{--w:760px}
 .win>header{min-height:64px;flex:none}.win>header h2+.dim{margin-right:auto}.win>header [data-close]{margin-left:auto}.win>header .go+[data-close]{margin-left:0}
 .body{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:16px 22px 20px}#w_history .body{flex:1}
 .body>.scroll{flex:0 1 auto;min-height:0;max-height:none;margin:0 -12px 0 -8px;padding:0 10px 0 8px}
@@ -504,7 +504,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:11px 14px;gap:4px;background:var(--glass)}.hits .card .right{align-items:center}
 .card .src{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}.card .src:hover{text-decoration:underline}
 .runson{margin:0;font:500 12.5px var(--mono);color:var(--dim);overflow-wrap:anywhere}
-#settings .hint{margin:7px 0 0}.sect>.caution{margin-top:0}.caution b{font-weight:650}.caution.on{--amber:var(--red)}.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
+#settings .hint{margin:7px 0 0}.sect>.caution{margin-top:0}.caution b{font-weight:650}.caution.on{--amber:var(--red)}.pub{display:grid;gap:10px;margin-top:12px}.pub[hidden]{display:none}.pub .caution{margin:0;padding:12px 13px}.pub .caution p{font-size:13px}.pub .caution.on b{color:var(--red)}.pub .publinks a{font-weight:600}.why{display:block;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:12px}.pill.vis{min-height:22px;font-size:12px}.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
 .inc .chip{display:inline-flex;align-items:center;gap:7px;color:var(--fg)}.inc .chip svg{width:14px;height:14px}
 /* import: the whole file, nothing folded away that will run */
 #w_import{--w:820px;--h:900px}#w_import .body{flex:1;display:flex;gap:18px}#w_import .body>*{flex:none}#w_import .sect{margin-top:0}
@@ -518,12 +518,13 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .fill s{display:block;height:9px;border-radius:9px;overflow:hidden;background:var(--well);box-shadow:inset 0 1px 3px var(--shade),0 0 0 1px var(--line)}
 .fill s::before{content:"";display:block;height:100%;width:calc(var(--full,0)*1%);border-radius:9px;background:linear-gradient(90deg,#1c8f9b,#24a679);transition:width .6s}
 .fill.over0 s::before{background:linear-gradient(90deg,#d98a24,#c83c3c)}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:9px 18px;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}.facts dd:empty{display:none}.hks{list-style:none;margin:0;padding:0;display:grid;gap:8px}.hks li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.hks b{font-weight:600;margin-right:auto;overflow-wrap:anywhere}.hks p{flex-basis:100%}#hk_named .field+.field,#hk_named .inline{margin-top:14px}#hk_named ol{margin:10px 0 14px;padding-left:20px;display:grid;gap:6px}#hk_named code{font:500 13px var(--mono);overflow-wrap:anywhere}
 .ct td{vertical-align:middle}.ct .fill{min-width:130px;max-width:240px}
 .switchrow{display:flex;align-items:center;gap:12px;min-height:42px}.switchrow label{font-weight:550;font-size:14px;cursor:pointer}
 .ht td .small{overflow-wrap:anywhere}
 
 /* console: a terminal, dark in both themes */
-#con{color-scheme:dark;--fg:#dcebf0;--dim:#8fabb7;--solid:#0b1922;--glass2:rgba(120,176,200,.14);--line:rgba(170,210,226,.14);--edge:rgba(190,228,242,.2);--lip:rgba(225,246,255,.16);--key:#1d3a4b;--keylow:#071620;--shade:rgba(0,6,12,.6);
+#con{color-scheme:dark;--well:rgba(0,8,14,.5);--wellline:rgba(170,210,226,.2);--fg:#dcebf0;--dim:#8fabb7;--solid:#0b1922;--glass2:rgba(120,176,200,.14);--line:rgba(170,210,226,.14);--edge:rgba(190,228,242,.2);--lip:rgba(225,246,255,.16);--key:#1d3a4b;--keylow:#071620;--shade:rgba(0,6,12,.6);
   --blue:#8db5ff;--teal:#45c6d2;--green:#4fd6a0;--amber:#f5bd5c;--red:#ff8f88;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62);
   --w:1040px;height:min(720px,calc(100dvh - 48px))}
 #con header{background:linear-gradient(180deg,rgba(120,176,200,.10),transparent)}
@@ -536,6 +537,28 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 #con_out div{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em}
 #con_out time,#con_out .cut{color:#7596a5}#con_out .cut{font-style:italic}
 #con_out .e{color:var(--red)}#con_out .w{color:var(--amber)}#con_out .g{color:var(--green)}
+/* the job's log: steps like on GitHub's page */
+.ctools{display:flex;align-items:center;gap:6px;padding:9px 14px 9px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ctools .seek{flex:1 1 200px;max-width:360px;margin:0 auto 0 0}.ctools .seek input{min-height:36px;padding-block:6px}.ctools .seek svg{top:10px}
+.ctools .n{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}.ctools .quiet{padding:0 10px}.ctools .quiet[aria-pressed=true]{background:var(--glass2);color:var(--fg)}#con_prev svg{rotate:180deg}
+#con_steps{height:100%;padding:10px 12px 22px;color:#c9dde4}#con_steps:focus-visible{outline-offset:-3px}
+.sth{display:flex;align-items:center;gap:11px;width:100%;min-height:38px;padding:5px 12px 5px 8px;border:0;border-radius:9px;background:none;color:#a9c1cb;font:500 14px/1.35 var(--text);text-align:left;cursor:pointer}
+.sth:hover{background:rgba(140,196,216,.08)}.st.open>.sth{position:sticky;top:-10px;z-index:1;background:#13242f;color:var(--fg)}.st.run>.sth{color:#fff;font-weight:600;background:#1c3341}
+.sth:disabled{cursor:default;background:none}.sth .t{flex:1;min-width:0;overflow-wrap:anywhere}.sth time{font:12px var(--mono);color:#8fabb7}
+.sth .chev{width:16px;height:16px;rotate:-90deg;transition:rotate .15s;color:#7596a5}.st.open .chev{rotate:0deg}.sth:disabled .chev{visibility:hidden}
+.sico{width:18px;height:18px;flex:none;border-radius:50%;display:grid;place-items:center;color:#07131a;background:var(--k,#8fabb7)}.sico svg{width:13px;height:13px;stroke-width:3}
+.sico.failure{--k:var(--red)}.sico.success{--k:var(--green)}.sico.wait{background:none;border:2px solid #56707d}.sico.skipped,.sico.cancelled{background:none;color:#7596a5;border:1.5px solid #56707d}
+.sico.run{background:radial-gradient(circle,var(--amber) 0 4px,transparent 4.500px);border:2.500px solid color-mix(in srgb,var(--amber) 30%,transparent);border-top-color:var(--amber);animation:turn 1.1s linear infinite}@keyframes turn{to{rotate:360deg}}@media(prefers-reduced-motion:reduce){.sico.run{animation:none}}
+.stl{padding:6px 0 12px;font:12.5px/1.6 var(--mono);tab-size:4}.stl:empty{display:none}
+.ln{display:flex;padding:0 12px 0 0;border-radius:4px}.ln:hover{background:rgba(140,196,216,.07)}.ln .no{flex:none;width:52px;padding-right:14px;text-align:right;color:#56707d;user-select:none}
+.ln time{display:none;flex:none;margin-right:14px;color:#7596a5}.ts .ln time{display:block}.ln .x{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.6em}
+.ln.error{background:color-mix(in srgb,var(--red) 13%,transparent)}.ln.error .x{color:var(--red)}.ln.warning{background:color-mix(in srgb,var(--amber) 11%,transparent)}.ln.warning .x{color:var(--amber)}.ln.notice .x{color:var(--blue)}.ln.debug .x{color:#a78bda}.ln.command .x{color:#7cc4ff}
+.gr{cursor:pointer}.gr .x::before{content:"";display:inline-block;border:4px solid transparent;border-left:6px solid currentColor;margin:0 4px 0 0;border-right:0}.gr[aria-expanded=true] .x::before{border:4px solid transparent;border-top:6px solid currentColor;border-bottom:0;margin:0 3px 2px -1px}
+.grp .x{padding-left:14px}.grp[hidden]{display:none}.gr:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.stl mark{background:#8a6a12;color:#fff;border-radius:2px}.stl mark.cur{background:#ffd257;color:#1c1400}.earlier{margin:0 0 6px 40px}
+.x .b{font-weight:700}.x .d{opacity:.68}.x .i{font-style:italic}.x .u{text-decoration:underline}
+.x .f0{color:#6f8691}.x .f1,.x .f9{color:#ff8f88}.x .f2,.x .f10{color:#5fdc8d}.x .f3,.x .f11{color:#f2c25b}.x .f4,.x .f12{color:#82b1ff}.x .f5,.x .f13{color:#dd9bf5}.x .f6,.x .f14{color:#56d3df}.x .f7{color:#d3e1e7}.x .f8{color:#8fa6b1}.x .f15{color:#fff}
+.x .g0{background:#22333d}.x .g1,.x .g9{background:#a3302c}.x .g2,.x .g10{background:#1d7a45}.x .g3,.x .g11{background:#8a6410}.x .g4,.x .g12{background:#2c55b0}.x .g5,.x .g13{background:#7c3a96}.x .g6,.x .g14{background:#17747e}.x .g7,.x .g15{background:#c3d2d9;color:#0b1922}.x .g8{background:#4c626d}
 #con_jump{position:absolute;left:50%;bottom:16px;translate:-50% 0;min-height:36px;border-radius:99px;font-size:13.5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -4px #000;animation:chip .22s var(--spring)}
 @keyframes chip{from{opacity:0;translate:-50% 14px}}
 #con footer{display:flex;align-items:center;gap:6px;padding:8px 12px 8px 22px;border-top:1px solid var(--line)}
@@ -573,6 +596,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   dialog.win{width:100vw!important;height:100dvh!important;max-height:none;border:0;border-radius:0}
   .win>header{padding:10px 8px 10px 14px;gap:10px}#settings>header{flex-wrap:wrap}#settings .tabs{order:3;width:100%}#settings .tabs button{flex:1}
   .pane{padding:16px 14px}.tile{padding:14px}
+  .ctools{padding:8px 10px}.ctools .seek{flex:1 1 100%;max-width:none}.ctools .n{margin-right:auto;text-align:left}.ctools .quiet{padding:0 9px}#con_steps{padding:8px 4px 20px}.sth{gap:9px;padding:5px 8px 5px 4px}.ln .no{width:38px;padding-right:9px}.stl{font-size:12px}.earlier{margin-left:26px}
   #con footer{padding:8px 8px max(8px,env(safe-area-inset-bottom)) 14px}#con_out{padding:12px 12px 20px;font-size:12px}
   thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   table,tbody{display:block}
@@ -617,6 +641,9 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3.500 20 7.700v8.600l-8 4.200-8-4.200V7.700zM4.200 7.800 12 12l7.800-4.200M12 12v8.300"/></symbol>
   <symbol id="i-disk" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7.500" ry="2.800"/><path d="M4.500 6v12c0 1.600 3.400 2.800 7.500 2.800s7.500-1.200 7.500-2.800V6M4.500 12c0 1.600 3.400 2.800 7.500 2.800s7.500-1.200 7.500-2.800"/></symbol>
+  <symbol id="i-broom" viewBox="0 0 24 24"><path d="M20 4 12.500 11.500M9 9.500l5.500 5.500L11 20.500 3.500 13ZM7 16.500l-2 2M10.500 18"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 18 18 6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.500h6L10.500 21 19 10.500h-6z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
 </svg>
 
@@ -624,7 +651,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   <div class="top" id="top">
     <div class="brand"><img src="/icon-192.png" alt=""><span data-t="title"></span></div>
     <div class="pills"><span class="pill" id="p_gh"></span><span class="pill" id="p_docker"></span><span class="pill" id="p_state"></span></div>
-    <nav class="menu" id="menu" data-l="menu"><button type="button" data-win="w_targets"><svg class="i"><use href="#i-target"/></svg><span data-t="targets"></span><span class="n" id="n_targets"></span></button><button type="button" data-win="w_runners"><svg class="i"><use href="#i-rack"/></svg><span data-t="runners"></span><span class="n" id="n_runners"></span></button><button type="button" data-win="w_history"><svg class="i"><use href="#i-clock"/></svg><span data-t="history"></span></button><button type="button" data-win="w_events"><svg class="i"><use href="#i-bell"/></svg><span data-t="events"></span><span class="n" id="n_events"></span></button><button type="button" data-win="w_profiles"><svg class="i"><use href="#i-box"/></svg><span data-t="profiles"></span><span class="n" id="n_profiles"></span></button><button type="button" data-win="w_caches"><svg class="i"><use href="#i-disk"/></svg><span data-t="caches"></span></button><button id="b_settings" type="button"><svg class="i"><use href="#i-tune"/></svg><span data-t="settings"></span></button></nav>
+    <nav class="menu" id="menu" data-l="menu"><button type="button" data-win="w_targets"><svg class="i"><use href="#i-target"/></svg><span data-t="targets"></span><span class="n" id="n_targets"></span></button><button type="button" data-win="w_runners"><svg class="i"><use href="#i-rack"/></svg><span data-t="runners"></span><span class="n" id="n_runners"></span></button><button type="button" data-win="w_history"><svg class="i"><use href="#i-clock"/></svg><span data-t="history"></span></button><button type="button" data-win="w_events"><svg class="i"><use href="#i-bell"/></svg><span data-t="events"></span><span class="n" id="n_events"></span></button><button type="button" data-win="w_profiles"><svg class="i"><use href="#i-box"/></svg><span data-t="profiles"></span><span class="n" id="n_profiles"></span></button><button type="button" data-win="w_caches"><svg class="i"><use href="#i-disk"/></svg><span data-t="caches"></span></button><button type="button" data-win="w_hook"><svg class="i"><use href="#i-bolt"/></svg><span data-t="hook"></span><span class="n" id="n_hook"></span></button><button id="b_settings" type="button"><svg class="i"><use href="#i-tune"/></svg><span data-t="settings"></span></button></nav>
     <button class="quiet" id="b_logout" type="button" data-l="logout" hidden><svg class="i"><use href="#i-out"/></svg></button>
   </div>
 
@@ -691,8 +718,8 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 </dialog>
 
 <dialog class="win" id="w_runners" aria-labelledby="h_runners">
-  <header><h2 id="h_runners" data-t="runners"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
-  <div class="body"><div class="tablebox scroll" id="tablebox" tabindex="0" data-l="runners"><table class="rt"><thead><tr><th data-t="name"></th><th data-t="target"></th><th data-t="state"></th><th data-t="idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table></div><p class="dim" id="no_runners" data-t="noRunners"></p></div>
+  <header><h2 id="h_runners" data-t="runners"></h2><button class="quiet" type="button" id="b_clean"><svg class="i"><use href="#i-broom"/></svg><span data-t="cleanUp"></span></button><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body"><div class="tablebox scroll" id="tablebox" tabindex="0" data-l="runners"><table class="rt"><thead><tr><th data-t="name"></th><th data-t="target"></th><th data-t="state"></th><th data-t="idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table></div><p class="dim" id="no_runners" data-t="noRunners"></p><p class="dim small hint" data-t="cleanHelp"></p></div>
 </dialog>
 
 <dialog class="win" id="w_history" aria-labelledby="h_history">
@@ -748,6 +775,22 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
       <div class="savebar"><button class="btn prime" id="cc_save" data-t="save"></button><span class="msg" id="cc_msg" role="status"></span></div></form></div>
 </dialog>
 
+<dialog class="win" id="w_hook" aria-labelledby="h_hook">
+  <header><h2 id="h_hook" data-t="hookTitle"></h2><span class="pill" id="hk_state" role="status"></span><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body sheet"><p class="dim" data-t="hookHelp"></p>
+    <p class="msg bad" id="hk_err" role="alert" style="margin-top:12px"></p>
+    <div class="row" style="margin:16px 0 4px"><button class="btn prime big" id="hk_on" type="button"><svg class="i"><use href="#i-bolt"/></svg><span data-t="hookOn"></span></button><button class="btn" id="hk_check" type="button"><svg class="i"><use href="#i-refresh"/></svg><span data-t="hookCheck"></span></button><button class="btn" id="hk_off" type="button"><svg class="i"><use href="#i-trash"/></svg><span data-t="hookOff"></span></button></div>
+    <p class="dim small" id="hk_quick" data-t="hookQuick" style="margin-top:10px"></p>
+    <section class="sect" id="hk_box"><dl class="facts"><dt data-t="hookUrl"></dt><dd id="hk_url"></dd><dt data-t="hookKind"></dt><dd id="hk_kind"></dd><dt data-t="hookLast"></dt><dd id="hk_last"></dd><dt data-t="hookRefused" id="hk_ref_l"></dt><dd id="hk_ref"></dd></dl>
+      <h3 data-t="hookTargets"></h3><ul class="hks" id="hk_targets"></ul><p class="dim small" id="hk_none" data-t="hookNone"></p></section>
+    <details class="sect" id="hk_named"><summary data-t="hookNamed"></summary>
+      <ol class="dim small"><li data-t="hookStep1"></li><li><span data-t="hookStep2"></span> <code id="hk_service"></code></li><li data-t="hookStep3"></li></ol>
+      <form id="hk_form" novalidate><div class="field"><label for="hk_token" data-t="hookToken"></label><input id="hk_token" type="password" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="hk_public" data-t="hookPublic"></label><input id="hk_public" spellcheck="false" autocapitalize="off" autocomplete="off" inputmode="url" placeholder="hooks.example.com"></div>
+        <div class="savebar"><button class="btn prime" id="hk_save" data-t="hookNamedOn"></button><span class="msg" id="hk_msg" role="status"></span></div></form></details>
+    <p class="dim small" data-t="hookSafe" style="margin-top:18px"></p></div>
+</dialog>
+
 <dialog class="win" id="settings" aria-labelledby="set_title">
   <header><h2 id="set_title" data-t="settings"></h2>
     <div class="tabs" role="tablist"><button type="button" role="tab" id="t_global" aria-controls="pane_global" data-t="defaults"></button><button type="button" role="tab" id="t_targets" aria-controls="pane_targets" data-t="targets"></button></div>
@@ -782,7 +825,8 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 <dialog class="win" id="con" aria-labelledby="con_name">
   <header><div class="id"><h2 id="con_name"></h2><p class="dim small" id="con_meta"></p></div><span class="pill" id="con_state"></span><button class="quiet" id="con_close" type="button" data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
   <p id="con_note" role="status" hidden></p>
-  <div class="conbody"><div class="scroll" id="con_out" tabindex="0" data-l="console" autofocus></div><button class="btn prime" id="con_jump" type="button" hidden><svg class="i"><use href="#i-down"/></svg><span></span></button></div>
+  <div class="ctools" id="con_tools"><div class="seek"><svg class="i"><use href="#i-search"/></svg><input id="con_q" type="search" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="off" data-l="logSearch"></div><span class="dim small n" id="con_n" role="status"></span><button class="quiet" id="con_prev" type="button" data-l="logPrev"><svg class="i"><use href="#i-down"/></svg></button><button class="quiet" id="con_next" type="button" data-l="logNext"><svg class="i"><use href="#i-down"/></svg></button><button class="quiet" id="con_ts" type="button" aria-pressed="false"><svg class="i"><use href="#i-clock"/></svg><span data-t="logTimes"></span></button><button class="quiet" id="con_raw" type="button" aria-pressed="false"><svg class="i"><use href="#i-term"/></svg><span data-t="logRaw"></span></button></div>
+  <div class="conbody"><div class="scroll" id="con_steps" tabindex="0" data-l="logSteps" hidden></div><div class="scroll" id="con_out" tabindex="0" data-l="console" autofocus></div><button class="btn prime" id="con_jump" type="button" hidden><svg class="i"><use href="#i-down"/></svg><span></span></button></div>
   <footer><span class="dim small" id="con_info"></span><button class="quiet" id="con_copy" type="button"><svg class="i"><use href="#i-copy"/></svg><span data-t="copyLog"></span></button><button class="quiet" id="con_save" type="button"><svg class="i"><use href="#i-save"/></svg><span data-t="download"></span></button></footer>
 </dialog>
 
@@ -800,7 +844,7 @@ const T = {
     codeTitle:"Gib diesen Code auf GitHub ein",codeText:"Öffne GitHub, füge den Code ein und bestätige den Zugriff.",openGh:"GitHub öffnen",copy:"Code kopieren",copied:"Kopiert",copyFail:"Kopieren ging nicht. Bitte den Code markieren und kopieren.",
     waiting:"Warte auf die Bestätigung bei GitHub …",loginFailed:"Anmeldung fehlgeschlagen",newCode:"Neuen Code anfordern",loginDone:"Angemeldet. Konto wird geladen …",starting:"Code wird angefordert …",
     ghMissTitle:"GitHub CLI fehlt",ghMissText:"Auf dem Server ist das Programm gh nicht installiert. Aktualisiere das Container-Image und lade die Seite neu.",
-    useToken:"Stattdessen ein Token verwenden",token:"Zugriffstoken",tokenHelp:"Persönliches Zugriffstoken mit dem Scope repo, für Organisationen auch admin:org. Es bleibt auf dem Server und wird nie angezeigt.",signin:"Anmelden",
+    useToken:"Stattdessen ein Token verwenden",token:"Zugriffstoken",tokenHelp:"Persönliches Zugriffstoken mit dem Scope repo, für Organisationen auch admin:org, dazu admin:org_hook für den Webhook. Es bleibt auf dem Server und wird nie angezeigt.",signin:"Anmelden",
     logoutQ:"Bei GitHub abmelden?",logoutText:"Ohne Anmeldung werden keine Jobs erkannt und keine neuen Runner gestartet.",
     hNone:"Wähle ein Ziel, damit Runner starten können",hPaused:"Pausiert, es starten keine neuen Runner",hQuiet:"Alles ruhig, kein Job wartet",
     hBusy:(b,w) => (b === 1 ? "1 Runner arbeitet" : b + " Runner arbeiten") + (w ? ", " + (w === 1 ? "1 Job wartet" : w + " Jobs warten") : ""),
@@ -814,18 +858,21 @@ const T = {
     removeT:p => p + " entfernen?",removeTText:"Es starten keine neuen Runner mehr dafür. Die eigenen Einstellungen dieses Ziels gehen verloren.",
     max:"Maximale Runner",maxTotal:"Maximale Runner insgesamt",maxHint:"Empfehlung: 6-8 für Repos mit vielen parallelen Jobs, wenn CPU und RAM reichen.",idleT:"Leerlauf-Timeout (Sekunden)",poll:"Prüfintervall (Sekunden)",image:"Runner-Image",labels:"Zusätzliche Labels, mit Komma",none:"keine",
     range:(l,a,b) => `${l}: ganze Zahl von ${a} bis ${b} eingeben.`,required:l => l + ": bitte ausfüllen.",
+    cleanUp:"Aufräumen",cleanHelp:"Aufräumen entfernt beendete Container, bei GitHub zurückgebliebene Runner ohne Container und alte Arbeitsordner. Laufende Runner und Caches bleiben. Der Manager macht das auch selbst alle 10 Minuten.",cleaned:(c, r, n) => c + r + n ? "Aufgeräumt: " + [c && (c === 1 ? "1 Container" : c + " Container"), r && (r === 1 ? "1 Runner bei GitHub" : r + " Runner bei GitHub"), n && "1 Netzwerk"].filter(Boolean).join(", ") : "Es gab nichts aufzuräumen",cleanFail:e => "Aufräumen unvollständig: " + e,
+    pub:"öffentlich",priv:"privat",pubTip:r => "Öffentlich: " + r,pubWarn:"Öffentliches Repository: Fremde können Code auf deinem NAS ausführen",pubText:"Wer einen Fork anlegt und einen Pull Request stellt, kann darin eigene Workflows mitbringen, und die laufen in diesen Runnern. Stelle bei GitHub unter Settings, Actions, General, „Approval for running fork pull request workflows from contributors“ auf „Require approval for all external contributors“ und lass den Docker-Zugriff hier aus.",pubLink:"Einstellung bei GitHub öffnen",pubRoot:"Öffentlich und mit Docker-Zugriff: Ein fremder Pull Request kann das ganze NAS übernehmen",pubRootText:"Der Docker-Socket ist wie Root-Zugriff. Schalte den Docker-Zugriff für dieses Ziel aus oder mach das Repository privat.",
     runners:"Runner",name:"Name",target:"Ziel",state:"Status",idle:"Leerlauf",noRunners:"Kein Runner läuft. Sie starten von selbst, sobald Jobs warten.",idleFor:t => t + " Leerlauf",
     stopQ:n => n + " entfernen?",stopText:"Ein laufender Job wird dabei abgebrochen.",
     events:"Ereignisse",noEvents:"Noch keine Ereignisse.",
     defaults:"Standard",
     watch:"Beobachtete Repositories bei Organisationen",watchHelp:"Ein owner/repo pro Zeile. Leer bedeutet: die 10 zuletzt gepushten.",
-    sock:"Docker-Socket in die Runner aller Ziele einhängen",sockHelp:"Nur der Standard: Ein Ziel kann es in seinen Einstellungen selbst festlegen, und das ist der bessere Weg. Achtung: Wer in einem der Repositories einen Workflow ausführen kann, bekommt damit Root-Rechte auf dem Host.",dAccess:"Docker-Zugriff",dUse:"Docker-Socket des Hosts in die Runner",dWarn:"Der Docker-Socket ist wie Root-Zugriff auf das NAS",dWarnText:"Jeder, der in diesem Ziel einen Workflow ausführen kann, kann damit alle Container, Volumes und Dateien des Hosts lesen und ändern. Nur für private Repositories, bei denen du allen Beteiligten vertraust. Niemals für öffentliche Repositories: Dort kann auch ein Pull Request aus einem fremden Fork Workflows starten.",dNeed:"Ein Profil dieses Ziels enthält Docker, aber die Runner haben keinen Docker-Zugriff. docker und docker compose finden so keinen Server.",
-    offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",done:"fertig",error:"Fehler",exited:"beendet"},
+    sock:"Docker-Socket in die Runner aller Ziele einhängen",sockHelp:"Nur der Standard: Ein Ziel kann es in seinen Einstellungen selbst festlegen, und das ist der bessere Weg. Achtung: Wer in einem der Repositories einen Workflow ausführen kann, bekommt damit Root-Rechte auf dem Host.",dAccess:"Docker-Zugriff",dUse:"Docker-Socket des Hosts in die Runner",dWarn:"Der Docker-Socket ist wie Root-Zugriff auf das NAS",dWarnText:"Jeder, der in diesem Ziel einen Workflow ausführen kann, kann damit alle Container, Volumes und Dateien des Hosts lesen und ändern. Nur für private Repositories, bei denen du allen Beteiligten vertraust. Niemals für öffentliche Repositories: Dort kann auch ein Pull Request aus einem fremden Fork Workflows starten.",dNeed:"Ein Profil dieses Ziels enthält Docker, aber die Runner haben keinen Docker-Zugriff. docker und docker compose finden so keinen Server.",dOn:"Die Runner laufen dann im Netz des Hosts: Was ein Job mit docker compose veröffentlicht, erreicht er unter localhost. Sein Arbeitsordner hat denselben Pfad wie auf dem Host, docker run -v \"$PWD:/x\" funktioniert also. Gleichzeitige Jobs teilen sich die Ports: Nutzen sie dieselben, setze das Maximum dieses Ziels auf 1.",dWork:"Arbeitsordner sind für docker run -v nicht sichtbar: ",
+    offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",removing:"wird entfernt",done:"fertig",error:"Fehler",exited:"beendet"},
     hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Zieht den Stecker: keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Steckt den Stecker wieder ein, wartende Jobs bekommen Runner.",
     lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
     line:"Warteschlange",lineCount:n => n === 1 ? "1 Job" : n + " Jobs, ältester zuerst",lineNone:"Kein Job wartet. Sind alle Slots belegt, reihen sich neue Jobs hier ein.",lineSince:"Wartezeit",
     add:"Hinzufügen",noOver:"Noch kein Ziel ausgewählt. Füge ein Repository oder eine Organisation hinzu.",overOn:(a,n) => a === n ? "" : `${a} von ${n} eingeschaltet`,openTarget:p => "Einstellungen öffnen: " + p,unsaved:"Noch nicht gespeichert.",
     upFor:t => "läuft seit " + t,
+    logSearch:"Protokoll durchsuchen",logPrev:"Voriger Treffer",logNext:"Nächster Treffer",logTimes:"Zeiten",logRaw:"Roh",logSteps:"Schritte des Jobs",logEarlier:n => `${n} frühere Zeilen anzeigen`,logStart:"Der Anfang dieses langen Protokolls fehlt.",logNoLines:"Dieser Runner gibt keine Zeilen her, solange der Job läuft. Sie erscheinen am Ende aus GitHubs Protokoll.",logNoSteps:e => "GitHub nennt die Schritte dieses Jobs nicht: " + e,logOther:"Ausgabe",jobEnd:{success:"Job erfolgreich",failure:"Job fehlgeschlagen",skipped:"Job übersprungen",cancelled:"Job abgebrochen"},stepS:{success:"erfolgreich",failure:"fehlgeschlagen",skipped:"übersprungen",cancelled:"abgebrochen",run:"läuft",wait:"wartet"},startedAgo:t => "Gestartet " + t,
     console:"Konsole",copyLog:"Kopieren",loadLog:"Protokoll wird geladen …",copyLogFail:"Kopieren ging nicht",download:"Als .txt laden",jump:n => n ? `Zum Ende, ${n} neue ${n === 1 ? "Zeile" : "Zeilen"}` : "Zum Ende",
     noteSaved:"Der Container ist weg. Das hier ist sein gespeichertes Protokoll.",noteNone:"Für diesen Runner gibt es kein Protokoll.",noteWait:"Noch keine Ausgabe, der Container startet gerade.",noteFail:e => "Protokoll nicht abrufbar: " + e,skipped:"… Zeilen ausgelassen …",
     lines:(n,live) => (n === 1 ? "1 Zeile" : n + " Zeilen") + (live ? ", wird laufend aktualisiert" : ""),
@@ -836,7 +883,7 @@ const T = {
     menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
     profiles:"Profile",profile:"Profil",profileLabel:"Standard, wenn ein Job kein anderes Profil verlangt",labelOf:"Label im Workflow",noLabel:"keins",orNone:" oder ohne Label",more:"Weitere Profile je Label",moreHelp:"Ein Job bekommt das Profil, dessen Label in runs-on steht. Der Runner hat dann nur dieses Profil-Label.",addProfile:"Profil hinzufügen …",mkDef:"Als Standard",mkDefOf:n => n + " als Standard nehmen",drop:"Entfernen",dropOf:n => n + " entfernen",needLabel:n => "Label für " + n + " fehlt.",includesP:n => "enthält " + n,pfInc:"Enthält diese Profile (optional)",pfIncHelp:"Ihre Pakete, Befehle und Variablen kommen zuerst, in dieser Reihenfolge. Danach das, was du unten einträgst.",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welche Profile ein Ziel nutzt, stellst du beim Ziel ein: eines als Standard, weitere je Label im Workflow.",
     presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt und kein anderes Profil es enthält.",
-    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js 24 LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels",playwright:"Node.js 24 LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
+    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js 24 LTS, npm, pnpm und Rust stable, z. B. für napi oder wasm",tauri:"Rust stable, Node.js 22 LTS, npm, pnpm, WebKitGTK 4.1 und GTK 3 für Tauri unter Linux",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels",playwright:"Node.js 24 LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
     copyEdit:"Kopieren & bearbeiten",copyOf:n => n + " (Kopie)",pfDesc:"Beschreibung (optional)",pfVerify:"Prüfbefehl am Ende des Builds (optional)",dockerfile:"Dockerfile",loadingS:"Wird geladen …",
     findOnline:"Online suchen",onPh:"Zum Beispiel bun oder terraform",onHelp:"Sucht auf GitHub nach Dateien namens runner-manager-profile.json und in der Liste dieses Projekts. Vor dem Import siehst du den ganzen Inhalt.",onNone:"Nichts gefunden.",onFail:e => "Die GitHub-Suche ging nicht: " + e,view:"Ansehen",viewT:n => "Ansehen: " + n,isPreset:"Vorlage",curated:"empfohlen",
     imTitle:n => n + " importieren?",imAll:"Inhalt der Datei",imWarn:"Fremde Befehle mit Root-Rechten",imWarnText:"Beim Bauen laufen die Befehle unten als root in einem Docker-Build auf deinem Server, mit Zugriff aufs Netz. Danach laufen deine Jobs in diesem Image. Importiere nur, was du ganz gelesen hast und verstehst.",
@@ -845,6 +892,12 @@ const T = {
     st:{none:"noch nicht gebaut",building:"wird gebaut",ready:"bereit",error:"Fehler"},builtAt:t => "gebaut vor " + t,rebuild:"Neu bauen",buildNow:"Jetzt bauen",buildLog:"Build-Protokoll",usedBy:n => n === 1 ? "von 1 Ziel genutzt" : `von ${n} Zielen genutzt`,
     apt:"Pakete",basedOn:i => "basiert auf " + i,hasSetup:"eigene Befehle",envN:n => n === 1 ? "1 Variable" : n + " Variablen",nothingMore:"Nichts zusätzlich",baseHint:"Kein Node, Rust oder Python vorinstalliert.",takeNode:"Node + pnpm wählen",ownImage:"Das eigene Runner-Image dieses Ziels ist die Grundlage für das Profil.",
     pfId:"ID",pfBase:"Basis-Image (optional)",pfApt:"Pakete (apt), mit Komma oder je Zeile",pfSetup:"Befehle beim Bauen, laufen als root",pfEnv:"Umgebungsvariablen, NAME=Wert je Zeile",badId:"ID: nur a-z, 0-9 und Bindestriche, nicht am Anfang oder Ende.",takenId:i => `Die ID ${i} ist schon vergeben.`,badEnv:l => "Keine gültige Zeile NAME=Wert: " + l,
+    hook:"Webhook",hookTitle:"Webhook & Tunnel",hookHelp:"GitHub meldet wartende Jobs sofort, statt dass der Manager regelmäßig nachfragt. Die regelmäßige Prüfung läuft als Reserve weiter. Eine Portfreigabe im Router ist nicht nötig.",
+    hookOn:"Einrichten",hookOff:"Stoppen und entfernen",hookCheck:"Erneut prüfen",hookQuick:"Ein Klick startet einen Cloudflare Quick Tunnel ohne Konto und legt den Webhook bei jedem aktiven Ziel an. Quick Tunnels sind zum Testen gedacht: Cloudflare garantiert keine Verfügbarkeit, und die Adresse ändert sich bei jedem Start. Der Manager trägt sie dann bei GitHub neu ein. Dauerhaft stabil ist ein eigener Tunnel.",
+    hookSt:{off:"Aus",stopping:"Wird entfernt",starting:"Verbindet",ready:"Verbunden",error:"Fehler"},hookUrl:"Öffentliche Adresse",hookKind:"Tunnel",hookKinds:{quick:"Quick Tunnel, Adresse wechselt",named:"Eigener Tunnel, feste Adresse"},hookLast:"Letztes Ereignis",hookNever:"Noch keins",hookEvent:(e, ago, n) => e + ", " + ago + " (" + n + " seit dem Start)",hookRefused:"Abgewiesen",hookRefusedN:(n, ago) => n + " ohne gültige Signatur, zuletzt " + ago,
+    hookTargets:"Webhooks je Ziel",hookNone:"Kein aktives Ziel.",hookOk:"Eingerichtet",hookDelivered:"Zugestellt",hookFail:c => c ? "Zustellung: HTTP " + c : "Nicht zugestellt",hookFailInfo:"GitHub erreicht die Adresse noch nicht. Der Manager versucht es noch einige Male.",hookBad:"Fehler",
+    hookNamed:"Eigenen Tunnel verwenden",hookStep1:"Lege in Cloudflare Zero Trust unter Netzwerke, Tunnel einen Cloudflared-Tunnel an.",hookStep2:"Trage dort als Dienst (Public Hostname) nur diese Adresse ein, nie die der Weboberfläche:",hookStep3:"Kopiere das Tunnel-Token oder den ganzen Installationsbefehl hierher und gib den öffentlichen Hostnamen an.",hookToken:"Tunnel-Token",hookTokenSet:"Gespeichert, leer lassen zum Behalten",hookPublic:"Öffentlicher Hostname",hookNamedOn:"Mit eigenem Tunnel einrichten",
+    hookSafe:"Der Tunnel führt nur zu einem eigenen Port, der ausschließlich POST /hook mit gültiger GitHub-Signatur annimmt. Die Weboberfläche ist darüber nicht erreichbar.",hookOffQ:"Webhook und Tunnel entfernen?",hookOffText:"Die Webhooks bei GitHub, der Tunnel, sein Token und das Geheimnis werden gelöscht. Jobs werden wieder durch die regelmäßige Prüfung erkannt.",hookOffYes:"Entfernen",hookStarted:"Wird eingerichtet …",hookChecking:"Wird geprüft …",
     caches:"Caches",cache:"Cache",cachesHelp:"Jedes Ziel hat einen eigenen Cache für npm, pnpm, cargo, pip und Tools. So muss ein Job nicht alles neu herunterladen.",size:"Größe",lastUsed:"Zuletzt benutzt",neverUsed:"noch nie",inUse:"in Benutzung",free:"frei",inUseInfo:"Ein Runner läuft damit, leeren geht danach",
     noCaches:"Noch kein Cache. Er entsteht mit dem ersten Runner eines Ziels.",noCache:"Noch kein Cache angelegt. Er entsteht mit dem ersten Runner.",clear:"Leeren",clearCache:"Cache leeren",clearAll:"Alle freien leeren",cleanNow:"Jetzt aufräumen",clearQ:p => `Cache von ${p} leeren?`,clearAllQ:"Alle freien Caches leeren?",clearText:"Der nächste Job lädt wieder alles herunter.",clearYes:"Leeren",cleared:"Cache geleert.",cleanStarted:"Aufräumen läuft im Hintergrund.",
     cacheSum:(n,t) => (n === 1 ? "1 Cache" : n + " Caches") + ", " + t,sizeOf:(a,b) => `${a} von ${b}`,cacheUse:"Cache nutzen",cacheMax:"Maximale Größe (GB)",useDef:on => "Standard " + (on ? "(an)" : "(aus)"),cOn:"Caches verwenden",cAuto:"Automatisch aufräumen",cMax:"Maximale Größe je Ziel (GB)",cDays:"Löschen, wenn ungenutzt seit (Tagen)",cCheck:"Prüfen alle (Minuten)"},
@@ -854,7 +907,7 @@ const T = {
     codeTitle:"Enter this code on GitHub",codeText:"Open GitHub, paste the code and approve access.",openGh:"Open GitHub",copy:"Copy code",copied:"Copied",copyFail:"Copying did not work. Please select the code and copy it.",
     waiting:"Waiting for your approval on GitHub …",loginFailed:"Sign-in failed",newCode:"Get a new code",loginDone:"Signed in. Loading your account …",starting:"Requesting a code …",
     ghMissTitle:"GitHub CLI is missing",ghMissText:"The program gh is not installed on the server. Update the container image and reload this page.",
-    useToken:"Use a token instead",token:"Access token",tokenHelp:"Personal access token with the scope repo, for organizations also admin:org. It stays on the server and is never shown.",signin:"Sign in",
+    useToken:"Use a token instead",token:"Access token",tokenHelp:"Personal access token with the scope repo, for organizations also admin:org, and admin:org_hook for the webhook. It stays on the server and is never shown.",signin:"Sign in",
     logoutQ:"Sign out of GitHub?",logoutText:"Without a sign-in, no jobs are detected and no new runners start.",
     hNone:"Pick a target so runners can start",hPaused:"Paused, no new runners will start",hQuiet:"All quiet, no jobs are waiting",
     hBusy:(b,w) => (b === 1 ? "1 runner is working" : b + " runners are working") + (w ? ", " + (w === 1 ? "1 job is waiting" : w + " jobs are waiting") : ""),
@@ -868,18 +921,21 @@ const T = {
     removeT:p => "Remove " + p + "?",removeTText:"No new runners will start for it. The custom settings of this target are lost.",
     max:"Maximum runners",maxTotal:"Maximum runners in total",maxHint:"Recommended: 6-8 for repositories with many parallel jobs, if CPU and memory allow it.",idleT:"Idle timeout (seconds)",poll:"Check interval (seconds)",image:"Runner image",labels:"Extra labels, comma separated",none:"none",
     range:(l,a,b) => `${l}: enter a whole number from ${a} to ${b}.`,required:l => l + ": please fill this in.",
+    cleanUp:"Clean up",cleanHelp:"Cleaning up removes ended containers, runners left at GitHub without a container, and old work folders. Running runners and caches stay. The manager also does this by itself every 10 minutes.",cleaned:(c, r, n) => c + r + n ? "Cleaned up: " + [c && (c === 1 ? "1 container" : c + " containers"), r && (r === 1 ? "1 runner at GitHub" : r + " runners at GitHub"), n && "1 network"].filter(Boolean).join(", ") : "There was nothing to clean up",cleanFail:e => "Cleaning up is incomplete: " + e,
+    pub:"public",priv:"private",pubTip:r => "Public: " + r,pubWarn:"Public repository: strangers can run code on your NAS",pubText:"Whoever forks it and opens a pull request can bring workflows of their own, and those run in these runners. At GitHub, under Settings, Actions, General, set “Approval for running fork pull request workflows from contributors” to “Require approval for all external contributors”, and leave the Docker access off here.",pubLink:"Open the setting at GitHub",pubRoot:"Public and with Docker access: a stranger's pull request can take over the whole NAS",pubRootText:"The Docker socket is like root access. Switch the Docker access off for this target, or make the repository private.",
     runners:"Runners",name:"Name",target:"Target",state:"State",idle:"Idle",noRunners:"No runner is up. They start by themselves when jobs are waiting.",idleFor:t => "idle for " + t,
     stopQ:n => "Remove " + n + "?",stopText:"A running job will be cancelled.",
     events:"Events",noEvents:"No events yet.",
     defaults:"Defaults",
     watch:"Watched repositories of organizations",watchHelp:"One owner/repo per line. Empty means: the 10 most recently pushed.",
-    sock:"Mount the Docker socket into the runners of all targets",sockHelp:"Only the default: a target can decide for itself in its settings, and that is the better way. Warning: whoever can run a workflow in one of the repositories gets root on the host.",dAccess:"Docker access",dUse:"The host's Docker socket in the runners",dWarn:"The Docker socket is like root access to the NAS",dWarnText:"Everyone who can run a workflow in this target can use it to read and change all containers, volumes and files of the host. Only for private repositories where you trust everybody involved. Never for public repositories: there, a pull request from a stranger's fork can start workflows, too.",dNeed:"A profile of this target contains Docker, but the runners have no Docker access. docker and docker compose will find no server.",
-    offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",done:"done",error:"error",exited:"finished"},
+    sock:"Mount the Docker socket into the runners of all targets",sockHelp:"Only the default: a target can decide for itself in its settings, and that is the better way. Warning: whoever can run a workflow in one of the repositories gets root on the host.",dAccess:"Docker access",dUse:"The host's Docker socket in the runners",dWarn:"The Docker socket is like root access to the NAS",dWarnText:"Everyone who can run a workflow in this target can use it to read and change all containers, volumes and files of the host. Only for private repositories where you trust everybody involved. Never for public repositories: there, a pull request from a stranger's fork can start workflows, too.",dNeed:"A profile of this target contains Docker, but the runners have no Docker access. docker and docker compose will find no server.",dOn:"The runners are then in the network of the host: what a job publishes with docker compose is at localhost. Its work folder has the same path as on the host, so docker run -v \"$PWD:/x\" works. Jobs at the same time share the ports: if they use the same ones, set the maximum of this target to 1.",dWork:"Work folders are not visible to docker run -v: ",
+    offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",removing:"being removed",done:"done",error:"error",exited:"finished"},
     hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"Pulls the plug: no new runners. Running jobs finish.",resumeInfo:"Plugs it back in, waiting jobs get runners.",
     lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),slotsEdit:"Change the global maximum",racks:"Server racks",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
     line:"Waiting list",lineCount:n => n === 1 ? "1 job" : n + " jobs, oldest first",lineNone:"No job is waiting. When all slots are taken, new jobs line up here.",lineSince:"Waiting time",
     add:"Add",noOver:"No target selected yet. Add a repository or an organization.",overOn:(a,n) => a === n ? "" : `${a} of ${n} switched on`,openTarget:p => "Open settings: " + p,unsaved:"Not saved yet.",
     upFor:t => "up for " + t,
+    logSearch:"Search logs",logPrev:"Previous match",logNext:"Next match",logTimes:"Times",logRaw:"Raw",logSteps:"Steps of the job",logEarlier:n => `Show ${n} earlier lines`,logStart:"The beginning of this long log is missing.",logNoLines:"This runner gives no lines while the job runs. They appear at the end, from GitHub's log.",logNoSteps:e => "GitHub does not tell the steps of this job: " + e,logOther:"Output",jobEnd:{success:"Job successful",failure:"Job failed",skipped:"Job skipped",cancelled:"Job cancelled"},stepS:{success:"successful",failure:"failed",skipped:"skipped",cancelled:"cancelled",run:"running",wait:"waiting"},startedAgo:t => "Started " + t,
     console:"Console",copyLog:"Copy",loadLog:"Loading the log …",copyLogFail:"Copying failed",download:"Download .txt",jump:n => n ? `Jump to bottom, ${n} new ${n === 1 ? "line" : "lines"}` : "Jump to bottom",
     noteSaved:"The container is gone. This is its saved log.",noteNone:"There is no log for this runner.",noteWait:"No output yet, the container is starting.",noteFail:e => "Log not available: " + e,skipped:"… lines skipped …",
     lines:(n,live) => (n === 1 ? "1 line" : n + " lines") + (live ? ", updating live" : ""),
@@ -890,7 +946,7 @@ const T = {
     menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
     profiles:"Profiles",profile:"Profile",profileLabel:"Default, when a job asks for no other profile",labelOf:"Label in the workflow",noLabel:"none",orNone:" or without a label",more:"More profiles by label",moreHelp:"A job gets the profile whose label is in runs-on. The runner then has only that profile label.",addProfile:"Add a profile …",mkDef:"Make default",mkDefOf:n => "Make " + n + " the default",drop:"Remove",dropOf:n => "Remove " + n,needLabel:n => "The label for " + n + " is missing.",includesP:n => "includes " + n,pfInc:"Includes these profiles (optional)",pfIncHelp:"Their packages, commands and variables come first, in this order. What you enter below follows.",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profiles of a target in its settings: one as the default, more of them by a label in the workflow.",
     presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it and no other profile includes it any more.",
-    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js 24 LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker access in the settings of the target","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx and compose. Needs the Docker access in the settings of the target",playwright:"Node.js 24 LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
+    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js 24 LTS, npm, pnpm and Rust stable, e.g. for napi or wasm",tauri:"Rust stable, Node.js 22 LTS, npm, pnpm, WebKitGTK 4.1 and GTK 3 for Tauri on Linux",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker access in the settings of the target","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx and compose. Needs the Docker access in the settings of the target",playwright:"Node.js 24 LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
     copyEdit:"Copy & edit",copyOf:n => n + " (copy)",pfDesc:"Description (optional)",pfVerify:"Check at the end of the build (optional)",dockerfile:"Dockerfile",loadingS:"Loading …",
     findOnline:"Search online",onPh:"For example bun or terraform",onHelp:"Searches GitHub for files named runner-manager-profile.json, and this project's own list. You see the whole content before you import anything.",onNone:"Nothing found.",onFail:e => "The GitHub search did not work: " + e,view:"View",viewT:n => "View: " + n,isPreset:"preset",curated:"recommended",
     imTitle:n => `Import ${n}?`,imAll:"Content of the file",imWarn:"Commands of a stranger, with root rights",imWarnText:"Building runs the commands below as root in a Docker build on your server, with network access. After that your jobs run in this image. Import only what you have read completely and understand.",
@@ -899,6 +955,12 @@ const T = {
     st:{none:"not built yet",building:"building",ready:"ready",error:"error"},builtAt:t => `built ${t} ago`,rebuild:"Rebuild",buildNow:"Build now",buildLog:"Build log",usedBy:n => n === 1 ? "used by 1 target" : `used by ${n} targets`,
     apt:"Packages",basedOn:i => "based on " + i,hasSetup:"own commands",envN:n => n === 1 ? "1 variable" : n + " variables",nothingMore:"Nothing added",baseHint:"No Node, Rust or Python preinstalled.",takeNode:"Choose Node + pnpm",ownImage:"The custom runner image of this target is what the profile builds on.",
     pfId:"ID",pfBase:"Base image (optional)",pfApt:"Packages (apt), comma or one per line",pfSetup:"Commands while building, run as root",pfEnv:"Environment variables, one NAME=value per line",badId:"ID: only a-z, 0-9 and dashes, no dash at the start or end.",takenId:i => `The ID ${i} is already taken.`,badEnv:l => "Not a valid NAME=value line: " + l,
+    hook:"Webhook",hookTitle:"Webhook & tunnel",hookHelp:"GitHub reports waiting jobs at once, instead of the manager asking regularly. The regular check goes on as a fallback. You do not need to open a port in your router.",
+    hookOn:"Set up",hookOff:"Stop and remove",hookCheck:"Check again",hookQuick:"One click starts a Cloudflare quick tunnel without an account and creates the webhook at every active target. Quick tunnels are meant for testing: Cloudflare does not guarantee that they stay up, and the address changes with every start. The manager then updates it at GitHub. A tunnel of your own is stable.",
+    hookSt:{off:"Off",stopping:"Being removed",starting:"Connecting",ready:"Connected",error:"Error"},hookUrl:"Public address",hookKind:"Tunnel",hookKinds:{quick:"Quick tunnel, the address changes",named:"Your own tunnel, fixed address"},hookLast:"Last event",hookNever:"None yet",hookEvent:(e, ago, n) => e + ", " + ago + " (" + n + " since the start)",hookRefused:"Refused",hookRefusedN:(n, ago) => n + " without a valid signature, last " + ago,
+    hookTargets:"Webhooks per target",hookNone:"No active target.",hookOk:"Set up",hookDelivered:"Delivered",hookFail:c => c ? "Delivery: HTTP " + c : "Not delivered",hookFailInfo:"GitHub does not reach the address yet. The manager tries a few more times.",hookBad:"Error",
+    hookNamed:"Use your own tunnel",hookStep1:"In Cloudflare Zero Trust, create a Cloudflared tunnel under Networks, Tunnels.",hookStep2:"As its service (public hostname) enter only this address, never the one of the web UI:",hookStep3:"Paste the tunnel token or the whole install command here and enter the public host name.",hookToken:"Tunnel token",hookTokenSet:"Saved, leave empty to keep it",hookPublic:"Public host name",hookNamedOn:"Set up with your own tunnel",
+    hookSafe:"The tunnel leads only to a port of its own, which accepts nothing but POST /hook with a valid GitHub signature. The web UI cannot be reached through it.",hookOffQ:"Remove webhook and tunnel?",hookOffText:"The webhooks at GitHub, the tunnel, its token and the secret are deleted. Jobs are found by the regular check again.",hookOffYes:"Remove",hookStarted:"Being set up …",hookChecking:"Checking …",
     caches:"Caches",cache:"Cache",cachesHelp:"Every target has its own cache for npm, pnpm, cargo, pip and tools, so a job does not download everything again.",size:"Size",lastUsed:"Last used",neverUsed:"never",inUse:"in use",free:"free",inUseInfo:"A runner is using it, clear it afterwards",
     noCaches:"No cache yet. It is created with the first runner of a target.",noCache:"No cache yet. It is created with the first runner.",clear:"Clear",clearCache:"Clear cache",clearAll:"Clear all free ones",cleanNow:"Clean up now",clearQ:p => `Clear the cache of ${p}?`,clearAllQ:"Clear all free caches?",clearText:"The next job downloads everything again.",clearYes:"Clear",cleared:"Cache cleared.",cleanStarted:"The cleanup runs in the background.",
     cacheSum:(n,t) => (n === 1 ? "1 cache" : n + " caches") + ", " + t,sizeOf:(a,b) => `${a} of ${b}`,cacheUse:"Use the cache",cacheMax:"Maximum size (GB)",useDef:on => "Default " + (on ? "(on)" : "(off)"),cOn:"Use caches",cAuto:"Clean up automatically",cMax:"Maximum size per target (GB)",cDays:"Delete when unused for (days)",cCheck:"Check every (minutes)"}
@@ -949,7 +1011,7 @@ function flash(b, t, name, t0, name0) {
 document.querySelectorAll("[data-t]").forEach(e => { e.textContent = L[e.dataset.t]; });
 document.querySelectorAll("[data-l]").forEach(e => { e.setAttribute("aria-label", L[e.dataset.l]); });
 $("f_search").placeholder = L.searchPh;
-$("f_token").placeholder = L.token;
+$("f_token").placeholder = L.token; $("con_q").placeholder = L.logSearch;
 $("f_online").placeholder = L.onPh;
 
 async function api(path, body) {
@@ -1025,7 +1087,7 @@ function render() {
   if (!docker.ok && docker.detail) errs.push("Docker: " + docker.detail);
   $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; }));
 
-  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []); renderMenu(); renderProfiles(); renderCaches();
+  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []); renderMenu(); renderProfiles(); renderCaches(); renderHook();
   $("find").hidden = !g.signed_in;
   text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("b_add").hidden = !g.signed_in;
   if (!g.signed_in) { avail = null; closePop(); }
@@ -1073,7 +1135,7 @@ function tick() { document.querySelectorAll("time[data-since]").forEach(t => tex
 setInterval(() => { if (S && !document.hidden) tick(); }, 1000);
 
 // ---- racks: a stack per target. Eight bays make a rack, further racks of the same target stand behind it ----
-const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 8;
+const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy", "removing"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 8;
 // by depth: to the right, up, size. Everything from the fifth rack on hides behind the fourth
 const DX = [0, 26, 48, 66], DY = [0, 34, 64, 90], DS = [1, .94, .89, .85], LINGER = 12000;
 let racksSeen = false;
@@ -1326,10 +1388,10 @@ function enable(p, sw) {
 }
 const over = new Map();
 function makeRow(s) {
-  const p = s.path, cut = p.lastIndexOf("/"), o = {jobs:el("span", "pill"), count:el("span", "pill"), err:el("p", "msg bad"), on:el("input", "switch"), name:button("open", p.slice(cut + 1))};
+  const p = s.path, cut = p.lastIndexOf("/"), o = {vis:el("span", "pill"), risk:el("p", "msg"), jobs:el("span", "pill"), count:el("span", "pill"), err:el("p", "msg bad"), on:el("input", "switch"), name:button("open", p.slice(cut + 1))};
   o.on.type = "checkbox"; o.on.setAttribute("role", "switch"); o.on.setAttribute("aria-label", L.toggle + ": " + p); o.on.addEventListener("change", () => enable(p, o.on));
   o.name.title = p; o.name.setAttribute("aria-label", L.openTarget(p));
-  o.li = el("li", "", el("span", "badge " + s.kind, icon(s.kind === "org" ? "org" : "repo")), el("div", "tname", o.name, el("div", "owner small dim", el("span", "pill plain", s.kind === "org" ? L.org : L.repo), cut > 0 ? p.slice(0, cut) : "")), el("div", "pills", o.jobs, o.count), o.on, o.err);
+  o.li = el("li", "", el("span", "badge " + s.kind, icon(s.kind === "org" ? "org" : "repo")), el("div", "tname", o.name, el("div", "owner small dim", el("span", "pill plain", s.kind === "org" ? L.org : L.repo), o.vis, cut > 0 ? p.slice(0, cut) : "")), el("div", "pills", o.jobs, o.count), o.on, o.risk, o.err);
   o.li.dataset.path = p; o.li.addEventListener("click", e => { if (e.target !== o.on) openSettings("targets", s); });
   return o;
 }
@@ -1340,7 +1402,7 @@ function renderOver(runners, queued) {
     if (!over.has(k)) over.set(k, makeRow(s)); const o = over.get(k);
     o.li.classList.toggle("off0", !on); if (!o.on.disabled) o.on.checked = on;
     text(o.jobs, on ? L.jobs(q) : L.off); o.jobs.className = "pill " + (on && q ? "warn" : "plain"); text(o.count, L.runnersN(n)); o.count.className = "pill " + (n ? "ok" : "plain");
-    text(o.err, (S.errors || {})[s.path] || "");
+    text(o.err, (S.errors || {})[s.path] || ""); const open = showVis(o.vis, s.path), root = open && dockerOn(s.path); text(o.risk, open ? (root ? L.pubRoot : L.pubWarn) : ""); o.risk.className = "msg " + (root ? "bad" : "warn");
   });
   arrange($("over"), cfg.scopes.map(s => over.get(key(s)).li));
   const total = cfg.scopes.length; $("over").hidden = !total; $("no_over").hidden = total > 0; text($("over_count"), L.overOn(cfg.scopes.filter(s => own(s.path).enabled).length, total));
@@ -1375,7 +1437,7 @@ function makeTile(scope) {
   t.on = el("input", "switch"); t.on.type = "checkbox"; t.on.setAttribute("role", "switch"); t.on.setAttribute("aria-label", L.toggle + ": " + p);
   t.on.addEventListener("change", () => enable(p, t.on));
   const name = el("h3", "", p.slice(cut + 1)); name.title = p;
-  t.jobs = el("span", "pill"); t.count = el("span", "pill plain"); t.err = el("p", "msg bad");
+  t.vis = el("span", "pill"); t.pub = pubBox(scope); t.jobs = el("span", "pill"); t.count = el("span", "pill plain"); t.err = el("p", "msg bad");
   t.sum = el("span"); t.gear = button("quiet", icon("tune"), t.sum, icon("down", "chev"));
   t.gear.setAttribute("aria-expanded", "false"); t.gear.setAttribute("aria-controls", id);
   t.open = on => t.gear.setAttribute("aria-expanded", String(t.root.classList.toggle("open", on)));
@@ -1408,14 +1470,32 @@ function makeTile(scope) {
     Object.assign(v, extraValues(t)); submit(save, t.msg, c => { c.scope_settings[p] = Object.assign(own(p), v); }, () => { t.dirty = false; });
   });
   t.root = el("article", "tile",
-    el("div", "thead", el("span", "badge " + scope.kind, icon(scope.kind === "org" ? "org" : "repo")), el("div", "tname", name, el("div", "owner small dim", el("span", "pill plain", scope.kind === "org" ? L.org : L.repo), cut > 0 ? p.slice(0, cut) : "")), t.on),
-    el("div", "counts", t.jobs, t.count), t.err,
+    el("div", "thead", el("span", "badge " + scope.kind, icon(scope.kind === "org" ? "org" : "repo")), el("div", "tname", name, el("div", "owner small dim", el("span", "pill plain", scope.kind === "org" ? L.org : L.repo), t.vis, cut > 0 ? p.slice(0, cut) : "")), t.on),
+    el("div", "counts", t.jobs, t.count), t.err, t.pub.root,
     el("div", "tfoot", t.gear, del), el("div", "fold", el("div", "", form)));
   t.root.dataset.path = p;
   tilt(t.root, (x, y) => { if (!t.root.classList.contains("open")) { t.root.style.setProperty("--ty", x * 5 + "deg"); t.root.style.setProperty("--tx", -y * 5 + "deg"); } },
     () => { t.root.style.removeProperty("--tx"); t.root.style.removeProperty("--ty"); });
   t.gear.addEventListener("click", () => { t.root.style.removeProperty("--tx"); t.root.style.removeProperty("--ty"); });
   return t;
+}
+// ---- a public repository: whoever opens a pull request there may run something on this machine ----
+let publicRepos = new Set();
+const visOf = path => (S.visibility || {})[path] || (publicRepos.has(path) ? {public:true, repos:[path]} : null), dockerOn = path => own(path).mount_docker_sock ?? cfg.mount_docker_sock;
+/** The badge; says whether it is public. */
+function showVis(e, path) {
+  const v = visOf(path); e.hidden = !v; if (!v) return false;
+  text(e, v.public ? L.pub : L.priv); e.className = "pill vis " + (v.public ? "warn" : "plain"); e.title = v.public ? L.pubTip(v.repos.join(", ")) : ""; return v.public;
+}
+function pubBox(scope) {
+  const x = {head:el("b"), text:el("p", "", L.pubText), links:el("p", "publinks"), rootText:el("p", "", L.pubRootText), rootHead:el("b", "", L.pubRoot)};
+  x.warn = el("div", "caution", el("div", "", x.head, x.text, x.links)); x.danger = el("div", "caution on", el("div", "", x.rootHead, x.rootText)); x.danger.setAttribute("role", "alert");
+  x.root = el("div", "pub", x.danger, x.warn); x.root.hidden = true; text(x.head, L.pubWarn);
+  x.update = () => {
+    const v = visOf(scope.path), on = !!(v && v.public), sig = on ? v.repos.join() : ""; x.root.hidden = !on; x.danger.hidden = !on || !dockerOn(scope.path);
+    if (x.sig !== sig) { x.sig = sig; x.links.replaceChildren(...(on ? v.repos.flatMap((r, i) => [i ? ", " : "", link(v.repos.length > 1 ? r : L.pubLink, "https://github.com/" + r + "/settings/actions")]) : [])); }
+  };
+  return x;
 }
 function renderTiles(runners, queued) {
   renderOver(runners, queued);
@@ -1429,6 +1509,7 @@ function renderTiles(runners, queued) {
     text(t.jobs, o.enabled ? L.jobs(q) : L.off); t.jobs.className = "pill " + (o.enabled && q ? "warn" : "plain");
     text(t.count, L.runnersN(n)); t.count.className = "pill " + (n ? "ok" : "plain");
     text(t.err, (S.errors || {})[s.path] || "");
+    showVis(t.vis, s.path); t.pub.update();
     const custom = ownCount(o);
     text(t.sum, custom ? L.own(custom) : L.settings); t.gear.setAttribute("aria-label", L.settings + ": " + s.path);
     for (const [f, x] of Object.entries(t.inputs)) {
@@ -1440,6 +1521,11 @@ function renderTiles(runners, queued) {
   });
   $("no_targets").hidden = cfg.scopes.length > 0;
 }
+$("b_clean").addEventListener("click", async () => {
+  const b = $("b_clean"); b.disabled = true; b.classList.add("spin");
+  try { const j = await api("/api/cleanup", {}), r = j.removed; if (j.ok) toast(L.cleaned(r.containers, r.runners, r.networks), "ok"); else oops({message:L.cleanFail(r.errors.join("; "))}); } catch (e) { oops(e); }
+  b.disabled = false; b.classList.remove("spin"); histSoon(); load();
+});
 async function dropTarget(scope, quiet) {
   if (!quiet && !await ask(L.removeT(scope.path), L.removeTText, L.remove)) return false;
   await saveConfig(c => { c.scopes = c.scopes.filter(x => key(x) !== key(scope)); delete c.scope_settings[scope.path]; });
@@ -1459,12 +1545,12 @@ function renderRunners(runners) {
       b.addEventListener("click", async () => {
         if (!await ask(L.stopQ(r.name), L.stopText, L.remove)) return;
         b.disabled = true; api("/api/stop", {name:r.name}).then(load).catch(oops).finally(() => { b.disabled = false; });
-      });
+      }); x.del = b;
       const open = button("link", icon("term"), r.name); open.setAttribute("aria-label", L.console + ": " + r.name); open.addEventListener("click", () => openConsole(r.name));
       x.tr = el("tr", "", el("td", "", open), el("td", "", r.scope), el("td", "", x.pill), x.idle, el("td", "", b));
       rows.set(r.name, x); $("runners").append(x.tr);
     }
-    text(x.pill, L.s[r.state] || r.state); x.pill.className = "pill " + (L.s[r.state] ? r.state : "");
+    x.del.hidden = r.state === "removing"; text(x.pill, L.s[r.state] || r.state); x.pill.className = "pill " + (L.s[r.state] ? r.state : "");
     const d = r.state === "idle" ? dur(r.idle_secs) : ""; text(x.idle, d || "–"); x.idle.dataset.m = d && L.idleFor(d);
   });
   $("tablebox").hidden = !runners.length; $("no_runners").hidden = runners.length > 0;
@@ -1485,14 +1571,16 @@ const runner = name => S && (S.runners || []).find(x => x.name === name);
 const alive = name => { const r = runner(name); return !!r && LIVE.includes(r.state); };
 function openConsole(name, past) {
   if (con) closeConsole();
-  con = {name, past:past || null, last:null, lines:[], src:null, running:null, error:"", fresh:0, stick:true, ended:0, done:false, timer:0};
-  $("con_out").replaceChildren(); conHead();
+  con = {name, past:past || null, last:null, lines:[], src:null, running:null, error:"", fresh:0, stick:true, ended:0, done:false, timer:0, job:null, jt:0, tries:0, at:Date.now()};
+  $("con_out").replaceChildren(); $("con_steps").replaceChildren(); $("con_q").value = ""; look.q = ""; look.hits = []; look.at = -1; showView(); conHead();
   if (!$("con").open) $("con").showModal();
-  pollLog(con);
+  pollLog(con); pollJob(con);
 }
-function closeConsole() { if (con) { clearTimeout(con.timer); con = null; } if ($("con").open) $("con").close(); }
+function closeConsole() { if (con) { clearTimeout(con.timer); clearTimeout(con.jt); con = null; } if ($("con").open) $("con").close(); }
 async function pollLog(c) {
   let next = true;
+  // the steps are shown: the plain output is not needed, only once for the switch to it
+  if ((stepsOn() || document.hidden) && c.src) { c.timer = setTimeout(() => pollLog(c), POLL); return; }
   try {
     const j = await api("/api/logs?" + new URLSearchParams({name:c.name, tail:500}));
     if (c !== con) return;
@@ -1539,34 +1627,181 @@ function conHead() {
   if (!con) return;
   const r = runner(con.name), past = con.past || hist.items.find(x => x.name === con.name) || null; if (r) con.last = r;
   const i = r || con.last || past || {}, live = alive(con.name), over = !r && con.running === false, res = over && past && L.r[past.result] ? past.result : "";
-  text($("con_name"), con.name);
+  const J = con.job, info = J && J.job, on = stepsOn();
+  text($("con_name"), info && info.name ? (info.workflow ? info.workflow + " · " : "") + info.name : con.name);
   const st = r ? r.state : over ? "exited" : "";
-  $("con_state").hidden = !st; text($("con_state"), res ? L.r[res] : L.s[st] || st); $("con_state").className = "pill " + (res ? RES[res] : st);
-  const facts = [i.scope, live && born(r) != null && L.upFor(dur(Math.max(0, Math.round(now() - born(r))))), !r && past && past.duration_secs != null && dur(past.duration_secs), live && r.cpu_percent != null && "CPU " + Math.round(r.cpu_percent) + " %", live && mem(r.mem_mb), i.profile && L.profileIs(profileName(i.profile))].filter(Boolean).join(", ");
-  const job = i.job || past && past.job || null, sig = facts + JSON.stringify(job);
+  const end = info && info.status === "completed" && L.stepS[info.conclusion] ? info.conclusion : "";
+  $("con_state").hidden = !st && !end; text($("con_state"), end ? L.jobEnd[end] : res ? L.r[res] : L.s[st] || st); $("con_state").className = "pill " + (end ? {success:"ok", failure:"bad"}[end] || "plain" : res ? RES[res] : st);
+  const facts = [info && info.name && con.name, i.scope, live && born(r) != null && L.upFor(dur(Math.max(0, Math.round(now() - born(r))))), !r && past && past.duration_secs != null && dur(past.duration_secs), live && r.cpu_percent != null && "CPU " + Math.round(r.cpu_percent) + " %", live && mem(r.mem_mb), i.profile && L.profileIs(profileName(i.profile)), over && past && past.result !== "finished" && past.detail].filter(Boolean).join(", ");
+  const job = info || i.job || past && past.job || null, sig = facts + JSON.stringify(job);
   if ($("con_meta").dataset.sig !== sig) { $("con_meta").dataset.sig = sig; $("con_meta").replaceChildren(facts, ...(job ? [facts ? ", " : "", link(job.name || job.url || "", job.url)] : [])); }
-  const note = con.error ? [L.noteFail(con.error), "bad"] : con.src === "none" ? (live ? [L.noteWait, "warn"] : [L.noteNone, ""]) : con.src === "saved" ? [L.noteSaved, "warn"] : null;
+  const note = on ? (!J.lines.length && !J.done && J.steps.length ? [L.logNoLines, ""] : J.error && !J.steps.length ? [L.logNoSteps(J.error), "warn"] : J.truncated ? [L.logStart, ""] : null) : con.error ? [L.noteFail(con.error), "bad"] : con.src === "none" ? (live ? [L.noteWait, "warn"] : [L.noteNone, ""]) : con.src === "saved" ? [L.noteSaved, "warn"] : null;
   $("con_note").hidden = !note; if (note) { text($("con_note"), note[0]); $("con_note").className = note[1]; }
-  text($("con_info"), con.src || con.error ? L.lines(con.lines.length, !con.done && con.src === "live") : L.loadLog);
-  $("con_copy").disabled = $("con_save").disabled = !con.lines.length;
-  $("con_jump").hidden = con.stick; text($("con_jump").querySelector("span"), L.jump(con.fresh));
+  text($("con_info"), on ? L.lines(J.lines.length, !J.done && J.running) : con.src || con.error ? L.lines(con.lines.length, !con.done && con.src === "live") : L.loadLog);
+  $("con_copy").disabled = $("con_save").disabled = !(on ? J : con).lines.length;
+  $("con_jump").hidden = con.stick || on && (J.done || !J.running); text($("con_jump").querySelector("span"), L.jump(con.fresh));
 }
 $("con_out").addEventListener("scroll", () => {
   if (!con) return;
   const o = $("con_out"), stick = o.scrollHeight - o.scrollTop - o.clientHeight < 28;
   if (stick !== con.stick) { con.stick = stick; if (stick) con.fresh = 0; conHead(); }
 });
+const conText = () => (stepsOn() ? con.job.lines.map(l => (l.t ? new Date(l.t).toISOString() + " " : "") + (l.k && l.k !== "endgroup" ? "##[" + l.k + "]" : l.k === "endgroup" ? "##[endgroup]" : "") + l.s.map(x => x[1]).join("")) : con.lines).join("\n") + "\n";
 new ResizeObserver(() => { if (con && con.stick) $("con_out").scrollTop = $("con_out").scrollHeight; }).observe($("con_out"));
-$("con_jump").addEventListener("click", () => { const o = $("con_out"); o.focus({preventScroll:true}); con.stick = true; con.fresh = 0; o.scrollTop = o.scrollHeight; conHead(); });
+$("con_jump").addEventListener("click", () => { const o = $(stepsOn() ? "con_steps" : "con_out"); o.focus({preventScroll:true}); con.stick = true; con.fresh = 0; if (stepsOn()) follow(); else o.scrollTop = o.scrollHeight; conHead(); });
 $("con_close").addEventListener("click", closeConsole);
 $("con").addEventListener("close", closeConsole);
 $("con").addEventListener("pointerdown", e => { if (e.target === $("con")) closeConsole(); });
 $("con_copy").addEventListener("click", async () => {
-  const ok = await copyText(con.lines.join("\n") + "\n", $("con")); flash($("con_copy"), ok ? L.copied : L.copyLogFail, ok ? "check" : "x", L.copyLog, "copy");
+  const ok = await copyText(conText(), $("con")); flash($("con_copy"), ok ? L.copied : L.copyLogFail, ok ? "check" : "x", L.copyLog, "copy");
 });
 $("con_save").addEventListener("click", () => {
-  const a = el("a"); a.href = URL.createObjectURL(new Blob([con.lines.join("\n") + "\n"], {type:"text/plain;charset=utf-8"}));
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([conText()], {type:"text/plain;charset=utf-8"}));
   a.download = con.name.replace(/[^\w.-]+/g, "_") + ".txt"; $("con").append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+
+// ---- the job's log in steps, like on GitHub's page. The server has parsed it; here it is only drawn ----
+const STEP_POLL = 3000, FIRST = 2000, look = {q:"", hits:[], at:-1};
+let rawLog = false, logTimes = false; try { rawLog = localStorage.getItem("rawLog") === "1"; logTimes = localStorage.getItem("logTimes") === "1"; } catch (e) { /* private mode */ }
+const stepsOn = () => !!(con && con.job && !rawLog && (con.job.steps.length || con.job.lines.length));
+const lineText = l => l.text ??= l.s.map(x => x[1]).join("");
+const span = s => s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + s % 60 + "s" : Math.floor(s / 3600) + "h " + Math.floor(s / 60) % 60 + "m";
+function showView() {
+  const on = stepsOn(), swap = $("con_steps").hidden === on; $("con_steps").hidden = !on; $("con_out").hidden = on; $("con_raw").setAttribute("aria-pressed", String(rawLog)); $("con_ts").setAttribute("aria-pressed", String(logTimes)); $("con_steps").classList.toggle("ts", logTimes);
+  for (const id of ["con_q", "con_prev", "con_next", "con_ts"]) $(id).disabled = !on; $("con_raw").hidden = !(con && con.job && (con.job.steps.length || con.job.lines.length));
+  if (swap && con) { con.stick = true; con.fresh = 0; if (on) follow(); else { $("con_out").scrollTop = $("con_out").scrollHeight; clearTimeout(con.timer); con.src = null; pollLog(con); } }
+}
+async function pollJob(c) {
+  if (document.hidden) { c.jt = setTimeout(() => pollJob(c), STEP_POLL); return; }
+  const J = c.job || {rev:0, lines:[], steps:[], view:new Map()};
+  let more = true;
+  try {
+    const j = await api("/api/joblog?" + new URLSearchParams({name:c.name, rev:J.rev, from:J.lines.length}));
+    if (c !== con) return;
+    const had = J.lines.length, anew = j.rev !== J.rev || j.from > had || j.from < had;
+    if (anew) { J.lines = j.lines; J.view.forEach(v => { v.stale = true; }); } else J.lines = J.lines.concat(j.lines);
+    if (had && !anew && !c.stick) c.fresh += j.lines.length;
+    // the log can only shrink when it comes from another place; what is on screen stays until then
+    Object.assign(J, {rev:j.rev, steps:j.steps, job:j.job, done:j.done, running:j.running, error:j.error, truncated:j.truncated, source:j.source});
+    if (J.steps.length || J.lines.length) c.job = J;
+    c.tries = J.running || alive(c.name) ? 0 : c.tries + 1;
+    // the log of an ended job takes a moment; one from long ago does not come any more
+    more = !J.done && c.tries < (c.past && !c.job && now() - (c.past.ended || 0) > 600 ? 1 : 90);
+    if (c.job) { if (look.q && (anew || j.lines.length)) findHits(true); showView(); if (stepsOn()) drawSteps(); }
+  } catch (e) { if (c !== con) return; if (++c.tries > 5) more = false; }
+  conHead(); if (more) c.jt = setTimeout(() => pollJob(c), STEP_POLL);
+}
+const stateOf = s => s.status === "completed" ? (["success", "failure", "skipped", "cancelled"].includes(s.conclusion) ? s.conclusion : "success") : s.status === "in_progress" ? "run" : "wait";
+const ICON = {success:"check", failure:"x", skipped:"skip", cancelled:"x"};
+/** Without GitHub's steps everything is one. */
+const stepList = J => J.steps.length ? J.steps : [{name:L.logOther, status:J.done || !J.running ? "completed" : "in_progress", conclusion:"success", started:null, completed:null, from:0, to:J.lines.length}];
+function drawSteps() {
+  const J = con.job, list = stepList(J), nodes = [];
+  list.forEach((s, i) => {
+    const id = i + ":" + s.name, state = stateOf(s); let v = J.view.get(id);
+    if (!v) {
+      v = {i, open:false, user:false, all:false, from:-1, to:-1, icon:el("span", "sico"), time:el("time"), body:el("div", "stl")};
+      v.head = button("sth", icon("down", "chev"), v.icon, el("span", "t", s.name), v.time); v.root = el("section", "st", v.head, v.body);
+      v.head.addEventListener("click", () => { v.user = true; openStep(v, !v.open); }); J.view.set(id, v);
+    }
+    v.step = s; const n = s.to - s.from;
+    if (v.state !== state) { v.state = state; v.icon.className = "sico " + state; v.icon.replaceChildren(...(ICON[state] ? [icon(ICON[state])] : [])); v.icon.setAttribute("role", "img"); v.icon.setAttribute("aria-label", L.stepS[state]); v.icon.title = L.stepS[state]; }
+    v.root.classList.toggle("run", state === "run"); v.head.disabled = !n;
+    // the one at work is open, and the one that failed; what the user did wins
+    if (!v.user) v.open = n > 0 && (state === "run" || state === "failure" || !J.steps.length);
+    if (!n) v.open = false;
+    nodes.push(v.root); drawStep(v);
+  });
+  const roots = new Set(nodes); J.view.forEach((v, k) => { if (!roots.has(v.root)) J.view.delete(k); });
+  arrange($("con_steps"), nodes); stepTimes(); if (con.stick) follow();
+}
+function openStep(v, on) { v.open = on; drawStep(v); stepTimes(); }
+function stepTimes() {
+  if (!stepsOn()) return;
+  con.job.view.forEach(v => { const s = v.step, end = s.completed || (v.state === "run" ? now() : 0); text(v.time, s.started && end && v.state !== "skipped" ? span(Math.max(0, Math.round(end - s.started))) : ""); });
+}
+setInterval(stepTimes, 1000);
+/** Brings the lines of an open step up to date: appends what is new, begins again when they are other ones. */
+function drawStep(v) {
+  const {from, to} = v.step, J = con.job; v.root.classList.toggle("open", v.open); v.head.setAttribute("aria-expanded", String(v.open));
+  if (!v.open) { if (v.body.firstChild) v.body.replaceChildren(); v.from = v.to = -1; return; }
+  if (v.stale || v.from !== from || v.to > to || v.to < 0) {
+    v.stale = false; v.from = from; v.start = v.all ? from : Math.max(from, to - FIRST); v.to = v.start; v.no = 0; v.group = null; v.rows = new Map(); v.groups = v.groups && v.groupsOf === from ? v.groups : new Set(); v.groupsOf = from;
+    for (let i = from; i < v.start; i++) if (J.lines[i].k !== "endgroup") v.no++;
+    v.body.replaceChildren(); if (v.start > from) { const b = button("quiet earlier", L.logEarlier(v.no)); b.addEventListener("click", () => { v.all = v.stale = true; drawStep(v); }); v.body.append(b); }
+  }
+  const add = document.createDocumentFragment(), into = () => v.group ? v.group.box : add;
+  for (let i = v.to; i < to; i++) {
+    const l = J.lines[i]; if (l.k === "endgroup") { v.group = null; continue; }
+    v.no++; const row = lineRow(l, i, v.no); v.rows.set(i, row);
+    if (l.k === "group") {
+      const box = el("div", "grp"), g = {box, row, set:on => { box.hidden = !on; row.setAttribute("aria-expanded", String(on)); if (on) v.groups.add(i); else v.groups.delete(i); }};
+      row.classList.add("gr"); row.tabIndex = 0; row.setAttribute("role", "button"); g.set(v.groups.has(i));
+      row.addEventListener("click", () => { if (!String(getSelection())) g.set(box.hidden); }); row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); g.set(box.hidden); } });
+      v.group = g; add.append(row, box);
+    } else { row.group = v.group; into().append(row); }
+  }
+  v.to = to; v.body.append(add);
+}
+function lineRow(l, i, no) {
+  const d = l.t ? new Date(l.t) : null, t = el("time", "", d ? d.toLocaleTimeString(LANG, {hour12:false}) : ""); if (d) t.title = d.toISOString();
+  const x = el("span", "x"), row = el("div", "ln " + l.k, el("span", "no", no), t, x); row.x = x; row.i = i; paint(row, l); return row;
+}
+/** The text of a line in its colours, with the matches of the search marked. */
+function paint(row, l) {
+  const t = lineText(l), q = look.q, marks = []; row.marks = [];
+  if (q) for (let low = t.toLowerCase(), p = low.indexOf(q); p >= 0; p = low.indexOf(q, p + q.length)) marks.push([p, p + q.length]);
+  let at = 0; const kids = [];
+  for (const [look1, s] of l.s) {
+    const holder = look1 ? el("span", look1.split(" ").filter(c => /^([bdiu]|[fg]\d\d?)$/.test(c)).join(" ")) : null;
+    for (const c of look1.split(" ")) { const m = /^([fg])(#[0-9a-f]{6})$/.exec(c); if (m) holder.style[m[1] === "f" ? "color" : "backgroundColor"] = m[2]; }
+    const parts = []; let p = 0;
+    marks.forEach(([a, b], n) => {
+      const x = Math.max(a - at, p), y = Math.min(b - at, s.length); if (x >= y) return;
+      if (x > p) parts.push(s.slice(p, x)); const m = el("mark", "", s.slice(x, y)); (row.marks[n] ||= []).push(m); parts.push(m); p = y;
+    });
+    if (p < s.length) parts.push(s.slice(p)); at += s.length;
+    if (holder) { holder.append(...parts); kids.push(holder); } else kids.push(...parts);
+  }
+  row.x.replaceChildren(...kids);
+}
+function findHits(keep) {
+  const cur = keep ? look.hits[look.at] : null; look.hits = []; look.at = -1;
+  if (look.q && con && con.job) con.job.lines.forEach((l, i) => { if (l.k === "endgroup") return; const t = lineText(l).toLowerCase(); let n = 0; for (let p = t.indexOf(look.q); p >= 0; p = t.indexOf(look.q, p + look.q.length)) look.hits.push([i, n++]); });
+  if (cur) look.at = look.hits.findIndex(h => h[0] === cur[0] && h[1] === cur[1]);
+  hitCount();
+}
+function hitCount() { text($("con_n"), look.q ? (look.at >= 0 ? look.at + 1 : 0) + " / " + look.hits.length : ""); $("con_prev").disabled = $("con_next").disabled = !look.hits.length; }
+function goHit(d) {
+  if (!look.hits.length || !stepsOn()) return;
+  look.at = (look.at + d + look.hits.length) % look.hits.length; if (look.at < 0) look.at = 0;
+  const [i, n] = look.hits[look.at], v = [...con.job.view.values()].find(v => i >= v.step.from && i < v.step.to); hitCount(); if (!v) return;
+  if (!v.open) { v.user = true; openStep(v, true); }
+  if (!v.rows.has(i)) { v.all = v.stale = true; drawStep(v); }
+  const row = v.rows.get(i); if (!row) return; if (row.group) row.group.set(true);
+  $("con_steps").querySelectorAll("mark.cur").forEach(m => m.classList.remove("cur")); (row.marks[n] || []).forEach(m => m.classList.add("cur"));
+  con.stick = false; row.scrollIntoView({block:"center"}); conHead();
+}
+let seekTimer;
+$("con_q").addEventListener("input", () => { clearTimeout(seekTimer); seekTimer = setTimeout(() => {
+  if (!con || !con.job) return; look.q = $("con_q").value.toLowerCase(); findHits();
+  con.job.view.forEach(v => { if (v.open) v.rows.forEach((row, i) => { if (row.marks.length || look.q && lineText(con.job.lines[i]).toLowerCase().includes(look.q)) paint(row, con.job.lines[i]); }); });
+  if (look.hits.length) goHit(1);
+}, 180); });
+$("con_q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); goHit(e.shiftKey ? -1 : 1); } });
+$("con_prev").addEventListener("click", () => goHit(-1)); $("con_next").addEventListener("click", () => goHit(1));
+const remember = (k, on) => { try { localStorage.setItem(k, on ? "1" : "0"); } catch (e) { /* private mode */ } };
+$("con_ts").addEventListener("click", () => { logTimes = !logTimes; remember("logTimes", logTimes); showView(); });
+$("con_raw").addEventListener("click", () => { rawLog = !rawLog; remember("rawLog", rawLog); showView(); if (stepsOn()) drawSteps(); conHead(); });
+/** The last line of the step at work stays in view; the steps to come are below it. */
+function followTo() {
+  const o = $("con_steps"), J = con.job, run = J && !J.done && [...J.view.values()].filter(v => v.state === "run").pop(); if (!run) return null;
+  return Math.max(0, Math.min(o.scrollHeight - o.clientHeight, run.root.offsetTop - o.offsetTop + run.root.offsetHeight - o.clientHeight + 16));
+}
+function follow() { const y = followTo(); if (y != null) $("con_steps").scrollTop = y; }
+$("con_steps").addEventListener("scroll", () => {
+  if (!stepsOn()) return; const y = followTo(), stick = y == null || Math.abs($("con_steps").scrollTop - y) < 30;
+  if (stick !== con.stick) { con.stick = stick; if (stick) con.fresh = 0; conHead(); }
 });
 
 // ---- history: reloaded while its window is open, and whenever a runner is gone ----
@@ -1598,10 +1833,12 @@ function renderHist(total) {
   text($("hist_count"), any ? L.histCount(hist.items.length, total) : "");
   conHead();
 }
+/** Why the manager removed it; nothing to explain where a job simply ended. */
+function why(x) { if (x.result === "finished") return null; const e = el("small", "why", x.detail); e.title = x.detail; return e; }
 function histRow(x) {
   let name = x.name;
   if (x.has_log && x.kind !== "cache") { name = button("link", icon("term"), x.name); name.setAttribute("aria-label", L.openLog(x.name)); }
-  const tr = el("tr", x.has_log && x.kind !== "cache" ? "has" : "", el("td", "", stamp(x.ended || x.started)), el("td", "", x.scope), el("td", "", x.kind === "cache" ? el("span", "small", x.detail || "") : name), el("td", "num", dur(x.duration_secs)),
+  const tr = el("tr", x.has_log && x.kind !== "cache" ? "has" : "", el("td", "", stamp(x.ended || x.started)), el("td", "", x.scope), el("td", "", x.kind === "cache" ? el("span", "small", x.detail || "") : name, x.kind !== "cache" && x.detail ? why(x) : null), el("td", "num", dur(x.duration_secs)),
     el("td", "", el("span", "pill " + (RES[x.result] || ""), L.r[x.result] || x.result || "–")), el("td", "", x.job ? link(x.job.name || x.job.url || "", x.job.url) : null));
   if (x.has_log && x.kind !== "cache") tr.addEventListener("click", e => { if (!e.target.closest("a") && !String(getSelection())) openConsole(x.name, x); });
   return tr;
@@ -1639,6 +1876,7 @@ function renderMenu() {
   const waiting = (S.waiting || []).length, errs = Object.keys(S.errors || {}).length, st = Object.values((S.profiles || {}).status || {}), building = st.filter(x => x.state === "building").length, broken = st.filter(x => x.state === "error").length;
   badge("n_targets", [waiting, "warn", L.jobs(waiting)], [errs, "bad", L.nErr(errs)]); badge("n_runners", [live, "ok", L.runnersN(live)], [bad, "bad", L.nErr(bad)]);
   badge("n_events", [warn, "warn", L.nWarn(warn)]); badge("n_profiles", [building, "warn", L.st.building], [broken, "bad", L.nErr(broken)]);
+  const h = hookState(), hb = h.state === "error" ? 1 : h.targets.filter(t => !t.ok).length; badge("n_hook", [hb, "bad", L.nErr(hb)]);
 }
 /** The room takes what the menu bar leaves of the window. */
 new ResizeObserver(() => { const t = $("top"); $("app").style.setProperty("--top", t.offsetHeight + "px"); $("app").style.setProperty("--lift", $("menu").offsetTop - 8 + "px"); }).observe($("top"));
@@ -1847,6 +2085,45 @@ $("cc_form").addEventListener("submit", e => {
 $("cc_all").addEventListener("click", () => clearCache("*", $("cc_all")));
 $("cc_now").addEventListener("click", () => { const b = $("cc_now"); b.disabled = true; api("/api/cache/clean", {}).then(() => { toast(L.cleanStarted, "ok"); histSoon(); setTimeout(load, 1500); }).catch(oops).finally(() => { b.disabled = false; }); });
 
+// ---- webhook and tunnel ----
+const hookState = () => Object.assign({state:"off", mode:"quick", url:"", error:"", targets:[], events:{}}, S.webhook);
+const hookRows = new Map(), agoOf = ts => L.ago(dur(Math.max(0, Math.round(now() - ts))));
+let hookBusy = false;
+function renderHook() {
+  const h = hookState(), on = !!(cfg.webhook && cfg.webhook.enabled), ev = h.events, st = $("hk_state");
+  text(st, L.hookSt[h.state] || h.state); st.className = "pill " + ({ready:"ok", error:"bad", off:"plain"}[h.state] || "warn");
+  text($("hk_err"), h.error || ""); $("hk_err").hidden = !h.error;
+  $("hk_on").hidden = on; $("hk_quick").hidden = on; $("hk_check").hidden = !on && h.state !== "error"; $("hk_off").hidden = !on; $("hk_box").hidden = !on && !h.targets.length;
+  for (const b of ["hk_on", "hk_check", "hk_off", "hk_save"]) $(b).disabled = hookBusy;
+  if ($("hk_url").dataset.u !== h.url) { $("hk_url").dataset.u = h.url; $("hk_url").replaceChildren(h.url ? el("span", "", h.url) : "–"); }
+  text($("hk_kind"), L.hookKinds[h.mode]); text($("hk_last"), ev.last ? L.hookEvent(ev.last_event, agoOf(ev.last), ev.count) : L.hookNever);
+  text($("hk_ref"), ev.refused ? L.hookRefusedN(ev.refused, agoOf(ev.last_refused)) : ""); $("hk_ref_l").hidden = !ev.refused;
+  hookRows.forEach((r, k) => { if (!h.targets.some(t => t.scope === k)) hookRows.delete(k); });
+  h.targets.forEach(t => {
+    let r = hookRows.get(t.scope);
+    if (!r) { r = {pill:el("span", "pill"), err:el("p", "dim small")}; r.li = el("li", "", el("b", "", t.scope), r.pill, r.err); hookRows.set(t.scope, r); }
+    const failed = t.delivery && t.delivery.failed;
+    text(r.pill, !t.ok ? L.hookBad : failed != null ? L.hookFail(failed) : t.delivery === "ok" ? L.hookDelivered : L.hookOk); r.pill.className = "pill " + (!t.ok ? "bad" : failed != null ? "warn" : "ok");
+    text(r.err, t.error || (failed != null ? L.hookFailInfo : "")); r.err.hidden = !r.err.textContent;
+  });
+  arrange($("hk_targets"), h.targets.map(t => hookRows.get(t.scope).li)); $("hk_none").hidden = h.targets.length > 0 || h.state !== "ready";
+  text($("hk_service"), h.service || ""); $("hk_token").placeholder = h.has_token ? L.hookTokenSet : "eyJ…";
+  const p = $("hk_public"); if (!p.dirty && document.activeElement !== p) p.value = ((cfg.webhook || {}).public_url || "").replace(/^https:\/\//, "");
+}
+/** Posts one of the webhook actions; the state follows from the server. */
+async function hookDo(what, body, done) {
+  hookBusy = true; renderHook(); epoch++;
+  try { await api("/api/webhook/" + what, body); done(); } finally { hookBusy = false; epoch++; await load(); [1000, 3000].forEach(ms => setTimeout(load, ms)); }
+}
+$("hk_on").addEventListener("click", () => hookDo("setup", {}, () => toast(L.hookStarted, "ok")).catch(oops));
+$("hk_check").addEventListener("click", () => hookDo("check", {}, () => toast(L.hookChecking, "ok")).catch(oops));
+$("hk_off").addEventListener("click", async () => { if (await ask(L.hookOffQ, L.hookOffText, L.hookOffYes)) hookDo("stop", {}, () => { $("hk_public").dirty = false; }).catch(oops); });
+$("hk_public").addEventListener("input", () => { $("hk_public").dirty = true; });
+$("hk_form").addEventListener("submit", e => {
+  e.preventDefault(); say($("hk_msg"), "", "");
+  hookDo("setup", {token:$("hk_token").value, public_url:$("hk_public").value}, () => { $("hk_token").value = ""; $("hk_public").dirty = false; say($("hk_msg"), L.hookStarted, "ok"); }).catch(x => say($("hk_msg"), x.message, "bad"));
+});
+
 /** Profiles and cache in the settings of a target. Belongs to the form of the tile and is saved with it. */
 function extras(t, p, id) {
   const pick = el("select"), use = el("select"), add = el("select"), name = el("input"), lab = (txt, i, k) => { const l = el("label", "", txt); i.id = l.htmlFor = id + k; i.dataset.key = k; return l; };
@@ -1857,13 +2134,13 @@ function extras(t, p, id) {
   pick.addEventListener("change", () => { const r = t.more.get(pick.value); name.value = r ? r.i.value : ""; t.more.delete(pick.value); t.touch(); });
   add.dataset.first = L.addProfile; add.addEventListener("change", () => { const v = add.value; if (!v) return; addRow(t, v, freeLabel(t, v)); add.value = ""; t.touch(); t.more.get(v).i.focus(); });
   use.addEventListener("change", t.touch); name.addEventListener("input", t.touch); name.maxLength = 100; name.spellcheck = false; name.autocapitalize = "off";
-  const sock = t.sock = el("select"); sock.addEventListener("change", t.touch); t.dNeed = el("p", "msg warn", L.dNeed); t.dWarn = el("div", "caution", el("div", "", el("b", "", L.dWarn), el("p", "", L.dWarnText))); t.dWarn.id = id + "sockwarn"; sock.setAttribute("aria-describedby", t.dWarn.id);
+  const sock = t.sock = el("select"); sock.addEventListener("change", t.touch); t.dNeed = el("p", "msg warn", L.dNeed); t.dOn = el("p", "dim small", L.dOn); t.dWork = el("p", "msg warn"); t.dWarn = el("div", "caution", el("div", "", el("b", "", L.dWarn), el("p", "", L.dWarnText))); t.dWarn.id = id + "sockwarn"; sock.setAttribute("aria-describedby", t.dWarn.id);
   [use, sock].forEach(sel => ["", "on", "off"].forEach(v => { const o = el("option"); o.value = v; sel.append(o); }));
   t.bar = fillBar(); t.used = el("span", "dim small"); t.inUse = el("span", "pill warn", L.inUse); t.clear = button("quiet bad", icon("trash"), L.clearCache); t.noCache = el("p", "dim small", L.noCache); t.clear.addEventListener("click", () => clearCache(p, t.clear));
   t.cacheBox = el("div", "pinfo", t.bar.root, el("div", "row", t.inUse, t.used, t.clear)); t.moreBox = el("div", "more");
   return [el("div", "sect", el("h4", "", L.profiles), el("div", "duo2", el("div", "pinfo", el("div", "field", el("div", "top-l", lab(L.profileLabel, pick, "profile")), pick), el("div", "field", el("div", "top-l", lab(L.labelOf, name, "label")), name), t.runs), t.info.root), t.tip, t.warnImg,
       el("div", "field", el("div", "top-l", lab(L.more, add, "add")), el("p", "dim small", L.moreHelp)), t.moreBox, add),
-    el("div", "sect", el("h4", "", L.dAccess), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.dUse, sock, "mount_docker_sock")), sock)), t.dNeed, t.dWarn),
+    el("div", "sect", el("h4", "", L.dAccess), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.dUse, sock, "mount_docker_sock")), sock)), t.dNeed, t.dOn, t.dWork, t.dWarn),
     el("div", "sect", el("h4", "", L.cache), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.cacheUse, use, "cache_enabled")), use), t.cacheMax), t.cacheBox, t.noCache)];
 }
 const BUILT_IN = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
@@ -1907,6 +2184,7 @@ function renderExtras(t, p) {
   arrange(t.moreBox, [...t.more.values()].map(r => r.root)); t.moreBox.hidden = !t.more.size;
   t.more.forEach((r, id) => { text(r.name, profileName(id)); r.info.update(id); text(r.runs, runsOn(r.i.value.trim())); });
   const sock = triValue(t.sock) ?? cfg.mount_docker_sock; t.dWarn.classList.toggle("on", sock); t.dNeed.hidden = sock || ![id, ...t.more.keys()].some(x => hasDocker(x));
+  t.dOn.hidden = !sock; t.dWork.hidden = !sock || !S.work_error; text(t.dWork, L.dWork + (S.work_error || ""));
   t.cacheBox.hidden = !c; t.noCache.hidden = !!c; if (c) { t.bar.update(c); text(t.used, L.lastUsed + ": " + usedAgo(c)); t.inUse.hidden = !c.in_use; if (!t.clear.busy) { t.clear.disabled = c.in_use; t.clear.title = c.in_use ? L.inUseInfo : ""; } }
 }
 
@@ -1959,7 +2237,7 @@ function reveal() {
 function closePop() { if (popOpen()) { $("pop").hidden = true; $("b_search").setAttribute("aria-expanded", "false"); } }
 function loadRepos() {
   listState = "loading"; avail = null; buildList();
-  api("/api/repos").then(j => { avail = [...(j.orgs || []).map(path => ({kind:"org", path})), ...(j.repos || []).map(path => ({kind:"repo", path}))]; listState = "ok"; })
+  api("/api/repos").then(j => { publicRepos = new Set(j.public || []); avail = [...(j.orgs || []).map(path => ({kind:"org", path})), ...(j.repos || []).map(path => ({kind:"repo", path}))]; listState = "ok"; })
     .catch(() => { listState = "failed"; }).finally(buildList);
 }
 function buildList() {
