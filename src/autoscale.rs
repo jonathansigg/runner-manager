@@ -10,6 +10,8 @@
 use crate::gh::{self, Scope};
 use crate::gh_login;
 use crate::history::{self, store, Entry, Job, Outcome};
+use crate::profiles::{self, Profile, Recipe};
+use crate::caches::{self, CacheConfig};
 use crate::{redact, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// Label on every container this module starts; the loop touches nothing else.
 const LABEL: &str = "runner-manager=1";
 const LABEL_SCOPE: &str = "runner-manager.scope";
+const LABEL_PROFILE: &str = "runner-manager.profile";
 /// A container that has not registered with GitHub after this long is broken.
 const REGISTER_GRACE: Duration = Duration::from_secs(180);
 const MAX_RUNNERS_CEILING: u32 = 64;
@@ -49,12 +52,26 @@ pub struct ScopeSettings {
     pub max_runners: Option<u32>,
     pub idle_timeout_secs: Option<u64>,
     pub labels: Option<String>,
+    /// The image its runners are made from; wins over the one of the profile.
     pub image: Option<String>,
+    /// What is installed in its runners: a preset or an entry of `Config::profiles`. `None` = "base".
+    pub profile: Option<String>,
+    pub cache_max_gb: Option<u64>,
+    pub cache_enabled: Option<bool>,
 }
 
 impl Default for ScopeSettings {
     fn default() -> Self {
-        ScopeSettings { enabled: true, max_runners: None, idle_timeout_secs: None, labels: None, image: None }
+        ScopeSettings {
+            enabled: true,
+            max_runners: None,
+            idle_timeout_secs: None,
+            labels: None,
+            image: None,
+            profile: None,
+            cache_max_gb: None,
+            cache_enabled: None,
+        }
     }
 }
 
@@ -84,6 +101,10 @@ pub struct Config {
     pub mount_docker_sock: bool,
     /// Differences per scope, by scope path. The fields above are the defaults.
     pub scope_settings: BTreeMap<String, ScopeSettings>,
+    /// Own runner profiles by id, next to the built-in ones (profiles.rs).
+    pub profiles: BTreeMap<String, Profile>,
+    /// The cache volumes of the targets (caches.rs).
+    pub cache: CacheConfig,
 }
 
 impl Default for Config {
@@ -99,6 +120,8 @@ impl Default for Config {
             paused: false,
             mount_docker_sock: false,
             scope_settings: BTreeMap::new(),
+            profiles: BTreeMap::new(),
+            cache: CacheConfig::default(),
         }
     }
 }
@@ -107,8 +130,9 @@ fn safe_chars(s: &str, extra: &str) -> bool {
     s.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
 }
 
-fn check_image(v: &str) -> Result<(), String> {
-    if v.trim().is_empty() || !safe_chars(v, "._:/@-") {
+pub(crate) fn check_image(v: &str) -> Result<(), String> {
+    // no dash in front: docker would take it for an option
+    if !v.starts_with(|c: char| c.is_ascii_alphanumeric()) || !safe_chars(v, "._:/@-") {
         return Err("Ungültiges Image / invalid image".into());
     }
     Ok(())
@@ -141,7 +165,8 @@ impl ScopeSettings {
         self.max_runners.map_or(Ok(()), check_max_runners)?;
         self.idle_timeout_secs.map_or(Ok(()), check_idle_timeout)?;
         self.labels.as_deref().map_or(Ok(()), check_labels)?;
-        self.image.as_deref().map_or(Ok(()), check_image)
+        self.image.as_deref().map_or(Ok(()), check_image)?;
+        self.cache_max_gb.map_or(Ok(()), caches::check_max_gb)
     }
 }
 
@@ -164,7 +189,12 @@ impl Config {
         check_idle_timeout(self.idle_timeout_secs)?;
         for (path, s) in &self.scope_settings {
             s.validate().map_err(|e| format!("{path}: {e}"))?;
+            if let Some(p) = s.profile.as_ref().filter(|p| profiles::preset(p).is_none() && !self.profiles.contains_key(*p)) {
+                return Err(format!("{path}: unbekanntes Profil / unknown profile: {p:?}"));
+            }
         }
+        profiles::validate(&self.profiles)?;
+        self.cache.validate()?;
         if !(15..=600).contains(&self.poll_secs) {
             return Err("poll_secs: 15-600".into());
         }
@@ -191,6 +221,46 @@ impl Config {
 
     fn image_for(&self, scope: &str) -> &str {
         self.scope_settings.get(scope).and_then(|s| s.image.as_deref()).unwrap_or(&self.image)
+    }
+
+    fn profile_for(&self, scope: &str) -> &str {
+        self.scope_settings.get(scope).and_then(|s| s.profile.as_deref()).unwrap_or(profiles::BASE)
+    }
+
+    /// How the image of this scope's runners is built; `None` = `image_for` as it is.
+    fn recipe_for(&self, scope: &str) -> Option<Recipe> {
+        let own = self.scope_settings.get(scope).and_then(|s| s.image.as_deref());
+        Recipe::new(&self.profiles, self.profile_for(scope), own, &self.image)
+    }
+
+    /// The images a profile needs: one per base image of the scopes that use it, or the usual one.
+    pub fn recipes_of(&self, id: &str) -> Vec<Recipe> {
+        let mut v: Vec<Recipe> = Vec::new();
+        for r in self.scopes.iter().filter(|s| self.profile_for(&s.path) == id).filter_map(|s| self.recipe_for(&s.path)) {
+            if !v.contains(&r) {
+                v.push(r);
+            }
+        }
+        if v.is_empty() {
+            v.extend(Recipe::new(&self.profiles, id, None, &self.image));
+        }
+        v
+    }
+
+    fn cache_enabled_for(&self, scope: &str) -> bool {
+        self.scope_settings.get(scope).and_then(|s| s.cache_enabled).unwrap_or(self.cache.enabled)
+    }
+
+    pub fn cache_limit_mb(&self, scope: &str) -> u64 {
+        self.scope_settings.get(scope).and_then(|s| s.cache_max_gb).unwrap_or(self.cache.max_gb) * 1024
+    }
+
+    /// The variables that lead the tools of this scope's jobs to the cache; a variable set by the profile wins.
+    fn cache_env(&self, scope: &str) -> Vec<(&'static str, &'static str)> {
+        let id = self.profile_for(scope);
+        let own = self.profiles.get(id);
+        let env = caches::env(profiles::preset(id).is_some_and(|p| p.cargo_target));
+        env.into_iter().filter(|(k, _)| own.is_none_or(|p| !p.env.contains_key(*k))).collect()
     }
 
     /// The runner labels as the runner is configured (without the ones it always has).
@@ -464,12 +534,15 @@ fn waiting_list(cfg: &Config, queued: &Queue, supply: impl Fn(&str) -> usize) ->
 pub enum Action {
     Remove { name: String, reason: &'static str },
     Spawn { scope: String },
+    /// A job waits, but the image of the scope's profile has to be built first.
+    Build { scope: String },
 }
 
 /// What to do now. `queued` are the waiting jobs per scope path; scopes in `failed` could not be
-/// read this time: their runners stay as they are and they get no new ones. Free places go to the
+/// read this time: their runners stay as they are and they get no new ones. The image of the
+/// scopes in `unbuilt` is not ready yet: their jobs wait without taking a place. Free places go to the
 /// jobs that wait longest, whatever their scope.
-pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<String>) -> Vec<Action> {
+pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<String>, unbuilt: &HashSet<String>) -> Vec<Action> {
     let mut actions = Vec::new();
     let mut alive: Vec<&Cont> = Vec::new();
     for c in conts {
@@ -510,6 +583,13 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
         if failed.contains(&j.scope) || !cfg.enabled_for(&j.scope) || *n >= cfg.max_runners_for(&j.scope) as usize {
             continue;
         }
+        if unbuilt.contains(&j.scope) {
+            let build = Action::Build { scope: j.scope.clone() };
+            if !actions.contains(&build) {
+                actions.push(build);
+            }
+            continue;
+        }
         actions.push(Action::Spawn { scope: j.scope.clone() });
         *n += 1;
         room -= 1;
@@ -529,6 +609,8 @@ pub fn job_matches(job_labels: &[String], served: &HashSet<String>) -> bool {
 pub struct RunnerView {
     pub name: String,
     pub scope: String,
+    /// The profile it was started with.
+    pub profile: String,
     /// "starting" | "idle" | "busy" | "done" | "error"
     pub state: String,
     pub idle_secs: Option<u64>,
@@ -573,11 +655,11 @@ fn shared() -> MutexGuard<'static, Shared> {
 
 static KICK: AtomicBool = AtomicBool::new(false);
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn event(level: &'static str, msg: impl Into<String>) {
+pub(crate) fn event(level: &'static str, msg: impl Into<String>) {
     let msg = msg.into();
     eprintln!("[{level}] {msg}");
     let mut s = shared();
@@ -604,6 +686,12 @@ pub fn set_config(mut c: Config) -> Result<(), String> {
 }
 
 pub fn snapshot() -> Value {
+    let (cfg, running) = {
+        let s = shared();
+        let running = s.runners.iter().filter(|r| !matches!(r.state.as_str(), "done" | "error")).map(|r| r.scope.clone()).collect();
+        (s.cfg.clone(), running)
+    };
+    let (profiles, caches) = (profiles::snapshot(&cfg), caches::snapshot(&cfg, &running));
     let s = shared();
     let broken = s.broken.iter().filter(|(t, _)| t.elapsed() < ERROR_LINGER).map(|(_, v)| v);
     json!({
@@ -614,6 +702,8 @@ pub fn snapshot() -> Value {
         "events": s.events,
         "docker": { "ok": s.docker_ok, "detail": s.docker_detail },
         "errors": s.errors,
+        "profiles": profiles,
+        "caches": caches,
         "last_tick": s.last_tick,
         "now": now(),
     })
@@ -621,25 +711,26 @@ pub fn snapshot() -> Value {
 
 // ---- docker ------------------------------------------------------------------------------
 
-fn docker() -> std::process::Command {
+pub(crate) fn docker() -> std::process::Command {
     sys::hidden("docker")
 }
 
 /// A managed container as docker lists it.
 #[derive(Debug, Clone, PartialEq)]
-struct Found {
+pub(crate) struct Found {
     name: String,
-    running: bool,
-    scope: String,
+    pub running: bool,
+    pub scope: String,
+    profile: String,
     created: Option<u64>,
     exit: Option<i32>,
 }
 
 /// The managed containers, by their label.
-fn list_containers() -> Result<Vec<Found>, String> {
+pub(crate) fn list_containers() -> Result<Vec<Found>, String> {
     let mut c = docker();
     c.args(["ps", "-a", "--filter", &format!("label={LABEL}"), "--format"]);
-    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}"));
+    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}|{{{{.Label \"{LABEL_PROFILE}\"}}}}"));
     let o = sys::run(c, None)?;
     if !o.ok {
         return Err(o.text());
@@ -647,25 +738,31 @@ fn list_containers() -> Result<Vec<Found>, String> {
     Ok(parse_ps(&o.stdout))
 }
 
+/// docker's "2026-12-29 10:00:00 +0100 CET" in unix seconds; the zone's name adds nothing.
+pub(crate) fn docker_time(s: &str) -> Option<u64> {
+    let s = s.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
+    chrono::DateTime::parse_from_str(&s, "%Y-%m-%d %H:%M:%S %z").ok()?.timestamp().try_into().ok()
+}
+
 fn parse_ps(out: &str) -> Vec<Found> {
     out.lines()
         .filter_map(|l| {
-            let mut p = l.splitn(5, '|');
+            let mut p = l.splitn(6, '|');
             let (name, state, scope) = (p.next()?, p.next()?, p.next()?);
-            let (created, status) = (p.next().unwrap_or(""), p.next().unwrap_or(""));
+            let (created, status, profile) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
             // on its way out already
             if state == "removing" {
                 return None;
             }
-            // "2026-12-29 10:00:00 +0100 CET": the zone's name adds nothing
-            let created = created.split_whitespace().take(3).collect::<Vec<_>>().join(" ");
             // "Exited (1) 3 minutes ago"
             let code = status.strip_prefix("Exited (").and_then(|r| r.split_once(')')).and_then(|(n, _)| n.parse().ok());
             Some(Found {
                 name: name.to_string(),
                 running: matches!(state, "running" | "created" | "restarting" | "paused"),
                 scope: scope.to_string(),
-                created: chrono::DateTime::parse_from_str(&created, "%Y-%m-%d %H:%M:%S %z").ok().and_then(|t| t.timestamp().try_into().ok()),
+                // started by an earlier version: without this label
+                profile: if profile.is_empty() { profiles::BASE } else { profile }.to_string(),
+                created: docker_time(created),
                 exit: if state == "dead" { Some(-1) } else { code },
             })
         })
@@ -696,7 +793,7 @@ fn parse_stats(out: &str) -> HashMap<String, (Option<f64>, Option<f64>)> {
 }
 
 /// docker's "12.5MiB".
-fn mebibytes(s: &str) -> Option<f64> {
+pub(crate) fn mebibytes(s: &str) -> Option<f64> {
     let s = s.trim();
     let (n, unit) = s.split_at(s.find(|c: char| c.is_ascii_alphabetic())?);
     let bytes = match unit {
@@ -866,13 +963,27 @@ fn container_name(scope: &Scope) -> String {
     format!("{NAME_PREFIX}{part}-{}", short_id())
 }
 
-/// Starts one ephemeral runner container for a scope.
+/// Starts one ephemeral runner container for a scope. The image of its profile must be there already.
 fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
+    let image = cfg.recipe_for(&scope.path).map_or_else(|| cfg.image_for(&scope.path).to_string(), |r| r.image());
+    // held until the container is there: nobody may empty the volume in between
+    let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
+    let cache = _lock.as_ref().and_then(|_| {
+        // better a slow job than none
+        caches::prepare(&scope.path, &image).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
+    });
     let token = gh::runner_token(scope, "registration-token")?;
     let name = container_name(scope);
     let mut c = docker();
     c.args(["run", "-d", "--name", &name, "--restart", "no", "--label", LABEL, "--label"]);
     c.arg(format!("{LABEL_SCOPE}={}", scope.path));
+    c.arg("--label").arg(format!("{LABEL_PROFILE}={}", cfg.profile_for(&scope.path)));
+    if let Some(v) = &cache {
+        c.arg("-v").arg(format!("{v}:/cache"));
+        for (k, v) in cfg.cache_env(&scope.path) {
+            c.arg("-e").arg(format!("{k}={v}"));
+        }
+    }
     if cfg.mount_docker_sock {
         c.args(["-v", "/var/run/docker.sock:/var/run/docker.sock"]);
     }
@@ -886,9 +997,12 @@ fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
     } else {
         c.arg("-e").arg(format!("REPO_URL={}", scope.url()));
     }
-    c.arg(cfg.image_for(&scope.path));
+    c.arg(&image);
     let o = sys::run(c, None)?;
     if o.ok {
+        if let Some(v) = &cache {
+            caches::used(v, &image);
+        }
         Ok(name)
     } else {
         Err(o.text().replace(&token, "***"))
@@ -1027,6 +1141,7 @@ fn deregister(scope: &Scope, id: u64) -> Result<(), String> {
 /// What the loop remembers about a container.
 struct Track {
     scope: String,
+    profile: String,
     first_seen: Instant,
     /// Unix seconds.
     started: u64,
@@ -1042,9 +1157,9 @@ struct Track {
 }
 
 impl Track {
-    fn new(scope: &str, started: u64) -> Track {
+    fn new(scope: &str, profile: &str, started: u64) -> Track {
         let t = Instant::now();
-        Track { scope: scope.into(), first_seen: t, started, idle_since: None, exited: None, gh: None, gh_seen: None, job: None, job_tries: 0, job_next: t }
+        Track { scope: scope.into(), profile: profile.into(), first_seen: t, started, idle_since: None, exited: None, gh: None, gh_seen: None, job: None, job_tries: 0, job_next: t }
     }
 
     fn busy(&self) -> bool {
@@ -1055,6 +1170,7 @@ impl Track {
         RunnerView {
             name: name.into(),
             scope: self.scope.clone(),
+            profile: self.profile.clone(),
             state: state.into(),
             idle_secs: self.idle_since.map(|i| i.elapsed().as_secs()),
             age_secs: self.first_seen.elapsed().as_secs(),
@@ -1204,7 +1320,7 @@ fn tick(mem: &mut Memory) {
 
     let t = Instant::now();
     for f in &found {
-        let tr = mem.tracks.entry(f.name.clone()).or_insert_with(|| Track::new(&f.scope, now()));
+        let tr = mem.tracks.entry(f.name.clone()).or_insert_with(|| Track::new(&f.scope, &f.profile, now()));
         tr.started = f.created.unwrap_or(tr.started);
         if !f.running {
             tr.exited.get_or_insert((t, f.exit));
@@ -1260,7 +1376,19 @@ fn tick(mem: &mut Memory) {
         })
         .collect();
 
-    let actions = plan(&cfg, &conts, &queued, &failed);
+    // the targets whose image is not there; a failed build is shown at the target
+    let images = profiles::refresh();
+    let mut unbuilt: HashSet<String> = HashSet::new();
+    for s in &cfg.scopes {
+        let Some(image) = cfg.recipe_for(&s.path).map(|r| r.image()).filter(|i| !profiles::usable(i)) else { continue };
+        unbuilt.insert(s.path.clone());
+        let failure = images.clone().err().or_else(|| profiles::failure(&image));
+        if let Some(e) = failure.filter(|_| cfg.enabled_for(&s.path)) {
+            errors.entry(s.path.clone()).or_insert_with(|| format!("Profil {} nicht bereit / profile not ready: {e}", cfg.profile_for(&s.path)));
+        }
+    }
+
+    let actions = plan(&cfg, &conts, &queued, &failed, &unbuilt);
     let mut removed: HashSet<&String> = HashSet::new();
     let mut started: Vec<RunnerView> = Vec::new();
     for a in &actions {
@@ -1295,12 +1423,17 @@ fn tick(mem: &mut Memory) {
                     },
                 }
             }
+            Action::Build { scope } => {
+                if let Some(r) = cfg.recipe_for(scope) {
+                    profiles::request(&r, false);
+                }
+            }
             Action::Spawn { scope } => {
                 let sc = parse_scope(scope);
                 match spawn(&cfg, &sc) {
                     Ok(name) => {
                         event("info", format!("{name}: gestartet / started ({scope})"));
-                        let tr = Track::new(scope, now());
+                        let tr = Track::new(scope, cfg.profile_for(scope), now());
                         started.push(tr.view(&name, "starting"));
                         mem.tracks.insert(name, tr);
                     }
@@ -1373,7 +1506,7 @@ fn sweep(mem: &mut Memory) {
             continue;
         }
         let exit = tr.exited.and_then(|(_, e)| e);
-        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), created: None, exit };
+        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), profile: tr.profile.clone(), created: None, exit };
         match finish(&f, tr.started, tr.job.clone(), FINISHED) {
             Ok(()) => {
                 event("info", format!("{name}: entfernt / removed ({FINISHED})"));
@@ -1451,6 +1584,11 @@ fn stop_now(name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// All images are there.
+    fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<String>) -> Vec<Action> {
+        super::plan(cfg, conts, queued, failed, &HashSet::new())
+    }
 
     fn cfg(max: u32) -> Config {
         Config { scopes: vec![Scope::repo("o/a"), Scope::org("org")], max_runners: max, idle_timeout_secs: 60, ..Config::default() }
@@ -1581,11 +1719,13 @@ mod tests {
         let v = parse_ps(
             "rm-a|running|o/a|2026-12-29 11:00:00 +0100 CET|Up 3 minutes\nrm-b|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (137) 2 seconds ago\nrm-c|exited|org\nrm-d|removing|org||\nrm-e|dead|org||Dead\n",
         );
-        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), created, exit };
+        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), profile: "base".into(), created, exit };
         assert_eq!(
             v,
             [f("rm-a", true, "o/a", Some(1798538400), None), f("rm-b", false, "o/a", Some(1798538400), Some(137)), f("rm-c", false, "org", None, None), f("rm-e", false, "org", None, Some(-1))]
         );
+        let v = parse_ps("rm-a|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (0) 2 seconds ago|node\n");
+        assert_eq!((v[0].profile.as_str(), v[0].exit), ("node", Some(0)));
         let s = parse_stats(
             "{\"Name\":\"a\",\"CPUPerc\":\"12.34%\",\"MemUsage\":\"1.5GiB / 7.6GiB\"}\nnoise\n{\"Name\":\"b\",\"CPUPerc\":\"--\",\"MemUsage\":\"-- / --\"}\n",
         );
@@ -1753,5 +1893,59 @@ mod tests {
         assert_eq!(parse_scope("a/b"), Scope::repo("a/b"));
         assert_eq!(parse_scope("acme"), Scope::org("acme"));
         assert_eq!(parse_scope("org:a/b"), Scope::org("a/b"));
+    }
+
+    #[test]
+    fn jobs_wait_for_the_image_without_taking_a_place() {
+        let unbuilt: HashSet<String> = ["o/a".to_string()].into();
+        let queue = aged(&[("o/a", &[1, 2]), ("org", &[3])]);
+        let a = super::plan(&cfg(1), &[], &queue, &HashSet::new(), &unbuilt);
+        assert_eq!(a, [Action::Build { scope: "o/a".into() }, Action::Spawn { scope: "org".into() }]);
+        // nothing waits, or no runner would start anyway: nothing to build
+        assert!(super::plan(&cfg(1), &[], &q(&[]), &HashSet::new(), &unbuilt).is_empty());
+        assert!(super::plan(&Config { paused: true, ..cfg(1) }, &[], &queue, &HashSet::new(), &unbuilt).is_empty());
+        let off = with(1, "o/a", ScopeSettings { enabled: false, ..Default::default() });
+        assert_eq!(super::plan(&off, &[], &queue, &HashSet::new(), &unbuilt), [Action::Spawn { scope: "org".into() }]);
+    }
+
+    #[test]
+    fn a_scope_has_its_own_profile_and_cache() {
+        let own = Profile { env: [("CARGO_HOME".to_string(), "/x".to_string())].into(), ..Default::default() };
+        let c = |profile: &str, image: Option<&str>| Config {
+            profiles: [("mine".to_string(), own.clone())].into(),
+            ..with(3, "o/a", ScopeSettings { profile: Some(profile.into()), image: image.map(String::from), ..Default::default() })
+        };
+        assert!(c("mine", None).validate().is_ok() && c("node", None).validate().is_ok());
+        assert!(c("gone", None).validate().is_err() && c("", None).validate().is_err());
+        // no profile: the image as it is
+        assert_eq!((cfg(3).profile_for("o/a"), cfg(3).recipe_for("o/a"), c("base", None).recipe_for("o/a")), ("base", None, None));
+        assert_eq!(c("node", None).recipe_for("org"), None);
+        // the target's own image makes its own variant of the profile
+        let (usual, special) = (c("node", None), c("node", Some("me/r:1")));
+        assert_ne!(usual.recipe_for("o/a"), special.recipe_for("o/a"));
+        assert_eq!(special.recipes_of("node"), [special.recipe_for("o/a").unwrap()]);
+        assert_eq!(cfg(3).recipes_of("node"), usual.recipes_of("node"));
+        assert!(usual.recipes_of("base").is_empty() && usual.recipes_of("gone").is_empty());
+        // the shared target folder only for Rust; a variable of the profile stays
+        let has = |c: Config, k: &str| c.cache_env("o/a").iter().any(|(n, _)| *n == k);
+        assert!(has(c("rust", None), "CARGO_TARGET_DIR") && !has(c("node", None), "CARGO_TARGET_DIR") && !has(cfg(3), "CARGO_TARGET_DIR"));
+        assert!(has(cfg(3), "CARGO_HOME") && !has(c("mine", None), "CARGO_HOME") && has(c("mine", None), "PIP_CACHE_DIR"));
+
+        let c = with(3, "o/a", ScopeSettings { cache_enabled: Some(false), cache_max_gb: Some(2), ..Default::default() });
+        assert_eq!((c.cache_enabled_for("o/a"), c.cache_enabled_for("org")), (false, true));
+        assert_eq!((c.cache_limit_mb("o/a"), c.cache_limit_mb("org")), (2048, 10240));
+        assert!(with(3, "o/a", ScopeSettings { cache_max_gb: Some(0), ..Default::default() }).validate().is_err());
+    }
+
+    #[test]
+    fn a_config_from_before_profiles_still_loads() {
+        let old = r#"{"scopes":[{"kind":"repo","path":"o/a"}],"image":"me/r:1","scope_settings":{"o/a":{"image":"me/own:1"}}}"#;
+        let c: Config = serde_json::from_str(old).unwrap();
+        assert!(c.validate().is_ok() && c.profiles.is_empty());
+        assert_eq!(c.cache, CacheConfig::default());
+        assert_eq!((c.image_for("o/a"), c.recipe_for("o/a")), ("me/own:1", None));
+        // partial entries
+        let c: Config = serde_json::from_str(r#"{"cache":{"max_gb":3},"profiles":{"x":{"apt":["jq"]}}}"#).unwrap();
+        assert_eq!((c.cache.max_gb, c.cache.auto_clean, c.profiles["x"].apt.len()), (3, true, 1));
     }
 }

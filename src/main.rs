@@ -21,6 +21,8 @@ mod ops;
 mod pages;
 mod runners;
 mod autoscale;
+mod caches;
+mod profiles;
 mod redact;
 mod server;
 mod sys;

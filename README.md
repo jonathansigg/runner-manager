@@ -63,6 +63,19 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 - **Settings per repository/organization** – each target can override maximum, idle timeout, labels and image, or be
   switched off (no new runners, idle ones still go). Empty = the global value; the global maximum always counts over
   all targets.
+- **Profiles: what is installed in the runners** – the plain runner image has no Node.js, so e.g. `pnpm/action-setup`
+  fails there with `spawn npm ENOENT`. Choose a profile per target instead: `node` (Node.js LTS, npm, pnpm, yarn through
+  corepack, build tools), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, or your own one: Debian/Ubuntu
+  packages, shell commands (run as root while the image is built; begin with `apt-get update` if they use apt) and
+  variables. No Dockerfile needed. The first waiting job builds the local image `rm-profile-<id>:<hash>` (a few minutes),
+  the job waits until then; afterwards it is used until the profile changes. *Rebuild* takes the newest base image and
+  tools. A failed build shows its log and is tried again after 10 minutes. A target's own image is what its profile builds on.
+- **Cache per target** – each repository/organization has a volume `rm-cache-<owner>.<repo>`, mounted at `/cache` in its
+  runners, for npm, pnpm, yarn, cargo, pip and the tools of the `setup-*` actions. The cleaner looks every hour: over
+  the limit (10 GB, adjustable, also per target) it removes the folders not changed for longest, after 14 days without a runner the
+  whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
+  cache: switch it off for targets that run code of strangers. With `rust` and `node-rust` the build output is in
+  `/cache/target` (`$CARGO_TARGET_DIR`), not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
 - **Sign in without a token** – open the web UI → **Sign in with GitHub** → enter the shown code at
   <https://github.com/login/device>. The GitHub CLI in the container does the sign-in (scopes `repo`, `read:org`,
   `admin:org`) and keeps it in `/data/gh`, so it survives restarts and updates.

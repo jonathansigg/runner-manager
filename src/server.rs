@@ -9,6 +9,7 @@ use crate::autoscale::{self, Config};
 use crate::gh;
 use crate::gh_login;
 use crate::history;
+use crate::{caches, profiles};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -18,7 +19,8 @@ const INDEX: &str = include_str!("web/index.html");
 const ICON: &[u8] = include_bytes!("../icons/icon.png");
 const ICON_192: &[u8] = include_bytes!("../icons/icon-192.png");
 const MANIFEST: &str = r##"{"name":"Runner Manager","short_name":"Runners","start_url":"/","display":"standalone","background_color":"#0f1218","theme_color":"#0f1218","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##;
-const MAX_BODY: usize = 64 * 1024;
+/// Room for the settings with all profiles.
+const MAX_BODY: usize = 512 * 1024;
 
 struct Auth {
     /// The expected `Authorization` header value, or `None` for open access.
@@ -56,6 +58,7 @@ pub fn main() -> Result<(), String> {
     eprintln!("Runner Manager server on http://{bind} (data: {})", autoscale::data_dir().display());
     autoscale::load_token();
     autoscale::start();
+    caches::start();
     let auth: &'static Auth = Box::leak(Box::new(auth));
     for stream in listener.incoming().flatten() {
         std::thread::spawn(move || {
@@ -266,6 +269,24 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     autoscale::logout();
                     json_reply(json!({ "ok": true }))
                 }
+                "/api/profile/build" => match body["id"].as_str() {
+                    Some(id) => match profiles::rebuild(&autoscale::config(), id) {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    },
+                    None => error_reply(400, "id missing"),
+                },
+                "/api/cache/clear" => match body["scope"].as_str() {
+                    Some(s) => match caches::clear(s) {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    },
+                    None => error_reply(400, "scope missing"),
+                },
+                "/api/cache/clean" => {
+                    caches::clean_now();
+                    json_reply(json!({ "ok": true }))
+                }
                 "/api/refresh" => {
                     autoscale::kick();
                     json_reply(json!({ "ok": true }))
@@ -361,5 +382,15 @@ mod tests {
         assert!(serde_json::from_str::<Value>(MANIFEST).is_ok());
         assert_eq!(route(&req("GET", "/nope", &[], "")).0, 404);
         assert_eq!(route(&req("POST", "/api/config", &[("X-Requested-With", "runner-manager")], "{\"max_runners\":0}")).0, 400);
+        for (path, body) in [
+            ("/api/profile/build", "{}"),
+            ("/api/profile/build", "{\"id\":\"base\"}"),
+            ("/api/profile/build", "{\"id\":\"../x\"}"),
+            ("/api/cache/clear", "{}"),
+            ("/api/cache/clear", "{\"scope\":\"a b\"}"),
+        ] {
+            assert_eq!(route(&req("POST", path, &[], body)).0, 403);
+            assert_eq!(route(&req("POST", path, &[("X-Requested-With", "runner-manager")], body)).0, 400, "{path} {body}");
+        }
     }
 }

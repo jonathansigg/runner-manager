@@ -23,6 +23,8 @@ pub enum Outcome {
     Manual,
     /// The container ended with an error code.
     Error,
+    /// A cache volume was emptied or removed (`Kind::Cache`).
+    CacheCleaned,
 }
 
 impl Outcome {
@@ -33,8 +35,18 @@ impl Outcome {
             Outcome::NeverRegistered => "never_registered",
             Outcome::Manual => "manual",
             Outcome::Error => "error",
+            Outcome::CacheCleaned => "cache_cleaned",
         }
     }
+}
+
+/// What an entry is about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    #[default]
+    Runner,
+    Cache,
 }
 
 /// The job a runner took.
@@ -48,6 +60,9 @@ pub struct Job {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: String,
+    #[serde(default)]
+    pub kind: Kind,
+    /// The container, or the volume.
     pub name: String,
     pub scope: String,
     pub started: u64,
@@ -56,6 +71,9 @@ pub struct Entry {
     pub result: Outcome,
     pub job: Option<Job>,
     pub has_log: bool,
+    /// Why a cache was cleaned, and how big it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl Entry {
@@ -63,6 +81,7 @@ impl Entry {
         let ended = ended.max(started);
         Entry {
             id: format!("{name}-{started}"),
+            kind: Kind::Runner,
             name: name.into(),
             scope: scope.into(),
             started,
@@ -71,7 +90,14 @@ impl Entry {
             result,
             job,
             has_log: false,
+            detail: None,
         }
+    }
+
+    /// A cleaned cache volume.
+    pub fn cache(volume: &str, scope: &str, detail: &str, started: u64, ended: u64) -> Entry {
+        let e = Entry::new(volume, scope, started, ended, Outcome::CacheCleaned, None);
+        Entry { kind: Kind::Cache, detail: Some(detail.into()), ..e }
     }
 
     fn matches(&self, q: &str, result: &str) -> bool {
@@ -149,10 +175,10 @@ impl Store {
         write_atomic(&self.dir.join("history.json"), &text)
     }
 
-    /// Adds an entry; Ok(false) when this container is in the history already (names are never reused,
+    /// Adds an entry; Ok(false) when it is a container that is in the history already (their names are never reused,
     /// so a container removed by hand and missed by the loop at the same time counts once).
     pub fn record(&mut self, mut e: Entry) -> Result<bool, String> {
-        if self.knows(&e.name) {
+        if e.kind == Kind::Runner && self.knows(&e.name) {
             return Ok(false);
         }
         e.has_log = self.has_log(&e.name);
@@ -194,8 +220,9 @@ impl Store {
         std::fs::read_to_string(self.log_path(name)).ok()
     }
 
+    /// Whether this runner is in the history.
     pub fn knows(&self, name: &str) -> bool {
-        self.items.iter().any(|e| e.name == name)
+        self.items.iter().any(|e| e.kind == Kind::Runner && e.name == name)
     }
 
     /// The newest `limit` entries that match, and how many match at all.
@@ -206,7 +233,7 @@ impl Store {
     }
 }
 
-fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
     let err = |e: std::io::Error| format!("{}: {e}", p.display());
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(err)?;
@@ -254,7 +281,7 @@ mod tests {
         assert_eq!((v["total"].as_u64(), v["items"].as_array().unwrap().len()), (Some(500), 2));
         assert_eq!(
             v["items"][0],
-            json!({ "id": "rm-o-a-501-1501", "name": "rm-o-a-501", "scope": "o/a", "started": 1501, "ended": 1561, "duration_secs": 60, "result": "manual", "job": null, "has_log": false })
+            json!({ "id": "rm-o-a-501-1501", "kind": "runner", "name": "rm-o-a-501", "scope": "o/a", "started": 1501, "ended": 1561, "duration_secs": 60, "result": "manual", "job": null, "has_log": false })
         );
     }
 
@@ -302,6 +329,27 @@ mod tests {
         assert_eq!(s.read_log("rm-o-a-0"), None);
         assert!(s.save_log("../x", "").is_err());
         assert_eq!(s.read_log("../history"), None);
+    }
+
+    #[test]
+    fn cleaned_caches_are_entries_too() {
+        let d = Dir::new("cache");
+        std::fs::create_dir_all(&d.0).unwrap();
+        // a file from before `kind`
+        let old = r#"[{"id":"rm-1-5","name":"rm-1","scope":"o/a","started":5,"ended":6,"duration_secs":1,"result":"idle","job":null,"has_log":false}]"#;
+        std::fs::write(d.0.join("history.json"), old).unwrap();
+        let mut s = Store::open(d.0.clone());
+        assert_eq!(s.items[0].kind, Kind::Runner);
+        // the same volume again and again, and it is no runner
+        assert_eq!(s.record(Entry::cache("rm-cache-o.a", "o/a", "1.0 GB", 10, 12)), Ok(true));
+        assert_eq!(s.record(Entry::cache("rm-cache-o.a", "o/a", "2.0 GB", 20, 21)), Ok(true));
+        assert!(!s.knows("rm-cache-o.a"));
+        let v = Store::open(d.0.clone()).query("", "cache_cleaned", 9);
+        assert_eq!(v["total"], 2);
+        assert_eq!(
+            v["items"][0],
+            json!({ "id": "rm-cache-o.a-20", "kind": "cache", "name": "rm-cache-o.a", "scope": "o/a", "started": 20, "ended": 21, "duration_secs": 1, "result": "cache_cleaned", "job": null, "has_log": false, "detail": "2.0 GB" })
+        );
     }
 
     #[test]

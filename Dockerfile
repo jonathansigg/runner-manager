@@ -12,6 +12,8 @@ FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gh \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=docker:cli /usr/local/bin/docker /usr/local/bin/docker
+# BuildKit for the profile image builds (docker build without buildx falls back to the deprecated builder)
+COPY --from=docker/buildx-bin /buildx /usr/libexec/docker/cli-plugins/docker-buildx
 COPY --from=build /src/target/release/runner-manager /usr/local/bin/runner-manager
 ENV RM_DATA=/data GH_CONFIG_DIR=/data/gh RM_BIND=0.0.0.0:8080
 VOLUME /data
