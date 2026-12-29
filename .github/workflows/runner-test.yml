@@ -1,9 +1,0 @@
-name: Runner test (temporary)
-on:
-  push:
-    paths: [".github/workflows/runner-test.yml"]
-jobs:
-  autoscale:
-    runs-on: [self-hosted, docker]
-    steps:
-      - run: echo "picked up by $(hostname)"; uname -a; sleep 30; echo done
