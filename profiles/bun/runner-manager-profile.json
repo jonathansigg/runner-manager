@@ -1,0 +1,12 @@
+{
+  "name": "Bun",
+  "description": "Bun, the JavaScript runtime and package manager (newest version)",
+  "apt": ["ca-certificates", "curl", "git", "unzip"],
+  "setup": [
+    "export BUN_INSTALL=/opt/bun",
+    "curl -fsSL https://bun.sh/install | bash",
+    "chmod -R a+rwX /opt/bun"
+  ],
+  "env": { "PATH": "/opt/bun/bin:$PATH" },
+  "verify": "bun --version"
+}

@@ -159,6 +159,17 @@ pub fn get(path: &str) -> Result<Value, String> {
     api("GET", path, None)
 }
 
+/// GitHub's code search. `-f` takes the text as it is, whatever it contains.
+pub fn search_code(q: &str) -> Result<Value, String> {
+    let mut c = gh();
+    c.args(["api", "-X", "GET", "search/code", "-H", "Accept: application/vnd.github+json", "-f", &format!("q={q}"), "-f", "per_page=30"]);
+    let o = sys::run(c, None).map_err(|_| tr("gh.missing"))?;
+    if !o.ok {
+        return Err(gh_error(&o));
+    }
+    serde_json::from_str(o.stdout.trim()).map_err(|e| trf("gh.bad_answer", &[("e", &e)]))
+}
+
 #[derive(Clone, Serialize, Default)]
 pub struct GhStatus {
     pub installed: bool,

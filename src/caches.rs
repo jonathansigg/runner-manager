@@ -21,7 +21,11 @@ const MAX_GB: u64 = 10_000;
 /// A volume over its limit but in use is looked at again this soon; also when docker did not answer.
 const RETRY: Duration = Duration::from_secs(300);
 /// The folders in a volume; jobs may run as any user, so everybody may write there.
-const MAKE_DIRS: &str = "umask 0; cd /cache || exit 1; mkdir -p npm pnpm-store yarn corepack cargo target pip toolcache && chmod 0777 . npm pnpm-store yarn corepack cargo target pip toolcache";
+const MAKE_DIRS: &str = "umask 0; cd /cache || exit 1
+for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache; do mkdir -p $d && chmod 0777 $d || exit 1; done
+chmod 0777 .";
+/// Counts the changes of `MAKE_DIRS`: a volume of an earlier version gets the new folders.
+const LAYOUT: u32 = 2;
 /// Removes whole folders, the ones not changed for longest first, until at most $1 KiB are left; prints the
 /// rest. Whole folders, because a half emptied cargo registry breaks builds.
 const TRIM: &str = "cd /cache || exit 1
@@ -86,6 +90,17 @@ pub fn env(cargo_target: bool) -> Vec<(&'static str, &'static str)> {
         ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
         // the runner image sets it, and some installers of the setup-* actions prefer it: both must agree
         ("AGENT_TOOLSDIRECTORY", "/cache/toolcache"),
+        ("GOMODCACHE", "/cache/go-mod"),
+        ("GOCACHE", "/cache/go-build"),
+        // read by mvn 3.9 and newer. No GRADLE_USER_HOME: its locks do not work between containers, two
+        // runners of one target would wait for each other until one fails
+        ("MAVEN_ARGS", "-Dmaven.repo.local=/cache/m2"),
+        // only the downloads: the locks of the unpacked packages are in /tmp, so not shared either
+        ("NUGET_HTTP_CACHE_PATH", "/cache/nuget"),
+        ("COMPOSER_CACHE_DIR", "/cache/composer"),
+        ("BUNDLE_USER_CACHE", "/cache/bundle"),
+        ("PUB_CACHE", "/cache/pub"),
+        ("CCACHE_DIR", "/cache/ccache"),
     ];
     if cargo_target {
         v.push(("CARGO_TARGET_DIR", "/cache/target"));
@@ -112,8 +127,8 @@ struct Record {
     /// Unix seconds: when the target last got a runner, and since when the volume is known.
     last_used: Option<u64>,
     seen: u64,
-    /// Its folders exist and are writable.
-    ready: bool,
+    /// The `LAYOUT` its folders were made for; 0 = none yet.
+    layout: u32,
     size_mb: f64,
     /// The image of the last runner: it is on this machine, so helpers can use it.
     image: String,
@@ -167,7 +182,7 @@ fn in_volume(volume: &str, image: &str, script: &str, arg: &str) -> Result<Strin
 /// Makes the target's volume ready for a runner with this image. Call with `mounting()` held.
 pub fn prepare(scope: &str, image: &str) -> Result<String, String> {
     let volume = volume_name(scope);
-    let ready = records().get(&volume).is_some_and(|r| r.ready);
+    let ready = records().get(&volume).is_some_and(|r| r.layout == LAYOUT);
     if ready && run(&["volume", "inspect", &volume]).is_ok() {
         return Ok(volume);
     }
@@ -175,7 +190,7 @@ pub fn prepare(scope: &str, image: &str) -> Result<String, String> {
     in_volume(&volume, image, MAKE_DIRS, "")?;
     update(|m| {
         let r = m.entry(volume.clone()).or_insert_with(|| Record { seen: now(), ..Default::default() });
-        (r.scope, r.image, r.ready) = (scope.into(), image.into(), true);
+        (r.scope, r.image, r.layout) = (scope.into(), image.into(), LAYOUT);
     });
     Ok(volume)
 }
@@ -485,6 +500,8 @@ mod tests {
             ("CARGO_HOME", "/cache/cargo"),
             ("PIP_CACHE_DIR", "/cache/pip"),
             ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
+            ("GOMODCACHE", "/cache/go-mod"),
+            ("COMPOSER_CACHE_DIR", "/cache/composer"),
         ] {
             assert_eq!(e.get(k), Some(&v), "{k}");
         }
@@ -492,8 +509,8 @@ mod tests {
         assert!(env(true).contains(&("CARGO_TARGET_DIR", "/cache/target")));
         // every folder is made beforehand
         for (_, v) in env(true) {
-            let dir = v.strip_prefix("/cache/").unwrap();
-            assert_eq!(MAKE_DIRS.split_whitespace().filter(|w| w == &dir).count(), 2, "{dir}");
+            let dir = v.split_once("/cache/").unwrap().1;
+            assert!(MAKE_DIRS.split([' ', ';']).any(|w| w == dir), "{dir}");
         }
     }
 

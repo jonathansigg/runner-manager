@@ -1,0 +1,12 @@
+{
+  "name": "Deno",
+  "description": "Deno, the JavaScript and TypeScript runtime (newest version)",
+  "apt": ["ca-certificates", "curl", "git", "unzip"],
+  "setup": [
+    "curl -fsSL \"https://github.com/denoland/deno/releases/latest/download/deno-$(uname -m)-unknown-linux-gnu.zip\" -o /tmp/deno.zip",
+    "unzip -o -q /tmp/deno.zip -d /usr/local/bin",
+    "chmod 755 /usr/local/bin/deno",
+    "rm /tmp/deno.zip"
+  ],
+  "verify": "deno --version"
+}

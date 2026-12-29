@@ -6,7 +6,7 @@
 //! The Dockerfile uses nothing that needs BuildKit: our own container has only the plain docker CLI.
 
 use crate::autoscale::{check_image, docker, docker_time, event, kick, now, Config};
-use crate::{redact, sys};
+use crate::{caches, profile_import, redact, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -21,6 +21,9 @@ pub const BASE: &str = "base";
 const REPO_PREFIX: &str = "rm-profile-";
 const MAX_PROFILES: usize = 30;
 const MAX_SETUP: usize = 8 * 1024;
+const MAX_VERIFY: usize = 2 * 1024;
+/// The presets as CI builds them, `<prefix><id>:<hash of the recipe>` (.github/workflows/docker.yml).
+const PREBUILT: &str = "ghcr.io/jonathansigg/runner-manager-profile-";
 const LOG_LINES: usize = 200;
 const MAX_LINE: usize = 1000;
 /// After a failed build the loop waits this long before it tries the same recipe again.
@@ -33,6 +36,7 @@ const BUILD_LIMIT: Duration = Duration::from_secs(3600);
 #[serde(default)]
 pub struct Profile {
     pub label: String,
+    pub description: String,
     /// The image it builds on; `None` = the global runner image.
     pub base: Option<String>,
     /// Debian/Ubuntu packages.
@@ -40,6 +44,28 @@ pub struct Profile {
     /// Shell commands, run as root while the image is built.
     pub setup: String,
     pub env: BTreeMap<String, String>,
+    /// Shell commands run at the end of the build: when they fail, the build fails.
+    pub verify: String,
+    /// Whether the jobs share a cargo target folder in the cache (copies of the Rust presets).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cargo_target: bool,
+    /// Where an imported profile comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// The file on GitHub a profile was imported from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Source {
+    pub repo: String,
+    pub path: String,
+    /// Of the file as it was shown before the import.
+    pub sha256: String,
+    /// Changed here since the import.
+    pub edited: bool,
+    /// Somebody pressed "Build": before that, no waiting job may start a build of foreign commands.
+    pub approved: bool,
 }
 
 pub struct Preset {
@@ -77,6 +103,105 @@ const RUST_VERIFY: &str = "cargo --version && rustc --version && cargo clippy --
 /// `cargo install` in a job puts programs into the cached CARGO_HOME.
 const RUST_ENV: &[(&str, &str)] =
     &[("RUSTUP_HOME", "/opt/rustup"), ("CARGO_HOME", "/opt/cargo"), ("PATH", "/opt/cargo/bin:$PATH:/cache/cargo/bin")];
+
+/// The official tarball of the newest version.
+const GO_SETUP: &str = "\
+a=$(dpkg --print-architecture)
+v=$(curl -fsSL --retry 3 'https://go.dev/VERSION?m=text' | sed -n 1p)
+curl -fsSL --retry 3 \"https://go.dev/dl/$v.linux-$a.tar.gz\" -o /tmp/go.tgz
+rm -rf /usr/local/go
+tar -xzf /tmp/go.tgz -C /usr/local --no-same-owner
+rm /tmp/go.tgz";
+
+/// Eclipse Temurin 21: old enough for the Gradle wrappers and Android plugins in use, supported until 2029.
+const JDK_SETUP: &str = "\
+case \"$(uname -m)\" in x86_64) a=x64 ;; *) a=aarch64 ;; esac
+curl -fsSL --retry 3 \"https://api.adoptium.net/v3/binary/latest/21/ga/linux/$a/jdk/hotspot/normal/eclipse\" -o /tmp/jdk.tgz
+rm -rf /opt/java
+mkdir -p /opt/java
+tar -xzf /tmp/jdk.tgz -C /opt/java --strip-components=1 --no-same-owner
+rm /tmp/jdk.tgz";
+
+/// Not from apt: its Maven brings a second Java, its Gradle is years old.
+const MAVEN_GRADLE_SETUP: &str = "\
+m=https://repo1.maven.org/maven2/org/apache/maven/apache-maven
+v=$(curl -fsSL --retry 3 $m/maven-metadata.xml | grep -o '<version>3[.][0-9.]*</version>' | tr -dc '0-9.\\n' | sort -V | tail -n 1)
+curl -fsSL --retry 3 \"$m/$v/apache-maven-$v-bin.tar.gz\" -o /tmp/maven.tgz
+rm -rf /opt/maven /opt/gradle /opt/gradle-*
+mkdir -p /opt/maven
+tar -xzf /tmp/maven.tgz -C /opt/maven --strip-components=1 --no-same-owner
+u=$(curl -fsSL --retry 3 https://services.gradle.org/versions/current | jq -r .downloadUrl)
+curl -fsSL --retry 3 \"$u\" -o /tmp/gradle.zip
+unzip -q /tmp/gradle.zip -d /opt
+mv /opt/gradle-* /opt/gradle
+rm /tmp/maven.tgz /tmp/gradle.zip";
+
+/// Writable for everyone: `actions/setup-dotnet` adds versions next to this one.
+const DOTNET_SETUP: &str = "\
+curl -fsSL --retry 3 https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+bash /tmp/dotnet-install.sh --channel LTS --install-dir /usr/share/dotnet
+rm /tmp/dotnet-install.sh
+chmod -R a+rwX /usr/share/dotnet";
+
+/// Composer's installer, checked against the published checksum as its documentation asks for.
+const COMPOSER_SETUP: &str = "\
+curl -fsSL --retry 3 https://getcomposer.org/installer -o /tmp/composer-setup.php
+echo \"$(curl -fsSL --retry 3 https://composer.github.io/installer.sig)  /tmp/composer-setup.php\" | sha384sum -c -
+php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
+rm /tmp/composer-setup.php";
+
+/// The stable branch as git clone: works on x64 and arm64, and is how Flutter updates itself.
+const FLUTTER_SETUP: &str = "\
+rm -rf /opt/flutter
+git clone --depth 1 -b stable https://github.com/flutter/flutter.git /opt/flutter
+git config --system --add safe.directory /opt/flutter
+/opt/flutter/bin/flutter precache --linux --web
+chmod -R a+rwX /opt/flutter";
+
+/// The CLI only when the base image has none (packages of two sources would clash); the plugins in the
+/// folder docker looks into before the ones of the distribution.
+const DOCKER_SETUP: &str = "\
+case \"$(uname -m)\" in x86_64) a=x86_64 b=amd64 ;; *) a=aarch64 b=arm64 ;; esac
+if ! command -v docker; then
+d=https://download.docker.com/linux/static/stable/$a
+f=$(curl -fsSL --retry 3 $d/ | grep -o 'docker-[0-9][0-9.]*[.]tgz' | sort -uV | tail -n 1)
+curl -fsSL --retry 3 \"$d/$f\" -o /tmp/docker.tgz
+tar -xzf /tmp/docker.tgz -C /usr/local/bin --strip-components=1 --no-same-owner docker/docker
+rm /tmp/docker.tgz
+fi
+p=/usr/local/lib/docker/cli-plugins
+mkdir -p $p
+v=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/docker/buildx/releases/latest)
+v=${v##*/}
+curl -fsSL --retry 3 \"https://github.com/docker/buildx/releases/download/$v/buildx-$v.linux-$b\" -o $p/docker-buildx
+curl -fsSL --retry 3 \"https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$a\" -o $p/docker-compose
+chmod 755 $p/docker-buildx $p/docker-compose";
+
+/// The browsers of the newest version; a project with another one still finds the system libraries.
+const PLAYWRIGHT_SETUP: &str = "\
+export PLAYWRIGHT_BROWSERS_PATH=/ms-playwright DEBIAN_FRONTEND=noninteractive
+npm install -g playwright
+playwright install --with-deps
+chmod -R a+rwX /ms-playwright
+rm -rf /var/lib/apt/lists/* /root/.npm";
+
+/// The newest command-line tools from Google's package list. Writable for everyone: the Gradle plugin
+/// adds the platforms a project needs.
+const ANDROID_SETUP: &str = "\
+[ \"$(uname -m)\" = x86_64 ] || { echo 'Android SDK: only x86_64' >&2; exit 1; }
+export JAVA_HOME=/opt/java
+s=/opt/android-sdk
+r=https://dl.google.com/android/repository
+f=$(curl -fsSL --retry 3 $r/repository2-3.xml | grep -o 'commandlinetools-linux-[0-9]*_latest[.]zip' | sort -uV | tail -n 1)
+curl -fsSL --retry 3 \"$r/$f\" -o /tmp/tools.zip
+rm -rf $s/cmdline-tools
+mkdir -p $s/cmdline-tools
+unzip -q /tmp/tools.zip -d $s/cmdline-tools
+mv $s/cmdline-tools/cmdline-tools $s/cmdline-tools/latest
+rm /tmp/tools.zip
+(yes || true) | $s/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null
+$s/cmdline-tools/latest/bin/sdkmanager --install platform-tools 'platforms;android-36' 'build-tools;36.0.0' > /dev/null
+chmod -R a+rwX $s";
 
 pub const PRESETS: &[Preset] = &[
     Preset {
@@ -130,10 +255,150 @@ pub const PRESETS: &[Preset] = &[
         verify: &[NODE_VERIFY, RUST_VERIFY],
         cargo_target: true,
     },
+    Preset {
+        id: "go",
+        label: "Go",
+        description: "Go (neueste Version / newest version), git, build-essential (cgo)",
+        apt: &["ca-certificates", "curl", "git", "build-essential"],
+        setup: &[GO_SETUP],
+        env: &[("PATH", "/usr/local/go/bin:$PATH:/root/go/bin")],
+        verify: &["go version && go env GOROOT"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "java",
+        label: "Java",
+        description: "JDK 21 (Temurin), Maven 3, Gradle",
+        apt: &["ca-certificates", "curl", "git", "jq", "unzip"],
+        setup: &[JDK_SETUP, MAVEN_GRADLE_SETUP],
+        env: &[("JAVA_HOME", "/opt/java"), ("PATH", "/opt/java/bin:/opt/maven/bin:/opt/gradle/bin:$PATH")],
+        verify: &["javac -version && mvn -v && gradle --version"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "dotnet",
+        label: ".NET",
+        description: ".NET SDK LTS (C#, F#)",
+        // libicu-dev: the library's own package has the version in its name
+        apt: &["ca-certificates", "curl", "git", "libicu-dev", "libssl-dev", "zlib1g-dev", "libgssapi-krb5-2"],
+        setup: &[DOTNET_SETUP],
+        env: &[
+            ("DOTNET_ROOT", "/usr/share/dotnet"),
+            ("DOTNET_INSTALL_DIR", "/usr/share/dotnet"),
+            ("DOTNET_NOLOGO", "1"),
+            ("DOTNET_CLI_TELEMETRY_OPTOUT", "1"),
+            ("PATH", "/usr/share/dotnet:$PATH"),
+        ],
+        verify: &["dotnet --info"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "php",
+        label: "PHP",
+        description: "PHP CLI mit den üblichen Erweiterungen / with the usual extensions, Composer",
+        apt: &[
+            "ca-certificates", "curl", "git", "unzip", "php-cli", "php-bcmath", "php-curl", "php-gd", "php-intl", "php-mbstring", "php-mysql",
+            "php-pgsql", "php-sqlite3", "php-xml", "php-zip",
+        ],
+        setup: &[COMPOSER_SETUP],
+        env: &[("COMPOSER_ALLOW_SUPERUSER", "1")],
+        verify: &["php -r 'exit(extension_loaded(\"mbstring\") && extension_loaded(\"dom\") ? 0 : 1);' && php -v && composer --version"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "ruby",
+        label: "Ruby",
+        description: "Ruby, Bundler, Compiler und Bibliotheken für native Gems / compiler and libraries for native gems",
+        apt: &["ca-certificates", "curl", "git", "build-essential", "pkg-config", "ruby-full", "libffi-dev", "libgmp-dev", "libssl-dev", "libyaml-dev", "zlib1g-dev"],
+        setup: &["command -v bundle || gem install bundler --no-document"],
+        // keeps the downloaded gems in BUNDLE_USER_CACHE, which leads to the cache
+        env: &[("BUNDLE_GLOBAL_GEM_CACHE", "true")],
+        verify: &["ruby -v && gem -v && bundle -v"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "flutter",
+        label: "Flutter / Dart",
+        description: "Flutter stable, Dart, für Web und Linux-Desktop / for web and Linux desktop (ohne / without Android SDK)",
+        apt: &[
+            "ca-certificates", "curl", "git", "unzip", "xz-utils", "zip", "build-essential", "clang", "cmake", "ninja-build", "pkg-config", "libgtk-3-dev",
+            "libglu1-mesa", "liblzma-dev",
+        ],
+        setup: &[FLUTTER_SETUP],
+        env: &[("PATH", "/opt/flutter/bin:$PATH")],
+        verify: &["flutter --version && dart --version"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "docker",
+        label: "Docker",
+        description: "Docker CLI, buildx, compose (braucht / needs „Docker-Socket einhängen“ / “Mount the Docker socket”)",
+        apt: &["ca-certificates", "curl", "git"],
+        setup: &[DOCKER_SETUP],
+        env: &[],
+        verify: &["docker --version && docker buildx version && docker compose version"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "playwright",
+        label: "Playwright",
+        description: "Node.js LTS, npm, pnpm, Playwright mit / with Chromium, Firefox, WebKit",
+        apt: &["ca-certificates", "curl", "gnupg", "git", "build-essential"],
+        setup: &[NODE_SETUP, PLAYWRIGHT_SETUP],
+        env: &[("PLAYWRIGHT_BROWSERS_PATH", "/ms-playwright")],
+        // really starts a browser: a missing library shows here
+        verify: &[NODE_VERIFY, "playwright --version && playwright screenshot --browser chromium about:blank /tmp/check.png && rm /tmp/check.png"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "cpp",
+        label: "C / C++",
+        description: "GCC, Clang (clang-format, clang-tidy, lld), CMake, Ninja, ccache, gdb",
+        apt: &[
+            "ca-certificates", "curl", "git", "build-essential", "clang", "clang-format", "clang-tidy", "lld", "cmake", "ninja-build", "ccache", "gdb",
+            "pkg-config", "autoconf", "automake", "libtool",
+        ],
+        setup: &[],
+        env: &[("CMAKE_C_COMPILER_LAUNCHER", "ccache"), ("CMAKE_CXX_COMPILER_LAUNCHER", "ccache")],
+        verify: &["g++ --version && cmake --version && ninja --version && ccache --version && echo 'int main() {}' | clang++ -x c++ - -o /tmp/check && /tmp/check && rm /tmp/check"],
+        cargo_target: false,
+    },
+    Preset {
+        id: "android",
+        label: "Android",
+        description: "Android SDK (cmdline-tools, platform-tools, Platform 36, Build-Tools 36), JDK 21; nur / only x86_64",
+        apt: &["ca-certificates", "curl", "git", "unzip"],
+        setup: &[JDK_SETUP, ANDROID_SETUP],
+        env: &[
+            ("JAVA_HOME", "/opt/java"),
+            ("ANDROID_HOME", "/opt/android-sdk"),
+            ("ANDROID_SDK_ROOT", "/opt/android-sdk"),
+            ("PATH", "/opt/java/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH"),
+        ],
+        verify: &["javac -version && sdkmanager --version && adb --version"],
+        cargo_target: false,
+    },
 ];
 
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
+}
+
+impl Preset {
+    /// To copy and change. Without the variables the cache sets anyway: in a profile they would win over it.
+    fn as_profile(&self) -> Profile {
+        let cached = caches::env(false);
+        Profile {
+            label: self.label.into(),
+            description: self.description.into(),
+            apt: self.apt.iter().map(|s| s.to_string()).collect(),
+            setup: self.setup.join("\n"),
+            env: self.env.iter().filter(|(k, _)| cached.iter().all(|(c, _)| c != k)).map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            verify: self.verify.join("\n"),
+            cargo_target: self.cargo_target,
+            ..Default::default()
+        }
+    }
 }
 
 // ---- validation --------------------------------------------------------------------------
@@ -161,9 +426,15 @@ fn valid_env_name(n: &str) -> bool {
 }
 
 impl Profile {
-    fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.label.chars().count() > 80 || self.label.contains(char::is_control) {
             return Err("Ungültiger Name / invalid label".into());
+        }
+        if self.description.chars().count() > 500 || self.description.contains(char::is_control) {
+            return Err("Beschreibung / description: max. 500".into());
+        }
+        if let Some(s) = &self.source {
+            s.validate()?;
         }
         self.base.as_deref().map_or(Ok(()), check_image)?;
         if self.apt.len() > 200 {
@@ -174,6 +445,9 @@ impl Profile {
         }
         if self.setup.len() > MAX_SETUP || self.setup.contains('\0') {
             return Err("setup: max. 8 KB".into());
+        }
+        if self.verify.len() > MAX_VERIFY || self.verify.contains('\0') {
+            return Err("verify: max. 2 KB".into());
         }
         if self.env.len() > 100 {
             return Err("env: max. 100".into());
@@ -191,6 +465,35 @@ impl Profile {
         }
         Ok(())
     }
+
+    /// Imported, and nobody pressed "Build" yet.
+    pub fn awaits_approval(&self) -> bool {
+        self.source.as_ref().is_some_and(|s| !s.approved)
+    }
+}
+
+impl Source {
+    fn validate(&self) -> Result<(), String> {
+        profile_import::check_place(&self.repo, &self.path)?;
+        if self.sha256.len() != 64 || !self.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("source: sha256".into());
+        }
+        Ok(())
+    }
+}
+
+/// An id like this one that no preset and no profile has.
+pub fn free_id(profiles: &BTreeMap<String, Profile>, id: &str) -> String {
+    let taken = |i: &str| preset(i).is_some() || profiles.contains_key(i);
+    if valid_id(id) && !taken(id) {
+        return id.into();
+    }
+    let stem: String = id.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let words: Vec<&str> = stem.split('-').filter(|w| !w.is_empty()).collect();
+    let stem: String = words.join("-").chars().take(36).collect();
+    let stem = if stem.is_empty() { "profile" } else { stem.trim_end_matches('-') };
+    let numbered = (2..).map(|n| format!("{stem}-{n}"));
+    std::iter::once(stem.to_string()).chain(numbered).find(|i| !taken(i)).unwrap_or_default()
 }
 
 pub fn validate(profiles: &BTreeMap<String, Profile>) -> Result<(), String> {
@@ -250,14 +553,14 @@ impl Recipe {
             });
         }
         let p = profiles.get(id)?;
-        let setup = p.setup.replace("\r\n", "\n");
+        let script = |s: &str| if s.trim().is_empty() { Vec::new() } else { vec![s.replace("\r\n", "\n")] };
         Some(Recipe {
             id: id.into(),
             base: image.or(p.base.as_deref()).unwrap_or(global).into(),
             apt: p.apt.clone(),
-            setup: if setup.trim().is_empty() { Vec::new() } else { vec![setup] },
+            setup: script(&p.setup),
             env: p.env.clone().into_iter().collect(),
-            verify: Vec::new(),
+            verify: script(&p.verify),
         })
     }
 
@@ -285,6 +588,38 @@ impl Recipe {
         let hex: String = hash.iter().take(6).map(|b| format!("{b:02x}")).collect();
         format!("{REPO_PREFIX}{}:{hex}", self.id)
     }
+
+    /// The image CI has built from exactly this recipe. Only for the presets on the usual runner image.
+    fn prebuilt(&self) -> Option<String> {
+        let usual = preset(&self.id).is_some() && self.base == Config::default().image;
+        (usual && cfg!(target_arch = "x86_64")).then(|| self.image().replacen(REPO_PREFIX, PREBUILT, 1))
+    }
+}
+
+/// For CI (`--print-dockerfile <preset> [user of the base image]`): the image's name as a comment, then
+/// the Dockerfile the manager would build.
+pub fn print_dockerfile(id: &str, user: &str) -> Option<String> {
+    let r = Recipe::new(&BTreeMap::new(), id, None, &Config::default().image)?;
+    Some(format!("# {}\n{}", r.image(), r.dockerfile(user)))
+}
+
+/// For CI (`--print-presets`): the presets that are built, as a JSON list.
+pub fn print_presets() -> String {
+    json!(PRESETS.iter().map(|p| p.id).filter(|id| *id != BASE).collect::<Vec<_>>()).to_string()
+}
+
+/// What a profile holds and the Dockerfile made from it, for the web UI. The base image's user is not known
+/// here, so the last line may be missing.
+pub fn detail(cfg: &Config, id: &str) -> Option<Value> {
+    let p = preset(id).map(Preset::as_profile).or_else(|| cfg.profiles.get(id).cloned())?;
+    let dockerfile = cfg.recipes_of(id).first().map_or_else(|| format!("FROM {}\n", cfg.image), |r| r.dockerfile(""));
+    Some(json!({ "id": id, "profile": p, "dockerfile": dockerfile }))
+}
+
+/// The Dockerfile of a profile that is not in the settings yet.
+pub fn draft_dockerfile(p: &Profile, image: &str) -> String {
+    let all = [("draft".to_string(), p.clone())].into();
+    Recipe::new(&all, "draft", None, image).map(|r| r.dockerfile("")).unwrap_or_default()
 }
 
 // ---- builds ------------------------------------------------------------------------------
@@ -465,7 +800,30 @@ fn image_id(image: &str) -> Option<String> {
     sys::run(c, None).ok().filter(|o| o.ok).map(|o| o.stdout.trim().to_string()).filter(|i| !i.is_empty())
 }
 
+/// Takes the ready image of CI instead of building one, if there is one.
+fn fetch(remote: &str, image: &str) -> Result<(), String> {
+    let mut c = docker();
+    c.args(["pull", remote]);
+    run_logged(c, "", image)?;
+    let mut c = docker();
+    c.args(["tag", remote, image]);
+    let o = sys::run(c, None)?;
+    // only the second name; the image stays under ours
+    remove_image(remote);
+    if o.ok {
+        Ok(())
+    } else {
+        Err(o.text())
+    }
+}
+
 fn build(r: &Recipe, image: &str, force: bool) -> Result<(), String> {
+    if let Some(remote) = r.prebuilt().filter(|_| !force) {
+        if fetch(&remote, image).is_ok() {
+            return Ok(());
+        }
+        log_line(image, "Kein fertiges Image, es wird hier gebaut / no ready image, building it here");
+    }
     let pull = || {
         let mut c = docker();
         c.args(["pull", &r.base]);
@@ -681,9 +1039,90 @@ mod tests {
         assert!(of_preset("python").dockerfile("").contains("python3-venv"));
         let both = of_preset("node-rust").dockerfile("");
         assert!(both.contains("pnpm -v") && both.contains("cargo --version"));
+        for (id, part) in [
+            ("go", "go.dev/dl/"),
+            ("java", "/opt/gradle"),
+            ("dotnet", "dotnet-install.sh"),
+            ("php", "sha384sum -c"),
+            ("ruby", "ruby-full"),
+            ("flutter", "flutter precache"),
+            ("docker", "docker-buildx"),
+            ("playwright", "install --with-deps"),
+            ("cpp", "ninja-build"),
+            ("android", "sdkmanager --licenses"),
+        ] {
+            assert!(of_preset(id).dockerfile("").contains(part), "{id}");
+        }
         for p in PRESETS {
             assert!(valid_id(p.id) && p.apt.iter().all(|a| valid_package(a)) && p.env.iter().all(|(k, _)| valid_env_name(k)), "{}", p.id);
         }
+    }
+
+    /// What docker needs to read it, and that a broken installation fails the build.
+    #[test]
+    fn preset_dockerfiles_are_well_formed() {
+        for p in PRESETS.iter().filter(|p| p.id != BASE) {
+            let d = of_preset(p.id).dockerfile("");
+            let lines: Vec<&str> = d.lines().collect();
+            assert_eq!(lines[..2], ["FROM me/runner:1", "USER root"], "{}", p.id);
+            let mut last = String::new();
+            for l in &lines[2..] {
+                if let Some(run) = l.strip_prefix("RUN ") {
+                    let args: Vec<String> = serde_json::from_str(run).unwrap();
+                    assert_eq!(args[..4], ["/bin/bash", "-exo", "pipefail", "-c"], "{}", p.id);
+                    assert!(args.len() == 5 && !args[4].trim().is_empty(), "{}: empty RUN", p.id);
+                    last = args[4].clone();
+                } else {
+                    let (name, value) = l.strip_prefix("ENV ").and_then(|e| e.split_once('=')).unwrap_or_else(|| panic!("{}: {l}", p.id));
+                    assert!(valid_env_name(name) && value.len() > 2 && value.starts_with('"') && value.ends_with('"'), "{}: {l}", p.id);
+                }
+            }
+            assert!(lines.last().unwrap().starts_with("RUN "), "{}", p.id);
+            assert_eq!(Some(&last.as_str()), p.verify.last(), "{} ends with its check", p.id);
+            // what CI builds is the same, with the name of the image in front
+            let printed = print_dockerfile(p.id, "").unwrap();
+            assert!(printed.starts_with(&format!("# rm-profile-{}:", p.id)) && printed.contains("\nFROM myoung34/github-runner:latest\n"), "{printed}");
+            assert_eq!(printed.lines().count(), lines.len() + 1);
+        }
+        assert_eq!((print_dockerfile(BASE, ""), print_dockerfile("nope", "")), (None, None));
+        let ids: Vec<String> = serde_json::from_str(&print_presets()).unwrap();
+        assert_eq!(ids.len(), PRESETS.len() - 1);
+    }
+
+    #[test]
+    fn a_copy_of_a_preset_is_a_valid_profile() {
+        for p in PRESETS {
+            let c = p.as_profile();
+            assert_eq!(validate(&[("copy".to_string(), c.clone())].into()), Ok(()), "{}", p.id);
+            if p.id != BASE {
+                let d = custom(c).dockerfile("");
+                assert!(d.lines().last().unwrap().contains(p.verify.last().unwrap().split(' ').next().unwrap()), "{}", p.id);
+            }
+        }
+        // the copy still uses the cached CARGO_HOME
+        let rust = preset("rust").unwrap().as_profile();
+        assert!(rust.cargo_target && !rust.env.contains_key("CARGO_HOME") && rust.env.contains_key("RUSTUP_HOME"));
+    }
+
+    #[test]
+    fn only_an_unchanged_preset_has_a_ready_image() {
+        let usual = Config::default().image;
+        let r = |id: &str, image: Option<&str>| Recipe::new(&[("mine".to_string(), Profile::default())].into(), id, image, &usual).unwrap();
+        if cfg!(target_arch = "x86_64") {
+            let hash = r("go", None).image().replace("rm-profile-go:", "");
+            assert_eq!(r("go", None).prebuilt(), Some(format!("ghcr.io/jonathansigg/runner-manager-profile-go:{hash}")));
+        }
+        assert_eq!((r("go", Some("me/r:1")).prebuilt(), r("mine", None).prebuilt()), (None, None));
+    }
+
+    #[test]
+    fn finds_a_free_id() {
+        let mine: BTreeMap<String, Profile> = [("bun".to_string(), Profile::default())].into();
+        for (from, to) in [("zig", "zig"), ("bun", "bun-2"), ("go", "go-2"), ("My Profile!", "my-profile"), ("äö", "profile"), ("", "profile")] {
+            assert_eq!(free_id(&mine, from), to);
+        }
+        let long = free_id(&mine, &"x-".repeat(60));
+        assert!(valid_id(&long), "{long}");
     }
 
     /// Only the syntax: the sources cannot be reached from a test.
@@ -704,18 +1143,19 @@ mod tests {
         let tag = custom(p.clone()).image();
         assert_eq!(tag, custom(p.clone()).image());
         // a name for people changes nothing
-        assert_eq!(tag, custom(Profile { label: "X".into(), ..p.clone() }).image());
+        assert_eq!(tag, custom(Profile { label: "X".into(), description: "Y".into(), ..p.clone() }).image());
         assert!(tag.starts_with("rm-profile-mine:") && tag.len() == "rm-profile-mine:".len() + 12, "{tag}");
         let others = [
             Profile { apt: vec!["curl".into()], ..p.clone() },
             Profile { setup: "true".into(), ..p.clone() },
+            Profile { verify: "jq --version".into(), ..p.clone() },
             Profile { env: [("A".to_string(), "1".to_string())].into(), ..p.clone() },
             Profile { base: Some("x:1".into()), ..p.clone() },
         ];
         let mut all: Vec<String> = others.into_iter().map(|p| custom(p).image()).chain([tag]).collect();
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), 5);
+        assert_eq!(all.len(), 6);
         assert_ne!(of_preset("node").image(), of_preset("rust").image());
     }
 
@@ -744,6 +1184,14 @@ mod tests {
         assert!(check("x", Profile { base: Some("a b".into()), ..Default::default() }).is_err());
         assert!(check("x", Profile { base: Some("--x".into()), ..Default::default() }).is_err());
         assert!(check("x", Profile { label: "a\nb".into(), ..Default::default() }).is_err());
+        assert!(check("x", Profile { description: "x".repeat(501), ..Default::default() }).is_err());
+        assert!(check("x", Profile { verify: "x".repeat(MAX_VERIFY + 1), ..Default::default() }).is_err());
+        let source = |repo: &str, path: &str, sha: &str| {
+            let source = Some(Source { repo: repo.into(), path: path.into(), sha256: sha.into(), ..Default::default() });
+            check("x", Profile { source, ..Default::default() }).is_ok()
+        };
+        let sha = "0a".repeat(32);
+        assert!(source("o/r", "a/b.json", &sha) && !source("o/r", "a/b.json", "0a") && !source("o", "a/b.json", &sha) && !source("o/r", "../b.json", &sha));
         assert!(validate(&(0..=MAX_PROFILES).map(|n| (format!("p{n}"), Profile::default())).collect()).is_err());
     }
 

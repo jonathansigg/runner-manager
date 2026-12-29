@@ -5,6 +5,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY icons ./icons
+COPY profiles ./profiles
 RUN cargo build --release --locked --no-default-features
 
 FROM debian:trixie-slim

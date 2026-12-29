@@ -23,6 +23,7 @@ mod runners;
 mod autoscale;
 mod caches;
 mod profiles;
+mod profile_import;
 mod redact;
 mod server;
 mod sys;
@@ -52,7 +53,21 @@ fn icon() -> Option<WindowIcon> {
     is_rgba8.then_some(WindowIcon { width: info.width, height: info.height, rgba })
 }
 
+/// For CI: what the image of a preset is built from. `None` = no such option given.
+fn print_for_ci() -> Option<Result<(), String>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let text = match args.first()?.as_str() {
+        "--print-presets" => Some(profiles::print_presets() + "\n"),
+        "--print-dockerfile" => profiles::print_dockerfile(args.get(1).map_or("", |s| s), args.get(2).map_or("", |s| s)),
+        _ => return None,
+    };
+    Some(text.map(|t| print!("{t}")).ok_or_else(|| "usage: --print-dockerfile <preset> [user]".into()))
+}
+
 fn main() -> Result<(), String> {
+    if let Some(r) = print_for_ci() {
+        return r;
+    }
     // `--serve`: no window, the web UI with the Docker autoscaler (see README, "Server mode").
     // Without the `gui` feature this is the only mode.
     if cfg!(not(feature = "gui")) || std::env::args().any(|a| a == "--serve") {

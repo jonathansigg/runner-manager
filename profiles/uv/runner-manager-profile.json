@@ -1,0 +1,7 @@
+{
+  "name": "Python uv",
+  "description": "uv, the fast Python package and version manager, with Python 3 and build tools",
+  "apt": ["ca-certificates", "curl", "git", "build-essential", "python3", "python3-dev", "python3-venv"],
+  "setup": ["curl -fsSL https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh"],
+  "verify": "uv --version && python3 --version"
+}

@@ -9,7 +9,7 @@ use crate::autoscale::{self, Config};
 use crate::gh;
 use crate::gh_login;
 use crate::history;
-use crate::{caches, profiles};
+use crate::{caches, profile_import, profiles};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -127,6 +127,7 @@ fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra:
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        409 => "Conflict",
         503 => "Service Unavailable",
         _ => "Error",
     };
@@ -220,6 +221,15 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
         ("GET", "/api/history") => {
             json_reply(history::store().query(query.get("q"), query.get("result"), query.count("limit", 200, history::MAX_ENTRIES)))
         }
+        ("GET", "/api/profiles/detail") => match profiles::detail(&autoscale::config(), query.get("id")) {
+            Some(v) => json_reply(v),
+            None => error_reply(404, "Unbekanntes Profil / unknown profile"),
+        },
+        ("GET", "/api/profiles/search") => json_reply(profile_import::search(query.get("q"))),
+        ("GET", "/api/profiles/preview") => match profile_import::preview(query.get("repo"), query.get("path")) {
+            Ok(v) => json_reply(v),
+            Err((status, e)) => error_reply(status, e),
+        },
         ("POST", _) if path.starts_with("/api/") => {
             // a custom header cannot be sent cross-site without a CORS preflight, which is never
             // answered: the browser's saved password cannot be abused by another web page
@@ -270,12 +280,19 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     json_reply(json!({ "ok": true }))
                 }
                 "/api/profile/build" => match body["id"].as_str() {
-                    Some(id) => match profiles::rebuild(&autoscale::config(), id) {
+                    Some(id) => match autoscale::approve_profile(id).and_then(|_| profiles::rebuild(&autoscale::config(), id)) {
                         Ok(()) => json_reply(json!({ "ok": true })),
                         Err(e) => error_reply(400, e),
                     },
                     None => error_reply(400, "id missing"),
                 },
+                "/api/profiles/import" => {
+                    let text = |k: &str| body[k].as_str().unwrap_or("");
+                    match profile_import::import(text("repo"), text("path"), text("sha256")) {
+                        Ok(id) => json_reply(json!({ "ok": true, "id": id })),
+                        Err((status, e)) => error_reply(status, e),
+                    }
+                }
                 "/api/cache/clear" => match body["scope"].as_str() {
                     Some(s) => match caches::clear(s) {
                         Ok(()) => json_reply(json!({ "ok": true })),
@@ -365,6 +382,19 @@ mod tests {
     }
 
     #[test]
+    fn shows_what_a_profile_holds() {
+        let (s, _, b) = route(&req("GET", "/api/profiles/detail?id=go", &[], ""));
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!((s, v["profile"]["label"].as_str()), (200, Some("Go")));
+        assert!(v["dockerfile"].as_str().unwrap().starts_with("FROM ") && v["profile"]["setup"].as_str().unwrap().contains("go.dev"));
+        assert_eq!(route(&req("GET", "/api/profiles/detail?id=../x", &[], "")).0, 404);
+        // refused before anything is fetched
+        for q in ["", "?repo=o/r", "?repo=o/r&path=a.txt", "?repo=../..&path=a.json", "?repo=o/r&path=a/../../b.json"] {
+            assert_eq!(route(&req("GET", &format!("/api/profiles/preview{q}"), &[], "")).0, 400, "{q}");
+        }
+    }
+
+    #[test]
     fn logs_need_a_proper_name() {
         for n in ["", "?name=", "?name=..%2Fautoscale", "?name=--help", "?name=a%00b"] {
             assert_eq!(route(&req("GET", &format!("/api/logs{n}"), &[], "")).0, 400, "{n}");
@@ -386,6 +416,8 @@ mod tests {
             ("/api/profile/build", "{}"),
             ("/api/profile/build", "{\"id\":\"base\"}"),
             ("/api/profile/build", "{\"id\":\"../x\"}"),
+            ("/api/profiles/import", "{}"),
+            ("/api/profiles/import", "{\"repo\":\"o/r\",\"path\":\"../user\",\"sha256\":\"x\"}"),
             ("/api/cache/clear", "{}"),
             ("/api/cache/clear", "{\"scope\":\"a b\"}"),
         ] {

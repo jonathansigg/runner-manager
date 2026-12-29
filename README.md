@@ -65,13 +65,22 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   all targets.
 - **Profiles: what is installed in the runners** – the plain runner image has no Node.js, so e.g. `pnpm/action-setup`
   fails there with `spawn npm ENOENT`. Choose a profile per target instead: `node` (Node.js LTS, npm, pnpm, yarn through
-  corepack, build tools), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, or your own one: Debian/Ubuntu
-  packages, shell commands (run as root while the image is built; begin with `apt-get update` if they use apt) and
-  variables. No Dockerfile needed. The first waiting job builds the local image `rm-profile-<id>:<hash>` (a few minutes),
-  the job waits until then; afterwards it is used until the profile changes. *Rebuild* takes the newest base image and
-  tools. A failed build shows its log and is tried again after 10 minutes. A target's own image is what its profile builds on.
+  corepack, build tools), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, `go`, `java` (JDK 21, Maven, Gradle),
+  `dotnet` (SDK LTS), `php` (with Composer), `ruby`, `flutter`, `docker` (CLI, buildx, compose; needs *Mount the Docker
+  socket*), `playwright` (with browsers), `cpp` (GCC, Clang, CMake, Ninja, ccache), `android` (SDK, JDK 21; x86_64 only),
+  or your own one: Debian/Ubuntu packages, shell commands (run as root while the image is built; begin with
+  `apt-get update` if they use apt), variables and a check at the end. *Copy & edit* starts from a preset. No Dockerfile
+  needed; every profile shows the one that is generated. The first waiting job builds the local image
+  `rm-profile-<id>:<hash>` (a few minutes), the job waits until then; afterwards it is used until the profile changes.
+  For an unchanged preset on the default runner image (x86_64) the manager first tries to pull the image CI has built from the same
+  recipe (`ghcr.io/jonathansigg/runner-manager-profile-<id>:<hash>`) and builds only when there is none. *Rebuild* always builds
+  here, with the newest base image and tools. A failed build shows its log and is tried again after 10 minutes. A
+  target's own image is what its profile builds on.
+- **Profiles of others** – *Search online* finds files named `runner-manager-profile.json` on GitHub and the entries of
+  [`profiles/index.json`](profiles/index.json). See [Sharing a profile](#sharing-a-profile).
 - **Cache per target** – each repository/organization has a volume `rm-cache-<owner>.<repo>`, mounted at `/cache` in its
-  runners, for npm, pnpm, yarn, cargo, pip and the tools of the `setup-*` actions. The cleaner looks every hour: over
+  runners, for npm, pnpm, yarn, cargo, pip, Go, Maven, NuGet, Composer, Bundler, pub, ccache and the tools of the
+  `setup-*` actions. (Not Gradle: its cache cannot be shared by containers that run at the same time.) The cleaner looks every hour: over
   the limit (10 GB, adjustable, also per target) it removes the folders not changed for longest, after 14 days without a runner the
   whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
   cache: switch it off for targets that run code of strangers. With `rust` and `node-rust` the build output is in
@@ -99,6 +108,44 @@ On a UGREEN NAS enable SSH (Control Panel → Terminal) and run `./install-nas.s
 header): it asks for an optional password, the maximum and the idle timeout, writes `.env`, builds and starts the container; `--update` pulls
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8080; the script picks a free one); the default build has both, `--serve` picks the server.
+
+### Sharing a profile
+
+Put a file named `runner-manager-profile.json` into a public repository, in any folder:
+
+```json
+{
+  "name": "Bun",
+  "description": "Bun, the JavaScript runtime",
+  "base": "myoung34/github-runner:latest",
+  "apt": ["ca-certificates", "curl", "unzip"],
+  "setup": [
+    "export BUN_INSTALL=/opt/bun",
+    "curl -fsSL https://bun.sh/install | bash"
+  ],
+  "env": { "PATH": "/opt/bun/bin:$PATH" },
+  "verify": "bun --version"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Required. Up to 80 characters; the profile's id is made from it. |
+| `description` | Up to 500 characters. |
+| `base` | The image it builds on. Leave it out for the runner image of the settings. |
+| `apt` | Debian/Ubuntu packages, up to 200. |
+| `setup` | Shell commands, run as root. The entries are the lines of **one** bash script (`-e -o pipefail`), so an `export` or `cd` also counts for the next entry. 8 KB in total. |
+| `env` | Variables of the image, up to 100. A `PATH` must contain `$PATH`; elsewhere `$` is a plain character. |
+| `verify` | Shell commands run last, up to 2 KB: when they fail, the build fails. |
+
+The file may have 64 KB. Unknown fields, invisible characters and anything the limits above exclude are refused.
+
+**Importing runs a stranger's commands as root in a Docker build on your server.** So the web UI first shows the whole
+file; the import is bound to the SHA-256 of what was shown and is refused when the file has changed since. The profile
+keeps its source and checksum. It is never built by itself, not even for a waiting job, until you press *Build now* once.
+
+To get a profile into the recommended list, add it to `profiles/index.json` with a pull request (`repo` and `path`, or
+`preset` for a built-in one).
 
 ## Build
 

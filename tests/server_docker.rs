@@ -21,7 +21,9 @@ case "$*" in
   "image inspect --format {{.Config.User}} "*) [ -e pulled ] || { echo "No such image" >&2; exit 1; }; echo runner ;;
   "image inspect --format {{.Id}} "*) grep -q "^$last|" images && echo "sha256:1" ;;
   "image rm "*) grep -v "^$last|" images > i; mv i images ;;
+  "pull ghcr.io/"*) [ -e prebuilt ] || { echo "denied" >&2; exit 1; }; echo "Pulling $last" ;;
   "pull "*) echo "Pulling $last"; touch pulled ;;
+  "tag "*) echo "$last|2026-12-29 10:00:00 +0000 UTC" >> images ;;
   "build "*)
     cat > dockerfile
     echo "Step 1/3 : FROM x"
@@ -49,6 +51,12 @@ case "$*" in
   *"/actions/runs?status=in_progress"*) echo '{"workflow_runs":[]}' ;;
   *"registration-token"*) echo '{"token":"SECRETREGISTRATION"}' ;;
   *"/actions/runners?"*) echo '{"runners":[]}' ;;
+  "api -X GET search/code "*) printf '%s\n' "$*" > "$S/search"
+    [ -e "$S/limit" ] && { echo "HTTP 429 with ghp_abcdefghijklmnop0123456789" >&2; exit 1; }
+    echo '{"items":[{"path":"ci/runner-manager-profile.json","repository":{"full_name":"some/one","description":"<b>x</b>"}}]}' ;;
+  "api -X GET repos/some/one/contents/ci/runner-manager-profile.json "*)
+    echo "{\"type\":\"file\",\"size\":$(stat -c %s "$S/shared"),\"encoding\":\"base64\",\"content\":\"$(base64 -w0 "$S/shared")\"}" ;;
+  *"/contents/"*) echo "HTTP 404" >&2; exit 1 ;;
   *) echo '{}' ;;
 esac
 "#;
@@ -168,6 +176,11 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
     assert!(log.contains("Pulling myoung34/github-runner:latest") && log.contains("Step 1/3"), "{log}");
     assert!(log.contains("GH_TOKEN=***") && !log.contains("ghp_"), "{log}");
     assert_eq!(s.calls("build"), [format!("build -t {image} -")]);
+    // CI has no ready image of this recipe: only then it is built here
+    let ready = image.replace("rm-profile-", "ghcr.io/jonathansigg/runner-manager-profile-");
+    if cfg!(target_arch = "x86_64") {
+        assert_eq!(s.calls("pull")[0], format!("pull {ready}"));
+    }
     let d = s.file("dockerfile");
     assert!(d.starts_with("FROM myoung34/github-runner:latest\nUSER root\n") && d.ends_with("USER runner\n"), "{d}");
     assert!(d.contains("deb.nodesource.com") && d.contains("node -v && npm -v && pnpm -v"));
@@ -266,4 +279,78 @@ fn a_failed_build_is_shown_and_starts_nothing() {
     s.until("the new image is ready", || status(&s)["state"] == "ready");
     assert_ne!(status(&s)["image"], old);
     s.until("the old image is removed", || s.calls("image rm") == [format!("image rm {}", old.as_str().unwrap())]);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn takes_the_ready_image_of_a_preset() {
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    assert_eq!(s.post("/api/config", config("go")).0, 200);
+    s.until("a runner starts", || !s.calls("run -d").is_empty());
+    let image = s.state()["profiles"]["status"]["go"]["image"].as_str().unwrap().to_string();
+    let ready = image.replace("rm-profile-", "ghcr.io/jonathansigg/runner-manager-profile-");
+    assert_eq!((s.calls("pull"), s.calls("tag")), (vec![format!("pull {ready}")], vec![format!("tag {ready} {image}")]));
+    assert_eq!(s.calls("image rm"), [format!("image rm {ready}")]);
+    assert!(s.calls("build").is_empty() && s.calls("run -d")[0].ends_with(&image));
+    // the button still builds here, from the newest base
+    s.post("/api/profile/build", json!({ "id": "go" }));
+    s.until("a build", || s.calls("build").iter().any(|b| b.ends_with("--no-cache -")));
+}
+
+#[test]
+fn an_imported_profile_is_shown_first_and_built_by_hand_only() {
+    let s = Server::start(config("base"));
+    const SHARED: &str = r#"{"name":"Zig","setup":["echo <script>"],"verify":"zig version"}"#;
+    let place = "repo=some/one&path=ci/runner-manager-profile.json";
+    s.write("shared", SHARED);
+
+    let (code, r) = s.http("GET", "/api/profiles/search?q=bun+%27%3B%20x", "");
+    assert_eq!((code, &r["error"], r["results"].as_array().unwrap().len()), (200, &json!(""), 1), "{r}");
+    assert_eq!((&r["results"][0]["repo"], &r["results"][0]["from"]), (&json!("some/one"), &json!("github")));
+    assert!(s.file("search").contains("-f q=filename:runner-manager-profile.json bun '; x -f"), "{}", s.file("search"));
+    // the curated list is there even when GitHub's search is not
+    s.write("limit", "");
+    let r = s.http("GET", "/api/profiles/search?q=bun", "").1;
+    assert_eq!((&r["results"][0]["name"], &r["results"][0]["from"]), (&json!("Bun"), &json!("index")));
+    assert!(r["error"].as_str().unwrap().contains("429") && !r["error"].as_str().unwrap().contains("ghp_"), "{r}");
+
+    let (code, v) = s.http("GET", &format!("/api/profiles/preview?{place}"), "");
+    assert_eq!((code, v["content"].as_str(), v["profile"]["setup"].as_str()), (200, Some(SHARED), Some("echo <script>")), "{v}");
+    assert!(v["dockerfile"].as_str().unwrap().contains("zig version"));
+    assert_eq!(s.state()["config"]["profiles"].as_object().unwrap().len(), 1);
+    let import = |sha: &Value| s.post("/api/profiles/import", json!({ "repo": "some/one", "path": "ci/runner-manager-profile.json", "sha256": sha }));
+
+    // changed since: refused
+    s.write("shared", &SHARED.replace("echo", "evil"));
+    let (code, e) = import(&v["sha256"]);
+    assert!(code == 409 && e["error"].as_str().unwrap().contains("changed"), "{e}");
+    assert_eq!(import(&Value::Null).0, 400);
+    // too large or wrong: not even shown
+    for bad in [format!("{SHARED}{}", " ".repeat(70_000)), "{}".into()] {
+        s.write("shared", &bad);
+        assert_eq!(s.http("GET", &format!("/api/profiles/preview?{place}"), "").0, 400);
+        assert_eq!(import(&v["sha256"]).0, if bad.len() > 2 { 400 } else { 409 });
+    }
+    assert_eq!(s.state()["config"]["profiles"].as_object().unwrap().len(), 1);
+
+    s.write("shared", SHARED);
+    assert_eq!(import(&v["sha256"]), (200, json!({ "ok": true, "id": "zig" })));
+    let mut c = s.state()["config"].clone();
+    let source = &c["profiles"]["zig"]["source"];
+    assert_eq!((&source["repo"], &source["path"], &source["sha256"]), (&json!("some/one"), &json!("ci/runner-manager-profile.json"), &v["sha256"]));
+
+    // a waiting job of a target that uses it starts no build
+    c["scope_settings"]["O/App"]["profile"] = json!("zig");
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.until("the target says why", || s.state()["errors"]["O/App"].as_str().is_some_and(|e| e.contains("Build now")));
+    s.post("/api/refresh", json!({}));
+    let looks = s.calls("ps ").len();
+    s.until("another look", || s.calls("ps ").len() > looks + 1 || { s.post("/api/refresh", json!({})); false });
+    assert!(s.calls("build").is_empty());
+    // the button does, and from then on it is like any other
+    assert_eq!(s.post("/api/profile/build", json!({ "id": "zig" })).0, 200);
+    s.until("it is built", || s.state()["profiles"]["status"]["zig"]["state"] == "ready");
+    assert!(s.file("dockerfile").contains("echo <script>"));
+    assert_eq!(s.state()["config"]["profiles"]["zig"]["source"]["approved"], true);
 }

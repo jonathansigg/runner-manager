@@ -1,0 +1,11 @@
+{
+  "profiles": [
+    { "name": "Bun", "description": "Bun, the JavaScript runtime and package manager", "repo": "jonathansigg/runner-manager", "path": "profiles/bun/runner-manager-profile.json" },
+    { "name": "Deno", "description": "Deno, the JavaScript and TypeScript runtime", "repo": "jonathansigg/runner-manager", "path": "profiles/deno/runner-manager-profile.json" },
+    { "name": "Python uv", "description": "uv, the fast Python package and version manager", "repo": "jonathansigg/runner-manager", "path": "profiles/uv/runner-manager-profile.json" },
+    { "name": "Go", "description": "Go, git, build tools", "preset": "go" },
+    { "name": "Java", "description": "JDK 21, Maven, Gradle", "preset": "java" },
+    { "name": "Android", "description": "Android SDK, JDK 21", "preset": "android" },
+    { "name": "Playwright", "description": "Node.js, Playwright, Chromium, Firefox, WebKit", "preset": "playwright" }
+  ]
+}

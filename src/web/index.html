@@ -501,6 +501,15 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .card .right{margin-left:auto;display:flex;gap:2px}.card .right .quiet{min-height:32px;padding:0 9px}
 .card.edit{gap:16px;background:var(--glass);border-color:color-mix(in srgb,var(--teal) 45%,transparent)}
 .card .savebar{margin-top:0;padding-bottom:0}
+.card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:11px 14px;gap:4px;background:var(--glass)}.hits .card .right{align-items:center}
+.card .src{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}.card .src:hover{text-decoration:underline}
+/* import: the whole file, nothing folded away that will run */
+#w_import{--w:820px;--h:900px}#w_import .body{flex:1;display:flex;gap:18px}#w_import .body>*{flex:none}#w_import .sect{margin-top:0}
+#w_import h3{margin:0 0 7px;font-size:14.5px}#w_import h3 .dim{font-weight:500}#w_import pre.scroll{max-height:none}#w_import .blog pre.scroll{max-height:320px}
+#w_import code{font:500 12.5px/1.5 var(--mono);overflow-wrap:anywhere}#w_import .caution{margin-top:0}#w_import .caution b{font-weight:650}
+.code{margin:0;padding:11px 13px;border-radius:11px;background:#050e14;color:#c9dde4;font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark}
+.okbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:13px 22px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.okbar label{display:flex;align-items:center;gap:10px;flex:1 1 280px;font-weight:550;font-size:14px;cursor:pointer}.okbar .msg{flex:1 0 100%;margin:0}.okbar .msg:empty{display:none}
 /* cache: how full */
 .fill{display:grid;gap:5px;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
 .fill s{display:block;height:9px;border-radius:9px;overflow:hidden;background:var(--well);box-shadow:inset 0 1px 3px var(--shade),0 0 0 1px var(--line)}
@@ -699,17 +708,29 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 <dialog class="win" id="w_profiles" aria-labelledby="h_profiles">
   <header><h2 id="h_profiles" data-t="profiles"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
   <div class="body sheet"><p class="dim" data-t="profilesHelp"></p>
-    <div class="row" style="margin-top:18px"><h3 data-t="customs"></h3><button class="btn" id="pf_new" type="button" style="margin-left:auto"><svg class="i"><use href="#i-plus"/></svg><span data-t="newProfile"></span></button></div>
+    <div class="row" style="margin-top:18px"><h3 data-t="customs" style="margin-right:auto"></h3><button class="btn" id="pf_find" type="button" aria-expanded="false" aria-controls="pf_online"><svg class="i"><use href="#i-search"/></svg><span data-t="findOnline"></span></button><button class="btn" id="pf_new" type="button"><svg class="i"><use href="#i-plus"/></svg><span data-t="newProfile"></span></button></div>
+    <section class="card edit" id="pf_online" data-l="findOnline" hidden style="margin-top:12px"><div class="row"><h3 data-t="findOnline"></h3><button class="quiet" id="on_close" type="button" data-l="close" style="margin-left:auto"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <p class="dim small" data-t="onHelp"></p>
+      <form class="inline" id="on_form"><input id="f_online" type="search" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="off" data-l="onPh"><button class="btn prime" id="on_go" data-t="search"></button></form>
+      <p class="msg" id="on_msg" role="status"></p><div class="hits" id="on_hits"></div></section>
     <form class="card edit" id="pf_form" novalidate hidden style="margin-top:12px"><h3 id="pf_title"></h3>
       <div class="duo2"><div class="field"><label for="pf_label" data-t="name"></label><input id="pf_label" maxlength="80" autocomplete="off"></div>
         <div class="field"><label for="pf_id" data-t="pfId"></label><input id="pf_id" maxlength="40" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
         <div class="field"><label for="pf_base" data-t="pfBase"></label><input id="pf_base" spellcheck="false" autocapitalize="off" autocomplete="off"></div></div>
+      <div class="field"><label for="pf_desc" data-t="pfDesc"></label><input id="pf_desc" maxlength="500" autocomplete="off"></div>
       <div class="field"><label for="pf_apt" data-t="pfApt"></label><textarea class="scroll area" id="pf_apt" spellcheck="false" autocapitalize="off" placeholder="libssl-dev, cmake"></textarea></div>
       <div class="field"><label for="pf_setup" data-t="pfSetup"></label><textarea class="scroll" id="pf_setup" spellcheck="false" autocapitalize="off" placeholder="curl -fsSL https://bun.sh/install | bash"></textarea></div>
       <div class="field"><label for="pf_env" data-t="pfEnv"></label><textarea class="scroll area" id="pf_env" spellcheck="false" autocapitalize="off" placeholder="PATH=/root/.bun/bin:$PATH"></textarea></div>
+      <div class="field"><label for="pf_verify" data-t="pfVerify"></label><textarea class="scroll area" id="pf_verify" spellcheck="false" autocapitalize="off" placeholder="bun --version"></textarea></div>
       <div class="savebar"><button class="btn prime" id="pf_save" data-t="save"></button><button class="quiet" id="pf_cancel" type="button" data-t="cancel"></button><span class="msg" id="pf_msg" role="status"></span></div></form>
     <div class="cards" id="pf_own"></div><p class="dim" id="pf_none" data-t="noCustoms" style="margin-bottom:22px"></p>
     <h3 data-t="presets"></h3><div class="cards" id="pf_presets"></div></div>
+</dialog>
+
+<dialog class="win" id="w_import" aria-labelledby="h_import">
+  <header><h2 id="h_import"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body sheet scroll" id="im_body" tabindex="0" data-l="imAll"></div>
+  <div class="okbar"><p class="msg bad" id="im_msg" role="alert"></p><label for="im_ok"><input id="im_ok" type="checkbox"><span data-t="imOk"></span></label><button class="btn" id="im_no" type="button" data-t="cancel"></button><button class="btn danger" id="im_yes" type="button" data-t="imYes" disabled></button></div>
 </dialog>
 
 <dialog class="win" id="w_caches" aria-labelledby="h_caches">
@@ -811,7 +832,12 @@ const T = {
     menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
     profiles:"Profile",profile:"Profil",profileLabel:"Was in den Runnern installiert ist",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welches Profil ein Ziel nutzt, stellst du beim Ziel ein.",
     presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt.",
-    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm"},
+    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Socket in den Runnern (Einstellungen)",playwright:"Node.js LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
+    copyEdit:"Kopieren & bearbeiten",copyOf:n => n + " (Kopie)",pfDesc:"Beschreibung (optional)",pfVerify:"Prüfbefehl am Ende des Builds (optional)",dockerfile:"Dockerfile",loadingS:"Wird geladen …",
+    findOnline:"Online suchen",onPh:"Zum Beispiel bun oder terraform",onHelp:"Sucht auf GitHub nach Dateien namens runner-manager-profile.json und in der Liste dieses Projekts. Vor dem Import siehst du den ganzen Inhalt.",onNone:"Nichts gefunden.",onFail:e => "Die GitHub-Suche ging nicht: " + e,view:"Ansehen",viewT:n => "Ansehen: " + n,isPreset:"Vorlage",curated:"empfohlen",
+    imTitle:n => n + " importieren?",imAll:"Inhalt der Datei",imWarn:"Fremde Befehle mit Root-Rechten",imWarnText:"Beim Bauen laufen die Befehle unten als root in einem Docker-Build auf deinem Server, mit Zugriff aufs Netz. Danach laufen deine Jobs in diesem Image. Importiere nur, was du ganz gelesen hast und verstehst.",
+    imBase:"Basis-Image",imUsual:"das normale Runner-Image",imSetup:"Befehle beim Bauen, als root",imVerify:"Prüfbefehl, als root",imEnv:"Umgebungsvariablen",imRaw:"Datei, wie sie auf GitHub steht",imNothing:"keine",imFrom:"Quelle",imOk:"Ich habe alles gelesen und vertraue der Quelle.",imYes:"Importieren, noch nicht bauen",imDone:n => `${n} importiert. Gebaut wird erst, wenn du „Jetzt bauen“ drückst.`,imChanged:"Die Datei hat sich seit der Vorschau geändert. Das hier ist der neue Inhalt, bitte noch einmal lesen.",
+    srcFrom:"Importiert aus ",srcEdited:", danach geändert",srcWait:"Wird erst gebaut, wenn du „Jetzt bauen“ drückst, auch wenn schon Jobs warten.",
     st:{none:"noch nicht gebaut",building:"wird gebaut",ready:"bereit",error:"Fehler"},builtAt:t => "gebaut vor " + t,rebuild:"Neu bauen",buildNow:"Jetzt bauen",buildLog:"Build-Protokoll",usedBy:n => n === 1 ? "von 1 Ziel genutzt" : `von ${n} Zielen genutzt`,
     apt:"Pakete",basedOn:i => "basiert auf " + i,hasSetup:"eigene Befehle",envN:n => n === 1 ? "1 Variable" : n + " Variablen",nothingMore:"Nichts zusätzlich",baseHint:"Kein Node, Rust oder Python vorinstalliert.",takeNode:"Node + pnpm wählen",ownImage:"Das eigene Runner-Image dieses Ziels ist die Grundlage für das Profil.",
     pfId:"ID",pfBase:"Basis-Image (optional)",pfApt:"Pakete (apt), mit Komma oder je Zeile",pfSetup:"Befehle beim Bauen, laufen als root",pfEnv:"Umgebungsvariablen, NAME=Wert je Zeile",badId:"ID: nur a-z, 0-9 und Bindestriche, nicht am Anfang oder Ende.",takenId:i => `Die ID ${i} ist schon vergeben.`,badEnv:l => "Keine gültige Zeile NAME=Wert: " + l,
@@ -860,7 +886,12 @@ const T = {
     menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
     profiles:"Profiles",profile:"Profile",profileLabel:"What is installed in the runners",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profile of a target in the settings of that target.",
     presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it any more.",
-    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm"},
+    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker socket in the runners (settings)",playwright:"Node.js LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
+    copyEdit:"Copy & edit",copyOf:n => n + " (copy)",pfDesc:"Description (optional)",pfVerify:"Check at the end of the build (optional)",dockerfile:"Dockerfile",loadingS:"Loading …",
+    findOnline:"Search online",onPh:"For example bun or terraform",onHelp:"Searches GitHub for files named runner-manager-profile.json, and this project's own list. You see the whole content before you import anything.",onNone:"Nothing found.",onFail:e => "The GitHub search did not work: " + e,view:"View",viewT:n => "View: " + n,isPreset:"preset",curated:"recommended",
+    imTitle:n => `Import ${n}?`,imAll:"Content of the file",imWarn:"Commands of a stranger, with root rights",imWarnText:"Building runs the commands below as root in a Docker build on your server, with network access. After that your jobs run in this image. Import only what you have read completely and understand.",
+    imBase:"Base image",imUsual:"the usual runner image",imSetup:"Commands while building, as root",imVerify:"Check, as root",imEnv:"Environment variables",imRaw:"The file as it is on GitHub",imNothing:"none",imFrom:"Source",imOk:"I have read everything and trust the source.",imYes:"Import, do not build yet",imDone:n => `${n} imported. It is built once you press “Build now”.`,imChanged:"The file changed since the preview. This is the new content, please read it again.",
+    srcFrom:"Imported from ",srcEdited:", changed since",srcWait:"It is only built once you press “Build now”, even when jobs are waiting.",
     st:{none:"not built yet",building:"building",ready:"ready",error:"error"},builtAt:t => `built ${t} ago`,rebuild:"Rebuild",buildNow:"Build now",buildLog:"Build log",usedBy:n => n === 1 ? "used by 1 target" : `used by ${n} targets`,
     apt:"Packages",basedOn:i => "based on " + i,hasSetup:"own commands",envN:n => n === 1 ? "1 variable" : n + " variables",nothingMore:"Nothing added",baseHint:"No Node, Rust or Python preinstalled.",takeNode:"Choose Node + pnpm",ownImage:"The custom runner image of this target is what the profile builds on.",
     pfId:"ID",pfBase:"Base image (optional)",pfApt:"Packages (apt), comma or one per line",pfSetup:"Commands while building, run as root",pfEnv:"Environment variables, one NAME=value per line",badId:"ID: only a-z, 0-9 and dashes, no dash at the start or end.",takenId:i => `The ID ${i} is already taken.`,badEnv:l => "Not a valid NAME=value line: " + l,
@@ -915,11 +946,12 @@ document.querySelectorAll("[data-t]").forEach(e => { e.textContent = L[e.dataset
 document.querySelectorAll("[data-l]").forEach(e => { e.setAttribute("aria-label", L[e.dataset.l]); });
 $("f_search").placeholder = L.searchPh;
 $("f_token").placeholder = L.token;
+$("f_online").placeholder = L.onPh;
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method:"POST", headers:{"X-Requested-With":"runner-manager","Content-Type":"application/json"}, body:JSON.stringify(body)});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status);
+  if (!r.ok || j.error && !path.startsWith("/api/profiles/search")) throw Object.assign(new Error(j.error || "HTTP " + r.status), {status:r.status});
   return j;
 }
 let toastTimer;
@@ -1613,7 +1645,8 @@ const usedBy = id => cfg.scopes.filter(s => (own(s.path).profile || BASE) === id
 function profileText(id) {
   const p = presets().find(x => x.id === id), c = customs()[id]; if (p) return L.presetD[id] || p.description;
   if (!c) return ""; const env = Object.keys(c.env || {}).length, apt = c.apt || [];
-  return [c.base && L.basedOn(c.base), apt.length && L.apt + ": " + apt.join(", "), (c.setup || "").trim() && L.hasSetup, env && L.envN(env)].filter(Boolean).join("; ") || L.nothingMore;
+  const more = [c.base && L.basedOn(c.base), apt.length && L.apt + ": " + apt.join(", "), (c.setup || "").trim() && L.hasSetup, env && L.envN(env)].filter(Boolean).join("; ");
+  return c.description ? c.description + (more ? " (" + more + ")" : "") : more || L.nothingMore;
 }
 /** Description, state of the image, rebuild button and build log of a profile; `update` again after every poll. */
 function profileInfo() {
@@ -1640,6 +1673,14 @@ function fillProfiles(sel) {
   const group = (label, xs) => { const g = el("optgroup"); g.label = label; g.append(...xs.map(opt)); return g; };
   sel.replaceChildren(...(mine.length ? [group(L.presets, list.filter(x => !x[2])), group(L.customs, mine)] : list.map(opt))); sel.value = v;
 }
+/** The generated Dockerfile, read-only; loaded when it is opened, and again when the recipe is another one. */
+function dockerfileView(id) {
+  const pre = el("pre", "scroll"), root = el("details", "blog", el("summary", "", L.dockerfile), pre); let shown = ""; pre.tabIndex = 0; pre.setAttribute("aria-label", L.dockerfile);
+  const image = () => (statusOf(id) || {}).image || "", load = () => { const now = image(); shown = now; if (!pre.textContent) text(pre, L.loadingS); detail(id).then(d => { if (shown === now) text(pre, d.dockerfile); }).catch(e => { shown = ""; text(pre, e.message); }); };
+  root.addEventListener("toggle", () => { if (root.open && shown !== image()) load(); });
+  return {root, update:() => { if (root.open && shown && shown !== image()) load(); }};
+}
+const detail = id => api("/api/profiles/detail?id=" + encodeURIComponent(id));
 const cards = new Map();
 function makeCard(id, custom) {
   const c = {name:el("span", "name"), used:el("span", "dim small"), info:profileInfo()}, right = el("span", "right"); c.msg = el("p", "msg bad"); c.msg.setAttribute("role", "alert");
@@ -1650,23 +1691,36 @@ function makeCard(id, custom) {
       if (!await ask(L.delQ(profileName(id)), L.delText, L.del)) return; del.disabled = true; text(c.msg, "");
       saveConfig(x => { delete x.profiles[id]; }).catch(e => text(c.msg, e.message)).finally(() => { del.disabled = false; });
     });
-  }
-  c.root = el("article", "card", el("div", "row", c.name, el("code", "", id), c.used, right), c.info.root, c.msg); c.root.dataset.id = id; return c;
+  } else if (id !== BASE) right.append(copyButton(id, e => text(c.msg, e.message)));
+  c.src = el("p", "dim small"); c.src.hidden = true; if (id !== BASE) c.file = dockerfileView(id);
+  c.root = el("article", "card", el("div", "row", c.name, el("code", "", id), c.used, right), c.src, c.info.root, c.file && c.file.root, c.msg); c.root.dataset.id = id; return c;
 }
 function renderProfiles() {
   const ids = [...presets().map(p => p.id), ...Object.keys(customs())]; cards.forEach((c, id) => { if (!ids.includes(id)) cards.delete(id); });
   ids.forEach(id => {
     const custom = id in customs(); if (!cards.has(id)) cards.set(id, makeCard(id, custom)); const c = cards.get(id), n = usedBy(id);
-    text(c.name, profileName(id)); text(c.used, n.length ? L.usedBy(n.length) : ""); c.used.title = n.join(", "); c.info.update(id); if (!n.length) text(c.msg, "");
+    text(c.name, profileName(id)); text(c.used, n.length ? L.usedBy(n.length) : ""); c.used.title = n.join(", "); c.info.update(id); if (c.file) c.file.update(); if (!n.length && custom) text(c.msg, ""); renderSource(c, custom && customs()[id].source);
   });
   const mine = Object.keys(customs()); arrange($("pf_presets"), presets().map(p => cards.get(p.id).root)); arrange($("pf_own"), mine.filter(id => id !== pf.id).map(id => cards.get(id).root)); $("pf_none").hidden = mine.length > 0 || !$("pf_form").hidden;
   $("pf_base").placeholder = cfg.image;
 }
-const pf = {id:null, typed:false}, slug = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
-/** Opens the form for a new profile, or for the one with this id. */
-function editProfile(id) {
-  const p = id && customs()[id] || {}; pf.id = id || null; pf.typed = !!id; say($("pf_msg"), "", "");
-  $("pf_label").value = p.label || ""; $("pf_id").value = id || ""; $("pf_id").readOnly = !!id; $("pf_base").value = p.base || ""; $("pf_apt").value = (p.apt || []).join("\n"); $("pf_setup").value = p.setup || ""; $("pf_env").value = Object.entries(p.env || {}).map(([k, v]) => k + "=" + v).join("\n");
+function renderSource(c, src) {
+  const sig = JSON.stringify(src || null); if (c.srcSig === sig) return; c.srcSig = sig; c.src.hidden = !src; if (!src) return;
+  const a = link(src.repo + "/" + src.path, "https://github.com/" + src.repo + "/blob/HEAD/" + src.path.split("/").map(encodeURIComponent).join("/")); a.classList.add("src"); a.title = "sha256 " + src.sha256;
+  c.src.replaceChildren(L.srcFrom, a, (src.edited ? L.srcEdited : "") + ". ", ...(src.approved ? [] : [el("span", "", L.srcWait)]));
+}
+const taken = id => id in customs() || presets().some(p => p.id === id), freeId = id => { let i = id, n = 2; while (taken(i)) i = id.slice(0, 36) + "-" + n++; return i; };
+/** A preset cannot be changed: this opens the form with a copy of it. */
+function copyButton(id, fail) {
+  const b = button("quiet", icon("copy"), L.copyEdit); b.setAttribute("aria-label", L.copyEdit + ": " + profileName(id));
+  b.addEventListener("click", () => { b.disabled = true; detail(id).then(d => editProfile(null, Object.assign(d.profile, {label:L.copyOf(profileName(id)), description:profileText(id)}), freeId(slug(id + "-custom")))).catch(fail).finally(() => { b.disabled = false; }); });
+  return b;
+}
+const pf = {id:null, typed:false, cargo:false}, slug = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+/** Opens the form for a new profile (empty, or a draft with the suggested id), or for the one with this id. */
+function editProfile(id, draft, newId) {
+  const p = draft || id && customs()[id] || {}; pf.id = id || null; pf.typed = !!(id || newId); pf.cargo = !!p.cargo_target; showOnline(false); say($("pf_msg"), "", "");
+  $("pf_label").value = p.label || ""; $("pf_id").value = id || newId || ""; $("pf_desc").value = p.description || ""; $("pf_verify").value = p.verify || ""; $("pf_id").readOnly = !!id; $("pf_base").value = p.base || ""; $("pf_apt").value = (p.apt || []).join("\n"); $("pf_setup").value = p.setup || ""; $("pf_env").value = Object.entries(p.env || {}).map(([k, v]) => k + "=" + v).join("\n");
   text($("pf_title"), id ? L.editT(profileName(id)) : L.newProfile); $("pf_form").hidden = false; $("pf_new").hidden = true; renderProfiles(); $("pf_form").scrollIntoView({block:"nearest"}); $("pf_label").focus({preventScroll:true});
 }
 function closeProfile() { pf.id = null; $("pf_form").hidden = true; $("pf_new").hidden = false; renderProfiles(); $("pf_new").focus({preventScroll:true}); }
@@ -1675,10 +1729,68 @@ $("pf_label").addEventListener("input", () => { if (!pf.typed) $("pf_id").value 
 $("pf_form").addEventListener("submit", e => {
   e.preventDefault(); const bad = (t, id) => { say($("pf_msg"), t, "bad"); $(id).focus(); }, id = $("pf_id").value.trim(), env = {};
   if (!id) return bad(L.required(L.pfId), "pf_id"); if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)) return bad(L.badId, "pf_id");
-  if (!pf.id && (id in customs() || presets().some(p => p.id === id))) return bad(L.takenId(id), "pf_id");
+  if (!pf.id && taken(id)) return bad(L.takenId(id), "pf_id");
   for (const l of $("pf_env").value.split("\n").map(x => x.replace(/\r$/, "")).filter(x => x.trim())) { const m = /^\s*([A-Za-z_]\w*)\s*=(.*)$/.exec(l); if (!m) return bad(L.badEnv(l.trim()), "pf_env"); env[m[1]] = m[2]; }
-  const v = {label:$("pf_label").value.trim() || id, base:$("pf_base").value.trim() || null, apt:[...new Set($("pf_apt").value.split(/[\s,;]+/).filter(Boolean))], setup:$("pf_setup").value, env};
-  submit($("pf_save"), $("pf_msg"), c => { c.profiles = c.profiles || {}; c.profiles[id] = Object.assign({}, c.profiles[id], v); }, () => { closeProfile(); toast(L.saved, "ok"); });
+  const v = {label:$("pf_label").value.trim() || id, base:$("pf_base").value.trim() || null, apt:[...new Set($("pf_apt").value.split(/[\s,;]+/).filter(Boolean))], setup:$("pf_setup").value, env, description:$("pf_desc").value.trim(), verify:$("pf_verify").value, cargo_target:pf.cargo};
+  submit($("pf_save"), $("pf_msg"), c => {
+    c.profiles = c.profiles || {}; const old = c.profiles[id], runs = p => JSON.stringify([p.base || null, p.apt || [], p.setup || "", p.verify || "", Object.entries(p.env || {}).sort()]);
+    c.profiles[id] = Object.assign({}, old, v); if (old && old.source && runs(old) !== runs(v)) c.profiles[id].source = Object.assign({}, old.source, {edited:true});
+  }, () => { closeProfile(); toast(L.saved, "ok"); });
+});
+
+// ---- profiles of others: found on GitHub, shown completely, then imported ----
+function showOnline(on) { $("pf_online").hidden = !on; $("pf_find").setAttribute("aria-expanded", on); $("pf_find").hidden = on; }
+$("pf_find").addEventListener("click", () => { if (!$("pf_form").hidden) closeProfile(); showOnline(true); $("f_online").focus(); if (!$("on_hits").children.length) findOnline(); });
+$("on_close").addEventListener("click", () => { showOnline(false); $("pf_find").focus(); });
+$("on_form").addEventListener("submit", e => { e.preventDefault(); findOnline(); });
+let searches = 0;
+async function findOnline() {
+  const mine = ++searches; say($("on_msg"), L.loadingS, ""); $("on_go").disabled = true;
+  try {
+    const r = await api("/api/profiles/search?q=" + encodeURIComponent($("f_online").value.trim())); if (mine !== searches) return;
+    $("on_hits").replaceChildren(...r.results.map(hit)); say($("on_msg"), r.error ? L.onFail(r.error) : r.results.length ? "" : L.onNone, r.error ? "warn" : "");
+  } catch (e) { if (mine === searches) say($("on_msg"), e.message, "bad"); }
+  if (mine === searches) $("on_go").disabled = false;
+}
+/** A search result. All of it is a stranger's text. */
+function hit(r) {
+  const fail = e => say($("on_msg"), e.message, "bad"), right = el("span", "right"), tag = r.from === "preset" ? L.isPreset : r.from === "index" ? L.curated : "";
+  if (r.from === "preset") right.append(copyButton(r.preset, fail));
+  else { const b = button("quiet", icon("search"), L.view); b.setAttribute("aria-label", L.viewT(r.name)); b.addEventListener("click", () => { b.disabled = true; say($("on_msg"), "", ""); openImport(r.repo, r.path).catch(fail).finally(() => { b.disabled = false; }); }); right.append(b); }
+  const from = r.repo && link(r.repo + "/" + r.path, r.url); if (from) from.classList.add("src", "small");
+  return el("article", "card", el("div", "row", el("span", "name", r.name), tag && el("span", "pill plain", tag), right), r.description && el("p", "dim small", r.description), from || null);
+}
+let im = null;
+async function openImport(repo, path, note) {
+  const v = await api("/api/profiles/preview?repo=" + encodeURIComponent(repo) + "&path=" + encodeURIComponent(path)); im = v; const p = v.profile;
+  const part = (title, ...kids) => el("section", "", el("h3", "", title), ...kids), code = t => el("pre", "code", t), none = () => el("p", "dim small", L.imNothing), fold = (t, content) => { const pre = el("pre", "scroll", content); pre.tabIndex = 0; pre.setAttribute("aria-label", t); return el("details", "blog", el("summary", "", t), pre); };
+  const env = Object.entries(p.env || {}), src = link(v.repo + "/" + v.path, v.url); src.classList.add("src");
+  text($("h_import"), L.imTitle(p.label)); text($("im_msg"), note || "");
+  $("im_body").replaceChildren(
+    el("div", "caution", el("div", "", el("b", "", L.imWarn), el("p", "", L.imWarnText))),
+    part(L.imFrom, el("p", "card", src, el("code", "", "sha256 " + v.sha256))),
+    ...(p.description ? [el("p", "dim", p.description)] : []),
+    part(L.imBase, p.base ? code(p.base) : el("p", "dim small", L.imUsual)),
+    part(L.apt + (p.apt.length ? " (" + p.apt.length + ")" : ""), p.apt.length ? code(p.apt.join(" ")) : none()),
+    part(L.imSetup, p.setup.trim() ? code(p.setup) : none()),
+    part(L.imEnv, env.length ? code(env.map(([k, x]) => k + "=" + x).join("\n")) : none()),
+    part(L.imVerify, p.verify.trim() ? code(p.verify) : none()),
+    el("div", "sect", fold(L.imRaw, v.content), fold(L.dockerfile, v.dockerfile)));
+  $("im_ok").checked = false; $("im_yes").disabled = true; if (!$("w_import").open) $("w_import").showModal(); $("im_body").scrollTop = 0;
+}
+$("im_ok").addEventListener("change", () => { $("im_yes").disabled = !$("im_ok").checked; });
+$("im_no").addEventListener("click", () => $("w_import").close());
+$("w_import").addEventListener("close", () => { im = null; });
+$("im_yes").addEventListener("click", async () => {
+  const v = im; if (!v || !$("im_ok").checked) return; $("im_yes").disabled = true; text($("im_msg"), "");
+  try {
+    // after the changes that are on their way: they would overwrite the imported profile
+    await writes; const r = await api("/api/profiles/import", {repo:v.repo, path:v.path, sha256:v.sha256}); epoch++; await load();
+    $("w_import").close(); showOnline(false); toast(L.imDone(v.profile.label), "ok"); const c = cards.get(r.id); if (c) c.root.scrollIntoView({block:"nearest"});
+  } catch (e) {
+    if (im !== v) return; $("im_yes").disabled = false;
+    if (e.status === 409) await openImport(v.repo, v.path, L.imChanged).catch(x => text($("im_msg"), x.message)); else text($("im_msg"), e.message);
+  }
 });
 
 // ---- caches: one volume per target ----

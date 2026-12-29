@@ -259,8 +259,28 @@ impl Config {
     fn cache_env(&self, scope: &str) -> Vec<(&'static str, &'static str)> {
         let id = self.profile_for(scope);
         let own = self.profiles.get(id);
-        let env = caches::env(profiles::preset(id).is_some_and(|p| p.cargo_target));
+        let env = caches::env(profiles::preset(id).map_or(own.is_some_and(|p| p.cargo_target), |p| p.cargo_target));
         env.into_iter().filter(|(k, _)| own.is_none_or(|p| !p.env.contains_key(*k))).collect()
+    }
+
+    /// An update can bring a preset with the id of somebody's own profile: that one gets a new id, with
+    /// its targets. Otherwise the settings would be invalid and lost.
+    fn rename_taken_profiles(&mut self) {
+        let taken: Vec<String> = self.profiles.keys().filter(|id| profiles::preset(id).is_some()).cloned().collect();
+        for id in taken {
+            let Some(mut p) = self.profiles.remove(&id) else { continue };
+            if p.label.is_empty() {
+                p.label = id.clone();
+            }
+            let new = profiles::free_id(&self.profiles, &format!("{id}-custom"));
+            self.scope_settings.values_mut().filter(|s| s.profile.as_deref() == Some(&id)).for_each(|s| s.profile = Some(new.clone()));
+            self.profiles.insert(new, p);
+        }
+    }
+
+    /// Whether the profile of this scope was imported and nobody pressed "Build" yet.
+    fn awaits_approval(&self, scope: &str) -> bool {
+        self.profiles.get(self.profile_for(scope)).is_some_and(Profile::awaits_approval)
     }
 
     /// The runner labels as the runner is configured (without the ones it always has).
@@ -422,9 +442,15 @@ pub(crate) fn write_private(p: &std::path::Path, text: &str) -> Result<(), Strin
 
 fn load_config() -> Config {
     match std::fs::read_to_string(config_path()) {
-        Ok(s) => serde_json::from_str(&s).ok().filter(|c: &Config| c.validate().is_ok()).unwrap_or_default(),
+        Ok(s) => parse_config(&s).unwrap_or_default(),
         Err(_) => Config::from_env(),
     }
+}
+
+fn parse_config(s: &str) -> Option<Config> {
+    let mut c: Config = serde_json::from_str(s).ok()?;
+    c.rename_taken_profiles();
+    c.validate().is_ok().then_some(c)
 }
 
 fn save_config(c: &Config) -> Result<(), String> {
@@ -683,6 +709,16 @@ pub fn set_config(mut c: Config) -> Result<(), String> {
     shared().cfg = c;
     kick();
     Ok(())
+}
+
+/// Somebody pressed "Build" on an imported profile: from now on it is built like any other.
+pub fn approve_profile(id: &str) -> Result<(), String> {
+    let mut c = config();
+    match c.profiles.get_mut(id).and_then(|p| p.source.as_mut()).filter(|s| !s.approved) {
+        Some(s) => s.approved = true,
+        None => return Ok(()),
+    }
+    set_config(c)
 }
 
 pub fn snapshot() -> Value {
@@ -1382,7 +1418,11 @@ fn tick(mem: &mut Memory) {
     for s in &cfg.scopes {
         let Some(image) = cfg.recipe_for(&s.path).map(|r| r.image()).filter(|i| !profiles::usable(i)) else { continue };
         unbuilt.insert(s.path.clone());
-        let failure = images.clone().err().or_else(|| profiles::failure(&image));
+        let unapproved = || {
+            let t = "importiert, wird erst nach „Jetzt bauen“ gebaut / imported, is built once you press “Build now”";
+            cfg.awaits_approval(&s.path).then(|| t.to_string())
+        };
+        let failure = images.clone().err().or_else(unapproved).or_else(|| profiles::failure(&image));
         if let Some(e) = failure.filter(|_| cfg.enabled_for(&s.path)) {
             errors.entry(s.path.clone()).or_insert_with(|| format!("Profil {} nicht bereit / profile not ready: {e}", cfg.profile_for(&s.path)));
         }
@@ -1424,7 +1464,7 @@ fn tick(mem: &mut Memory) {
                 }
             }
             Action::Build { scope } => {
-                if let Some(r) = cfg.recipe_for(scope) {
+                if let Some(r) = cfg.recipe_for(scope).filter(|_| !cfg.awaits_approval(scope)) {
                     profiles::request(&r, false);
                 }
             }
@@ -1931,6 +1971,11 @@ mod tests {
         assert!(has(c("rust", None), "CARGO_TARGET_DIR") && !has(c("node", None), "CARGO_TARGET_DIR") && !has(cfg(3), "CARGO_TARGET_DIR"));
         assert!(has(cfg(3), "CARGO_HOME") && !has(c("mine", None), "CARGO_HOME") && has(c("mine", None), "PIP_CACHE_DIR"));
 
+        // a copy of a Rust preset too
+        let mut copy = c("mine", None);
+        copy.profiles.get_mut("mine").unwrap().cargo_target = true;
+        assert!(has(copy, "CARGO_TARGET_DIR"));
+
         let c = with(3, "o/a", ScopeSettings { cache_enabled: Some(false), cache_max_gb: Some(2), ..Default::default() });
         assert_eq!((c.cache_enabled_for("o/a"), c.cache_enabled_for("org")), (false, true));
         assert_eq!((c.cache_limit_mb("o/a"), c.cache_limit_mb("org")), (2048, 10240));
@@ -1944,6 +1989,14 @@ mod tests {
         assert!(c.validate().is_ok() && c.profiles.is_empty());
         assert_eq!(c.cache, CacheConfig::default());
         assert_eq!((c.image_for("o/a"), c.recipe_for("o/a")), ("me/own:1", None));
+        // own profiles whose id is a preset's by now
+        let c = parse_config(
+            r#"{"scopes":[{"kind":"repo","path":"o/a"}],"profiles":{"go":{"apt":["jq"]},"go-custom":{}},"scope_settings":{"o/a":{"profile":"go"}}}"#,
+        )
+        .unwrap();
+        assert_eq!((c.profile_for("o/a"), c.profiles["go-custom-2"].label.as_str()), ("go-custom-2", "go"));
+        assert_eq!(c.profiles["go-custom-2"].apt, ["jq"]);
+        assert!(c.profiles.len() == 2 && parse_config("{\"max_runners\":0}").is_none());
         // partial entries
         let c: Config = serde_json::from_str(r#"{"cache":{"max_gb":3},"profiles":{"x":{"apt":["jq"]}}}"#).unwrap();
         assert_eq!((c.cache.max_gb, c.cache.auto_clean, c.profiles["x"].apt.len()), (3, true, 1));
