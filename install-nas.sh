@@ -66,8 +66,18 @@ if ! grep -q '^RM_PORT=.' .env; then
 fi
 PORT=$(grep '^RM_PORT=' .env | tail -1 | cut -d= -f2)
 
-echo "Baue und starte (der erste Build dauert einige Minuten) / building and starting..."
-$DC up -d --build
+# the image tag follows the branch: master -> latest, others -> the branch name with / as -
+if [ "$BRANCH" = master ]; then TAG=latest; else TAG=$(echo "$BRANCH" | tr '/' '-' | tr 'A-Z' 'a-z'); fi
+grep -v '^RM_TAG=' .env > .env.new || true; echo "RM_TAG=$TAG" >> .env.new; mv .env.new .env
+
+echo "Hole das fertige Image / pulling the ready-made image..."
+if $DC pull; then
+  $DC up -d
+else
+  echo "Pull fehlgeschlagen. Ist das Paket privat? Einmalig: GitHub -> Profil -> Packages -> runner-manager -> Package settings -> Change visibility -> Public," >&2
+  echo "oder: docker login ghcr.io -u <user> (Token mit read:packages). Ich baue es stattdessen lokal (dauert einige Minuten) / building locally instead..." >&2
+  $DC up -d --build
+fi
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
 echo "Dort 'Sign in with GitHub' klicken, den Code auf https://github.com/login/device eingeben und Repos wählen / sign in there with the shown code, then pick repositories"

@@ -1,10 +1,11 @@
 name: Docker image
 
-# Publishes ghcr.io/<owner>/runner-manager for the NAS: on a version tag, or by hand.
+# Publishes ghcr.io/<owner>/runner-manager so the NAS only has to pull:
+# every push to master and to claude/** branches (amd64), version tags (amd64 + arm64).
 on:
   push:
-    tags:
-      - "v*"
+    branches: [master, "claude/**"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -28,12 +29,16 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
+            type=ref,event=branch
+            type=sha
             type=semver,pattern={{version}}
-            type=raw,value=latest
+            type=raw,value=latest,enable={{is_default_branch}}
       - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

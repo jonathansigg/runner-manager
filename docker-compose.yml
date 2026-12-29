@@ -4,8 +4,9 @@
 #    repositories that should get runners. No token needed.
 services:
   runner-manager:
-    build: .
-    # image: ghcr.io/jonathansigg/runner-manager:latest   # instead of `build`, once published
+    # CI publishes the image; the NAS only pulls it (`docker compose pull && docker compose up -d`)
+    image: ghcr.io/jonathansigg/runner-manager:${RM_TAG:-latest}
+    build: .                       # fallback: `docker compose up -d --build`
     container_name: runner-manager
     restart: unless-stopped
     ports:

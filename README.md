@@ -78,7 +78,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 
 ```
 cp .env.example .env     # RM_PASSWORD (optional, empty = no login), RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
-docker compose up -d     # then open http://<host>:8080, "Sign in with GitHub", enter the code at
+docker compose pull && docker compose up -d   # CI publishes ghcr.io/jonathansigg/runner-manager; then open http://<host>:8080, "Sign in with GitHub", enter the code at
                          # github.com/login/device and pick the repositories
 ```
 
