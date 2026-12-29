@@ -62,8 +62,9 @@ const NODE_SETUP: &str = "\
 curl -fsSL https://deb.nodesource.com/setup_lts.x | bash -
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs
 command -v corepack || npm install -g corepack
-corepack enable yarn
-npm install -g pnpm
+rm -f /usr/bin/pnpm /usr/bin/pnpx /usr/local/bin/pnpm /usr/local/bin/pnpx
+corepack enable yarn || true
+npm install -g --force pnpm
 rm -rf /var/lib/apt/lists/* /root/.npm";
 const NODE_VERIFY: &str = "node -v && npm -v && pnpm -v";
 
@@ -670,7 +671,7 @@ mod tests {
     #[test]
     fn presets_are_complete() {
         let d = of_preset("node").dockerfile("");
-        for part in ["deb.nodesource.com", "corepack enable", "npm install -g pnpm", "node -v && npm -v && pnpm -v", "build-essential"] {
+        for part in ["deb.nodesource.com", "corepack enable", "npm install -g --force pnpm", "node -v && npm -v && pnpm -v", "build-essential"] {
             assert!(d.contains(part), "{part}");
         }
         assert!(d.lines().last().unwrap().contains("pnpm -v"));
