@@ -263,7 +263,10 @@ input:disabled{opacity:.55;cursor:default}
 .busy .leds i,.busy .bezel u::before{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i,.busy .bezel u:nth-child(2n)::before{animation-delay:-.37s;animation-duration:.61s}
 .error .leds i{animation:blink 1.2s steps(2,jump-none) infinite}
 @keyframes blink{50%{opacity:.2}}
-@keyframes pulse{50%{opacity:.22;box-shadow:0 0 0 var(--led)}}
+/* opacity only: a shadow that changes is painted anew in every frame, and takes the whole page with it */
+@keyframes pulse{50%{opacity:.22}}
+/* nobody sees it: out of view, or behind a window */
+.still :is(.rtab,.leds) i,.still :is(.bezel u,.flow)::before,.asleep .leds i,.asleep :is(.bezel u,.flow)::before{animation-play-state:paused!important}
 /* the display */
 .disp{flex:1;min-width:0;padding:1px 7px;border-radius:4px;display:grid;align-content:space-evenly;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 34%),color-mix(in srgb,var(--led) 13%,#05090c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--led) 34%,#05090c),inset 0 2px 6px rgba(0,0,0,.7);transition:background .3s,box-shadow .3s}
 .disp>*{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;line-height:15px}
@@ -615,6 +618,26 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   .field input,.find input,.seek input,textarea,select,.card input{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* phones, tablets and whoever wants less motion (see `lite`): the same picture, without what has to be computed in
+   every frame of scrolling: no blur of what is behind, no parallax, fewer lights that blink, smaller shadows */
+.lite body::before{bottom:auto;height:100lvh;will-change:transform}
+.lite :is(.panel,.top.stuck),.lite dialog::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}
+.lite dialog::backdrop{background:rgba(4,16,26,.72)}
+.lite .panel{box-shadow:inset 0 1px 0 var(--lip),0 2px 6px -2px var(--shade)}
+.lite .top.stuck{background:color-mix(in srgb,var(--base) 96%,transparent);box-shadow:0 1px 0 var(--line)}
+.lite .room{box-shadow:inset 0 1px 0 var(--lip);transition:none}
+.lite :is(.wall,.rack,.unit,.sign>span),.lite .slot::before,.lite .rack::after{translate:none}
+.lite .rack::before{translate:0 -5px}
+.lite .rack{transition:transform .5s cubic-bezier(.3,.8,.3,1)}.lite .rack.back{filter:none}
+.lite .frame{box-shadow:inset 0 0 0 1px var(--rim),inset 0 2px 0 var(--rim)}
+.lite :is(.racks,.rtabs){-webkit-mask-image:none;mask-image:none}
+.lite :is(.unit,.box,.disp),.lite .gauge s::before{transition:none}
+.lite .busy .bezel u::before,.lite :is(.starting,.busy,.error) .leds i+i,.lite .arrive .box,.lite .ping0 .rack:not(.back) .frame{animation:none}
+.lite .brand img{filter:none}
+.lite dialog{box-shadow:none}
+.lite #events li{content-visibility:auto;contain-intrinsic-size:auto 58px}
+@media(max-width:700px){.lite #hist tr{content-visibility:auto;contain-intrinsic-size:auto 118px}}
 </style>
 </head>
 <body>
@@ -1000,6 +1023,7 @@ const icon = (name, cls) => {
   s.setAttribute("class", "i" + (cls ? " " + cls : "")); s.setAttribute("aria-hidden", "true"); u.setAttribute("href", "#i-" + name); s.append(u); return s;
 };
 const text = (e, t) => { t = String(t); if (e.textContent !== t) e.textContent = t; };
+const attr = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); };
 const button = (cls, ...kids) => { const b = el("button", cls, ...kids); b.type = "button"; return b; };
 const dur = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toLocaleString(LANG, {maximumFractionDigits:1}) + " h" : L.days(Math.round(s / 86400));
 const key = s => s.kind + ":" + s.path;
@@ -1011,6 +1035,11 @@ const born = r => r.started || (r.age_secs == null ? null : S.now - r.age_secs);
 const web = u => /^https:\/\//.test(u || "") ? u : "";
 const link = (t, u) => { if (!web(u)) return el("span", "", t); const a = el("a", "", t); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
 const calm = matchMedia("(prefers-reduced-motion: reduce)"), mouse = matchMedia("(hover: hover)"), phone = matchMedia("(max-width: 700px)");
+/** Whether the effects that cost something in every frame are left out: small and touch screens, less motion wanted, a very weak machine. */
+const LITE = [calm, matchMedia("(max-width: 820px)"), matchMedia("(hover: none) and (pointer: coarse)")];
+let lite = false;
+const setLite = () => { lite = LITE.some(m => m.matches) || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2; document.documentElement.classList.toggle("lite", lite); };
+setLite(); LITE.forEach(m => m.addEventListener("change", setLite));
 function stamp(ts) {
   const d = new Date(ts * 1000), t = el("time", "num", (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString(LANG, {day:"2-digit", month:"2-digit"}) + " ") + d.toLocaleTimeString(LANG, {hour:"2-digit", minute:"2-digit", second:"2-digit"}));
   t.dateTime = d.toISOString(); return t;
@@ -1065,18 +1094,27 @@ function ask(title, body, yes) {
 
 // ---- state: polled, and written one change after the other ----
 let S = null, cfg = null, okSince = 0, offline = false, loginBusy = false;
-let writes = Promise.resolve(), pending = 0, epoch = 0, timer;
+let writes = Promise.resolve(), pending = 0, epoch = 0, timer, etag = "";
+const isOpen = id => $(id).open, setNow = t => { if (t) { S.now = t; skew = t - Date.now() / 1000; } };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 
 async function load() {
   clearTimeout(timer);
-  const mine = epoch;
+  const mine = epoch, had = S;
   try {
-    const s = await api("/api/state");
+    // the logs of the image builds only for the windows that show them
+    const r = await fetch("/api/state" + (isOpen("w_profiles") || isOpen("settings") ? "" : "?logs=0"), S && etag ? {headers:{"If-None-Match":etag}} : {}), same = r.status === 304, s = same ? null : await r.json();
+    if (!r.ok && !same) throw new Error(s.error || "HTTP " + r.status);
     if (offline) { offline = false; $("toast").classList.remove("show"); }
     // an answer from before a change of ours would bring the old settings back for a moment
-    if (mine === epoch && !pending) { S = s; cfg = s.config; skew = s.now - Date.now() / 1000; render(); }
+    if (mine === epoch && !pending) {
+      if (!same) { S = s; cfg = s.config; etag = r.headers.get("ETag") || ""; setNow(s.now); render(); }
+      else if (S === had) { setNow(Number(r.headers.get("X-Now"))); if (dated()) render(); else ages(); }
+    }
   } catch (e) { offline = true; toast(L.offline, "warn", true); }
   clearTimeout(timer);
+  // nobody is looking: the next question comes with the next look at the page
+  if (document.hidden) return;
   const hk = S && S.webhook || {}, cf = hk.cloudflare || {}, soon = ["starting", "stopping"].includes(hk.state) || hk.test && hk.test.running || ["login", "work"].includes(cf.phase);
   timer = setTimeout(load, soon || S && (S.gh_login && S.gh_login.state === "waiting" || Object.values((S.profiles || {}).status || {}).some(x => x.state === "building")) ? 2000 : 4000);
 }
@@ -1089,7 +1127,7 @@ function saveConfig(change) {
     await api("/api/config", next);
     cfg = next;
   });
-  writes = p.catch(() => {}).then(() => { pending--; epoch++; if (S) { S.config = cfg; render(); } if (!pending) load(); });
+  writes = p.catch(() => {}).then(() => { pending--; epoch++; etag = ""; if (S) { S.config = cfg; render(); } if (!pending) load(); });
   return p;
 }
 const own = path => Object.assign({enabled:true, max_runners:null, idle_timeout_secs:null, labels:null, image:null, profile:null, cache_enabled:null, cache_max_gb:null, mount_docker_sock:null}, (cfg.scope_settings || {})[path]);
@@ -1106,17 +1144,26 @@ function render() {
   $("b_logout").hidden = !g.signed_in;
   const line = S.waiting || [], waiting = S.waiting ? line.length : Object.values(queued).reduce((a, b) => a + b, 0), busy = runners.filter(r => r.state === "busy").length;
   text($("headline"), cfg.paused ? busy ? L.hPausedBusy(busy) : L.hPaused : !cfg.scopes.length ? L.hNone : busy ? L.hBusy(busy, waiting) : waiting ? L.hWait(waiting) : L.hQuiet);
-  text($("checked"), S.last_tick ? L.checked(dur(Math.max(0, S.now - S.last_tick))) : L.never);
   const known = new Set(cfg.scopes.map(s => s.path)), errs = Object.entries(S.errors || {}).filter(([k]) => !known.has(k)).map(([k, v]) => k + ": " + v);
   if (!docker.ok && docker.detail) errs.push("Docker: " + docker.detail);
-  $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; }));
+  const sig = errs.join("\n"); if ($("errors").dataset.sig !== sig) { $("errors").dataset.sig = sig; $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; })); }
 
-  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []); renderMenu(); renderProfiles(); renderCaches(); renderHook();
-  $("find").hidden = !g.signed_in;
-  text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("b_add").hidden = !g.signed_in;
+  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderMenu();
   if (!g.signed_in) { avail = null; closePop(); }
-  syncList();
-  fillGlobal(); conHead(); tick();
+  for (const id in WINDOWS) if (isOpen(id)) WINDOWS[id]();
+  conHead(); ages();
+}
+/** What stands in a window is drawn when it opens, and brought up to date as long as it is open. */
+const WINDOWS = {
+  w_targets() { renderOver(S.runners || [], S.queued || {}); const g = S.gh || {}; text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("b_add").hidden = !g.signed_in; },
+  settings() { renderTiles(S.runners || [], S.queued || {}); $("find").hidden = !(S.gh || {}).signed_in; syncList(); fillGlobal(); },
+  w_runners() { renderRunners(S.runners || []); }, w_events() { renderEvents(S.events || []); }, w_profiles() { renderProfiles(); }, w_caches() { renderCaches(); }, w_hook() { renderHook(); }, w_history() { drawHist(); }
+};
+/** Whether time alone changes more than the seconds: an open window, the sign-in, a target that has just become empty. */
+const dated = () => !(S.gh || {}).signed_in || Object.keys(WINDOWS).some(isOpen) || [...racks.values()].some(t => t.seen && Date.now() - t.seen < LINGER * 1.5);
+/** What only grows older, without anything new. */
+function ages() {
+  text($("checked"), S.last_tick ? L.checked(dur(Math.max(0, S.now - S.last_tick))) : L.never); tick();
 }
 
 function renderLogin(g) {
@@ -1184,7 +1231,7 @@ function makeRack(t) {
   return k;
 }
 function makeStack(scope) {
-  const t = {scope, bays:[], racks:[], front:0, live:"", root:el("div", "stack fresh")}; setTimeout(() => t.root.classList.remove("fresh"), 800);
+  const t = {scope, bays:[], racks:[], front:0, live:"", root:el("div", "stack fresh")}; setTimeout(() => t.root.classList.remove("fresh"), 800); seen.observe(t.root);
   if (!scope) return t;
   t.count = el("small"); t.tab = button("rtab", el("i"), el("span", "", scope.path.split("/").pop()), t.count); t.tab.title = scope.path;
   t.tab.addEventListener("click", () => goTo(scope.path));
@@ -1196,7 +1243,7 @@ function depths(t) {
   t.racks.forEach((k, i) => {
     const d = (i - t.front + n) % n, at = Math.min(d, 3), s = k.root.style;
     s.setProperty("--d", at); s.setProperty("--dx", DX[at] + "px"); s.setProperty("--dy", -DY[at] + "px"); s.setProperty("--ds", DS[at]);
-    k.root.classList.toggle("back", d > 0); k.root.classList.toggle("far", d > 3); k.frame.inert = d > 0; k.raise.tabIndex = d > 0 && d < 4 ? 0 : -1;
+    k.root.classList.toggle("back", d > 0); k.root.classList.toggle("far", d > 3); k.frame.inert = d > 0; attr(k.raise, "tabindex", d > 0 && d < 4 ? "0" : "-1");
   });
   t.root.style.setProperty("--wide", DX[Math.min(n - 1, 3)] + "px");
 }
@@ -1264,7 +1311,7 @@ function lineUp() {
 }
 function showTabOf(t, show, n) {
   const live = show.filter(isLive).length, look = show.some(r => r.state === "busy" || r.state === "starting") ? "busy" : show.some(r => r.state === "error") ? "error" : live ? "idle" : "";
-  t.tab.className = "rtab " + look + (live ? " live" : ""); text(t.count, live + "/" + n); t.tab.setAttribute("aria-label", `${t.scope.path}, ${L.runnersN(live)}`);
+  t.tab.className = "rtab " + look + (live ? " live" : ""); text(t.count, live + "/" + n); attr(t.tab, "aria-label", `${t.scope.path}, ${L.runnersN(live)}`);
 }
 function fillRacks(t, by, freed, full, next) {
   const n = t.bays.length, count = Math.ceil(n / HIGH), before = t.racks.length;
@@ -1279,12 +1326,12 @@ function fillRacks(t, by, freed, full, next) {
     for (let h = covers.length; h < blanks; h++) k.bay.insertBefore(el("div", "blank"), k.bay.querySelector(".unit"));
     for (let h = blanks; h < covers.length; h++) covers[h].remove();
     k.bay.querySelectorAll(".slot").forEach((s, h) => {
-      const lock = full && !t.bays[i * HIGH + h]; s.classList.toggle("lock", lock); s.title = lock ? L.lockedInfo : ""; text(s.firstChild, i * HIGH + h + 1);
+      const lock = full && !t.bays[i * HIGH + h]; s.classList.toggle("lock", lock); attr(s, "title", lock ? L.lockedInfo : ""); text(s.firstChild, i * HIGH + h + 1);
     });
     k.live = t.bays.slice(i * HIGH, i * HIGH + bays).filter(b => b && isLive(by.get(b))).length;
     text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, k.live + " / " + bays);
-    const what = t.scope ? L.rackOf(t.scope.path, i + 1, count) : L.noRack; k.root.setAttribute("aria-label", what); k.sign.title = what; if (t.scope) k.sign.setAttribute("aria-label", L.openTarget(what));
-    k.raise.title = L.raise(what); k.raise.setAttribute("aria-label", L.raise(what));
+    const what = t.scope ? L.rackOf(t.scope.path, i + 1, count) : L.noRack; attr(k.root, "aria-label", what); attr(k.sign, "title", what); if (t.scope) attr(k.sign, "aria-label", L.openTarget(what));
+    attr(k.raise, "title", L.raise(what)); attr(k.raise, "aria-label", L.raise(what));
   });
   t.bays.forEach((name, i) => {
     if (!name) return;
@@ -1301,7 +1348,7 @@ function fillRacks(t, by, freed, full, next) {
     text(u.state, state); text(u.job, r.job && r.job.name || "");
     u.bar.style.setProperty("--load", cpu || 0); text(u.pct, !live || cpu == null ? "" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
     // a finished runner keeps the time it ended with
-    if (live) u.up.dataset.since = born(r) == null ? "" : born(r); else if (u.up.dataset.since) delete u.up.dataset.since;
+    if (live) attr(u.up, "data-since", born(r) == null ? "" : String(born(r))); else if (u.up.dataset.since) delete u.up.dataset.since;
     const info = [r.scope, r.name, state, r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
     if (u.hit.title !== info) { u.hit.title = info; u.hit.setAttribute("aria-label", L.console + ": " + info); }
   });
@@ -1336,23 +1383,34 @@ function edges() {
     if (!t.tab) return; const on = p === now; if (on === (t.tab.getAttribute("aria-current") === "true")) return; t.tab.setAttribute("aria-current", String(on));
     if (on) { const b = $("rtabs"); b.scrollTo({left:t.tab.offsetLeft - (b.clientWidth - t.tab.offsetWidth) / 2, behavior:calm.matches ? "auto" : "smooth"}); }
   });
-  if (phone.matches) $("room").style.setProperty("--rail", r.offsetTop + r.offsetHeight - 74 + "px");
 }
-$("racks").addEventListener("scroll", () => {
-  const r = $("racks");
+function railAt() { const r = $("racks"); if (phone.matches) $("rail").style.setProperty("--rail", r.offsetTop + r.offsetHeight - 74 + "px"); }
+/** The lights of the racks out of view stand still, and all of them behind an open window. */
+const seen = new IntersectionObserver(list => list.forEach(e => e.target.classList.toggle("asleep", !e.isIntersecting)));
+const inView = new IntersectionObserver(list => { roomSeen = list[list.length - 1].isIntersecting; rest(); }); let roomSeen = true;
+function rest() { $("room").classList.toggle("still", !roomSeen || lite && (moving > 0 || !!document.querySelector("dialog[open]"))); }
+// a small machine gets the frames for the finger: the lights wait until the scrolling is over
+let moving = 0;
+addEventListener("scroll", () => { if (!lite) return; const first = !moving; clearTimeout(moving); moving = setTimeout(() => { moving = 0; rest(); }, 180); if (first) rest(); }, {capture:true, passive:true});
+inView.observe($("room")); document.querySelectorAll("dialog").forEach(d => new MutationObserver(rest).observe(d, {attributes:true, attributeFilter:["open"]}));
+const wall = document.querySelector(".wall"); let swiped = 0;
+$("racks").addEventListener("scroll", () => { swiped ||= requestAnimationFrame(swipe); }, {passive:true});
+function swipe() {
+  swiped = 0; const r = $("racks");
   // someone is swiping: the target nearest to the left edge is the one in view, at the very end it is the last one
   if (Date.now() > nav.until && inLine.every(p => racks.has(p))) {
     const pad = parseFloat(getComputedStyle(r).paddingLeft), off = p => Math.abs(racks.get(p).root.offsetLeft - pad - r.scrollLeft), end = r.scrollLeft > 6 && r.scrollLeft + r.clientWidth >= r.scrollWidth - 6;
     nav.pick = end ? inLine[inLine.length - 1] : inLine.reduce((a, b) => off(b) < off(a) ? b : a); nav.at = Date.now();
   }
-  edges(); if (!calm.matches) $("room").style.setProperty("--sx", (r.scrollLeft * .08).toFixed(1) + "px");
-}, {passive:true});
-new ResizeObserver(() => { edges(); if (powered !== null) drawPlug(plugAt); }).observe($("racks"));
+  edges(); if (!lite) wall.style.setProperty("--sx", (r.scrollLeft * .08).toFixed(1) + "px");
+}
+new ResizeObserver(() => { edges(); railAt(); if (powered !== null) drawPlug(plugAt); }).observe($("racks"));
 
 // ---- parallax: pointer and page scroll, eased ----
 const eye = {x:0, y:0, mx:0, my:0, raf:0};
 function glance() {
-  if (calm.matches || eye.raf) return;
+  if (lite) { if (eye.x || eye.y) { eye.x = eye.y = eye.mx = eye.my = 0; $("room").style.removeProperty("--px"); $("room").style.removeProperty("--py"); } return; }
+  if (eye.raf) return;
   eye.raf = requestAnimationFrame(function step() {
     const tx = eye.mx, ty = Math.max(-1.6, Math.min(1.6, eye.my + scrollY / innerHeight * 1.8)); eye.x += (tx - eye.x) * .11; eye.y += (ty - eye.y) * .11;
     const still = Math.abs(tx - eye.x) + Math.abs(ty - eye.y) < .004; if (still) { eye.x = tx; eye.y = ty; }
@@ -1438,7 +1496,7 @@ function showTab(name) {
   closePop();
 }
 function openSettings(tab, scope) {
-  showTab(tab); if (!$("settings").open) $("settings").showModal();
+  showTab(tab); if (!isOpen("settings")) { $("settings").showModal(); if (S) { WINDOWS.settings(); load(); } }
   const t = scope && tiles.get(key(scope)); if (!t) return;
   t.open(true); t.gear.focus({preventScroll:true}); t.root.classList.remove("ping"); void t.root.offsetWidth; t.root.classList.add("ping");
   t.root.scrollIntoView({block:"start"}); $("pane_targets").scrollTop -= 14;
@@ -1522,7 +1580,6 @@ function pubBox(scope) {
   return x;
 }
 function renderTiles(runners, queued) {
-  renderOver(runners, queued);
   const want = new Set(cfg.scopes.map(key));
   tiles.forEach((t, k) => { if (!want.has(k)) { t.root.remove(); tiles.delete(k); } });
   cfg.scopes.forEach(s => {
@@ -1830,13 +1887,13 @@ $("con_steps").addEventListener("scroll", () => {
 
 // ---- history: reloaded while its window is open, and whenever a runner is gone ----
 const RES = {finished:"ok", idle:"", never_registered:"warn", manual:"run", error:"bad", cache_cleaned:""}, EVERY = 15000;
-const hist = {items:[], q:"", result:"", run:0, at:0, seen:false, timer:0, rows:new Map()};
+const hist = {items:[], total:0, q:"", result:"", run:0, at:0, seen:false, timer:0, rows:new Map()};
 async function loadHist() {
   clearTimeout(hist.timer); const run = ++hist.run;
   try {
     const j = await api("/api/history?" + new URLSearchParams({q:hist.q, result:hist.result, limit:200}));
     if (run !== hist.run) return;
-    hist.items = j.items || []; text($("hist_err"), ""); renderHist(j.total == null ? hist.items.length : j.total);
+    hist.items = j.items || []; hist.total = j.total == null ? hist.items.length : j.total; text($("hist_err"), ""); if (isOpen("w_history")) drawHist(); else conHead();
   } catch (e) { if (run !== hist.run) return; text($("hist_err"), L.histFail(e.message)); }
   hist.at = Date.now(); planHist();
 }
@@ -1846,7 +1903,7 @@ function planHist() {
 }
 // the entry is written once the container has been removed, so give it a moment
 function histSoon() { clearTimeout(hist.timer); hist.timer = setTimeout(loadHist, 1200); }
-function renderHist(total) {
+function drawHist() {
   const old = hist.rows, any = hist.items.length > 0; hist.rows = new Map();
   hist.items.forEach(x => {
     const id = String(x.id), sig = JSON.stringify(x), row = old.get(id);
@@ -1854,7 +1911,7 @@ function renderHist(total) {
   });
   arrange($("hist"), [...hist.rows.values()].map(r => r.tr));
   $("histbox").hidden = !any; $("hist_empty").hidden = any; text($("hist_empty"), hist.q || hist.result ? L.histNoHit : L.histNone);
-  text($("hist_count"), any ? L.histCount(hist.items.length, total) : "");
+  text($("hist_count"), any ? L.histCount(hist.items.length, hist.total) : "");
   conHead();
 }
 /** Why the manager removed it; nothing to explain where a job simply ended. */
@@ -1881,6 +1938,9 @@ document.addEventListener("visibilitychange", () => { if (hist.at) planHist(); }
 // ---- menu: every button opens its window, the numbers say when it is worth a look ----
 function openWin(id) {
   const d = $(id); if (!d.open) d.showModal();
+  if (S) WINDOWS[id]();
+  // with the logs
+  if (id === "w_profiles") load();
   if (id === "w_history") { hist.seen = true; loadHist(); }
   if (id === "w_events") { seenEvents = Math.max(seenEvents, ...(S.events || []).map(e => e.ts)); try { localStorage.setItem("seenEvents", seenEvents); } catch (e) { /* private mode */ } renderMenu(); }
 }
@@ -1904,7 +1964,8 @@ function renderMenu() {
 }
 /** The room takes what the menu bar leaves of the window. */
 new ResizeObserver(() => { const t = $("top"); $("app").style.setProperty("--top", t.offsetHeight + "px"); $("app").style.setProperty("--lift", $("menu").offsetTop - 8 + "px"); }).observe($("top"));
-addEventListener("scroll", () => $("top").classList.toggle("stuck", scrollY > 6), {passive:true});
+let stuck = false;
+addEventListener("scroll", () => { const on = scrollY > 6; if (on !== stuck) $("top").classList.toggle("stuck", stuck = on); }, {passive:true});
 
 // ---- profiles: what is installed in the containers ----
 const BASE = "base", presets = () => (S.profiles || {}).presets || [], customs = () => cfg.profiles || {}, statusOf = id => ((S.profiles || {}).status || {})[id];
@@ -2398,7 +2459,7 @@ $("b_refresh").addEventListener("click", () => {
 });
 $("b_pause").addEventListener("click", () => {
   const paused = !cfg.paused, b = $("b_pause"); pending++; b.disabled = true;
-  writes = writes.then(() => api("/api/pause", {paused})).then(() => { cfg.paused = paused; }).catch(oops).then(() => { pending--; epoch++; b.disabled = false; S.config = cfg; render(); if (!pending) load(); });
+  writes = writes.then(() => api("/api/pause", {paused})).then(() => { cfg.paused = paused; }).catch(oops).then(() => { pending--; epoch++; etag = ""; b.disabled = false; S.config = cfg; render(); if (!pending) load(); });
 });
 
 // ---- depth that follows the pointer ----

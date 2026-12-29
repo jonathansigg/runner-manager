@@ -11,8 +11,10 @@ use crate::gh_login;
 use crate::history;
 use crate::{caches, cleanup, cloudflare, joblog, profile_import, profiles, tunnel};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const INDEX: &str = include_str!("web/index.html");
@@ -88,7 +90,62 @@ fn handle(mut stream: TcpStream, auth: &Auth) -> std::io::Result<()> {
         }
     }
     let (status, ctype, body) = route(&req);
-    respond(&mut stream, status, ctype, &body, &[])
+    let (status, body, extra) = shrink(&req, status, ctype, body);
+    let extra: Vec<(&str, &str)> = extra.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    respond(&mut stream, status, ctype, &body, &extra)
+}
+
+type Headers = Vec<(&'static str, String)>;
+
+/// Saves the phone's radio and battery: a state the page has already is answered with 304, the rest goes compressed.
+fn shrink(req: &Request, status: u16, ctype: &str, body: Vec<u8>) -> (u16, Vec<u8>, Headers) {
+    let mut extra = Headers::new();
+    let path = req.path.split('?').next().unwrap_or("");
+    if status == 200 && req.method == "GET" && path == "/api/state" {
+        if let Some((tag, now)) = state_tag(&body) {
+            let known = req.header("if-none-match") == Some(tag.as_str());
+            // the page counts its durations from the manager's clock, which does not belong to the tag
+            extra.extend([("ETag", tag), ("X-Now", now)]);
+            if known {
+                return (304, Vec::new(), extra);
+            }
+        }
+    }
+    let text = ctype.starts_with("text/") || ctype.starts_with("application/");
+    if !text || body.len() < 1024 {
+        return (status, body, extra);
+    }
+    extra.push(("Vary", "Accept-Encoding".into()));
+    if !accepts_gzip(req.header("accept-encoding").unwrap_or("")) {
+        return (status, body, extra);
+    }
+    static PAGE: OnceLock<Vec<u8>> = OnceLock::new();
+    let small = if path == "/" { PAGE.get_or_init(|| gzip(&body, 9)).clone() } else { gzip(&body, 1) };
+    extra.push(("Content-Encoding", "gzip".into()));
+    (status, small, extra)
+}
+
+/// The tag of a state (everything but the time) and its time.
+fn state_tag(body: &[u8]) -> Option<(String, String)> {
+    let mut v: Value = serde_json::from_slice(body).ok()?;
+    let now = v.as_object_mut()?.remove("now")?.to_string();
+    let hash = Sha256::digest(v.to_string().as_bytes());
+    Some((format!("\"{}\"", hash[..12].iter().map(|b| format!("{b:02x}")).collect::<String>()), now))
+}
+
+/// `gzip;q=0` says no.
+fn accepts_gzip(list: &str) -> bool {
+    list.split(',').any(|e| {
+        let mut parts = e.split(';').map(str::trim);
+        parts.next().is_some_and(|n| n.eq_ignore_ascii_case("gzip"))
+            && !parts.any(|p| p.strip_prefix("q=").is_some_and(|q| q.trim().parse() == Ok(0.0)))
+    })
+}
+
+fn gzip(body: &[u8], level: u32) -> Vec<u8> {
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(level));
+    // writing to a Vec cannot fail
+    z.write_all(body).and_then(|_| z.finish()).unwrap_or_default()
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
@@ -158,6 +215,7 @@ pub(crate) fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[
         200 => "OK",
         202 => "Accepted",
         204 => "No Content",
+        304 => "Not Modified",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -248,6 +306,12 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
             let st = gh::recent_status();
             v["gh"] = json!({ "installed": st.installed, "signed_in": st.signed_in, "login": st.login });
             v["gh_login"] = gh_login::state();
+            if query.get("logs") == "0" {
+                // the output of the image builds: only two windows of the page show it
+                if let Some(all) = v["profiles"]["status"].as_object_mut() {
+                    all.values_mut().filter_map(Value::as_object_mut).for_each(|s| drop(s.remove("log")));
+                }
+            }
             json_reply(v)
         }
         ("GET", "/api/repos") => {
@@ -465,6 +529,46 @@ mod tests {
         assert_eq!(q.count("tail", 300, 2000), 7);
         let n = |s: &str| Query::parse(s).count("tail", 300, 2000);
         assert_eq!((n(""), n("tail=x"), n("tail=0"), n("tail=9999"), n("tail=-1")), (300, 300, 1, 2000, 300));
+    }
+
+    #[test]
+    fn an_unchanged_state_is_not_sent_again() {
+        let state = |now: u64, busy: u64| json!({ "now": now, "busy": busy }).to_string().into_bytes();
+        let ask = |tag: &str, path: &str, body: Vec<u8>| shrink(&req("GET", path, &[("If-None-Match", tag)], ""), 200, JSON, body);
+        let get = |h: &Headers, k: &str| h.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
+        let (s, b, h) = ask("", "/api/state", state(100, 1));
+        assert_eq!((s, b, get(&h, "X-Now").as_deref()), (200, state(100, 1), Some("100")));
+        let tag = get(&h, "ETag").unwrap();
+        // only the time has moved on
+        let (s, b, h) = ask(&tag, "/api/state?logs=0", state(104, 1));
+        assert_eq!((s, b.len(), get(&h, "X-Now").as_deref(), get(&h, "ETag")), (304, 0, Some("104"), Some(tag.clone())));
+        let (s, _, h) = ask(&tag, "/api/state", state(104, 2));
+        assert!(s == 200 && get(&h, "ETag").unwrap() != tag);
+        // the other answers carry no tag
+        assert_eq!(ask(&tag, "/api/history", state(104, 1)).2, Headers::new());
+    }
+
+    #[test]
+    fn big_answers_are_compressed_for_those_who_ask() {
+        let big = json!({ "items": vec!["runner"; 500] }).to_string().into_bytes();
+        let ask = |accept: &str, path: &str, ctype: &str, body: &[u8]| shrink(&req("GET", path, &[("Accept-Encoding", accept)], ""), 200, ctype, body.to_vec());
+        let unzip = |b: &[u8]| {
+            let mut out = Vec::new();
+            flate2::read::GzDecoder::new(b).read_to_end(&mut out).unwrap();
+            out
+        };
+        let zipped = |h: &Headers| h.contains(&("Content-Encoding", "gzip".into()));
+        let (_, b, h) = ask("gzip, deflate, br", "/api/history", JSON, &big);
+        assert!(zipped(&h) && h.contains(&("Vary", "Accept-Encoding".into())) && b.len() < big.len() / 10);
+        assert_eq!(unzip(&b), big);
+        for _ in 0..2 {
+            let (_, b, h) = ask("gzip", "/", "text/html; charset=utf-8", INDEX.as_bytes());
+            assert!(zipped(&h) && unzip(&b) == INDEX.as_bytes());
+        }
+        for (accept, ctype, body) in [("", JSON, &big[..]), ("br, gzip;q=0", JSON, &big[..]), ("gzip", "image/png", ICON), ("gzip", JSON, &b"{}"[..])] {
+            let (_, b, h) = ask(accept, "/x", ctype, body);
+            assert!(!zipped(&h) && b == body, "{accept} {ctype}");
+        }
     }
 
     #[test]

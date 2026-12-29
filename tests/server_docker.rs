@@ -400,6 +400,9 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
     let log = st["log"].as_str().unwrap();
     assert!(log.contains("Pulling myoung34/github-runner:latest") && log.contains("Step 1/3"), "{log}");
     assert!(log.contains("GH_TOKEN=***") && !log.contains("ghp_"), "{log}");
+    // the page leaves the logs out while no window shows them
+    let short = s.http("GET", "/api/state?logs=0", "").1["profiles"]["status"]["node"].clone();
+    assert!(short["log"].is_null() && short["image"] == st["image"], "{short}");
     assert_eq!(s.calls("build"), [format!("build -t {image} -")]);
     // CI has no ready image of this recipe: only then it is built here
     let ready = image.replace("rm-profile-", "ghcr.io/jonathansigg/runner-manager-profile-");
