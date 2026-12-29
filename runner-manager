@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# CLI for the Runner Manager NAS install: runner-manager status|update|logs|start|stop|restart|pause|resume|version|uninstall
+# Finds its install folder from the symlink it is called through (install-nas.sh links it into PATH).
+set -euo pipefail
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+DIR=${RM_DIR:-$(dirname "$SELF")}
+[ -f "$DIR/docker-compose.yml" ] || { echo "kein Installationsordner / no install dir: $DIR (RM_DIR setzen)" >&2; exit 1; }
+cd "$DIR"
+if docker compose version >/dev/null 2>&1; then DC="docker compose"; else DC="docker-compose"; fi
+if ! docker info >/dev/null 2>&1; then DC="sudo $DC"; fi
+env_get() { grep "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+PORT=$(env_get RM_PORT); PORT=${PORT:-8080}
+# the password goes to curl over stdin, never onto a command line
+api() { # api METHOD PATH [JSON]
+  local pw; pw=$(env_get RM_PASSWORD)
+  { [ -n "$pw" ] && printf 'user = "%s:%s"\n' "$(env_get RM_USER | grep . || echo admin)" "$pw"; printf 'header = "X-Requested-With: runner-manager"\n'; } |
+    curl -fsS -K - -X "$1" ${3:+-H 'Content-Type: application/json' -d "$3"} "http://127.0.0.1:$PORT$2"
+}
+pretty() { if command -v jq >/dev/null; then jq "$@"; else cat; fi; }
+case "${1:-help}" in
+  update)
+    git fetch -q origin && git reset -q --hard "origin/$(git rev-parse --abbrev-ref HEAD)"
+    $DC pull && $DC up -d && echo "✅ aktualisiert / updated";;
+  status)
+    $DC ps
+    if s=$(api GET /api/state 2>/dev/null); then
+      echo "$s" | pretty -r '"Runner: \(.runners|length)  Warteschlange: \(.waiting|length)  Queue: \(.queued|length)  pausiert: \(.config.paused)  Docker: \(.docker.ok)"'
+    else echo "⚠ API nicht erreichbar auf Port $PORT / API not reachable"; fi;;
+  logs) shift; $DC logs --tail 200 "${@:--f}" runner-manager 2>/dev/null || $DC logs --tail 200 "$@";;
+  start) $DC up -d;;
+  stop) $DC stop;;
+  restart) $DC restart;;
+  cleanup) api POST /api/cleanup '{}' | pretty . && echo "🧹 aufgeräumt / cleaned up";;
+  pause) api POST /api/pause '{"paused":true}' >/dev/null && echo "⏸ pausiert / paused";;
+  resume) api POST /api/pause '{"paused":false}' >/dev/null && echo "▶ läuft / resumed";;
+  version) echo "Branch: $(git rev-parse --abbrev-ref HEAD)  Commit: $(git rev-parse --short HEAD)  Tag: $(env_get RM_TAG)"
+    $DC images 2>/dev/null | tail -n +1;;
+  uninstall) exec ./install-nas.sh --uninstall;;
+  *) echo "Befehle / commands: status update logs [-f] cleanup start stop restart pause resume version uninstall";;
+esac

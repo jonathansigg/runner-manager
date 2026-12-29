@@ -1,0 +1,29 @@
+# Runner Manager on a NAS (UGREEN UGOS: Docker -> Project -> Create, or `docker compose up -d`).
+# 1. The web UI is on http://<nas-ip>:8080 (RM_PORT in .env changes the port). Optional: RM_PASSWORD in .env (user: admin); empty = no login.
+# 2. Click "Sign in with GitHub" there, enter the shown code at https://github.com/login/device and pick the
+#    repositories that should get runners. No token needed.
+services:
+  runner-manager:
+    # CI publishes the image; the NAS only pulls it (`docker compose pull && docker compose up -d`)
+    image: ghcr.io/jonathansigg/runner-manager:${RM_TAG:-latest}
+    build: .                       # fallback: `docker compose up -d --build`
+    container_name: runner-manager
+    restart: unless-stopped
+    ports:
+      - "${RM_PORT:-8080}:8080"   # host port; the script picks a free one
+    environment:
+      GH_TOKEN: ${GH_TOKEN:-}               # optional, normally empty: sign in in the web UI (a token here wins over it)
+      RM_PASSWORD: ${RM_PASSWORD:-}          # empty = no login (trusted LAN only)
+      # first start only (afterwards the web UI's settings in /data win):
+      RM_SCOPES: ${RM_SCOPES:-}              # optional: owner/repo or org name, comma separated
+      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once
+      RM_IDLE_TIMEOUT: ${RM_IDLE_TIMEOUT:-300}
+      RM_HOST_WORK: ${RM_HOST_WORK:-/opt/runner-manager/work}
+    volumes:
+      - runner-manager-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock   # starts the runner containers next to this one
+      # Work folders of runners with Docker access. The same path on both sides, on purpose: what a job mounts with
+      # `docker run -v "$PWD:..."` is a path of the host. Another place: RM_HOST_WORK=/volume1/... in .env (absolute).
+      - ${RM_HOST_WORK:-/opt/runner-manager/work}:${RM_HOST_WORK:-/opt/runner-manager/work}
+volumes:
+  runner-manager-data:

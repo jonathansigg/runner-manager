@@ -60,14 +60,8 @@ fn config_base() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
-/// $XDG_CONFIG_HOME or ~/.config.
 #[cfg(not(windows))]
-pub fn config_base() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-}
+pub use crate::sys::config_base;
 
 fn path() -> PathBuf {
     config_base().unwrap_or_else(std::env::temp_dir).join("runner-manager").join("config.json")

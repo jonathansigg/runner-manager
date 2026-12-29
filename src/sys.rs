@@ -104,6 +104,15 @@ fn parse_color_scheme(answer: &str) -> Option<bool> {
     Some(n == 1)
 }
 
+/// $XDG_CONFIG_HOME or ~/.config.
+#[cfg(not(windows))]
+pub fn config_base() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+}
+
 /// Runs a command hidden, optionally feeding `stdin`, and collects its output.
 pub fn run(mut cmd: Command, stdin: Option<&[u8]>) -> Result<Output, String> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -122,6 +131,41 @@ pub fn run(mut cmd: Command, stdin: Option<&[u8]>) -> Result<Output, String> {
         stdout: decode(&out.stdout),
         stderr: decode(&out.stderr),
     })
+}
+
+/// Like `run`, but the program is ended when it takes longer than `limit`.
+pub fn run_within(mut cmd: Command, stdin: Option<&[u8]>, limit: std::time::Duration) -> Result<Output, String> {
+    use std::io::Read;
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    let prog = cmd.get_program().to_string_lossy().to_string();
+    let mut child = cmd.spawn().map_err(|e| trf("sys.spawn_failed", &[("prog", &prog), ("e", &e)]))?;
+    let reader = |r: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut b);
+            }
+            let _ = tx.send(b);
+        });
+        rx
+    };
+    let out = reader(child.stdout.take().map(|r| Box::new(r) as _));
+    let err = reader(child.stderr.take().map(|r| Box::new(r) as _));
+    if let (Some(data), Some(mut si)) = (stdin, child.stdin.take()) {
+        let _ = si.write_all(data);
+    }
+    let end = std::time::Instant::now() + limit;
+    let left = || end.saturating_duration_since(std::time::Instant::now());
+    // the end of its output is the end of the program
+    if let (Ok(out), Ok(err)) = (out.recv_timeout(left()), err.recv_timeout(left())) {
+        let status = child.wait().map_err(|e| format!("{prog}: {e}"))?;
+        return Ok(Output { ok: status.success(), code: status.code().unwrap_or(-1), stdout: decode(&out), stderr: decode(&err) });
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(Output { ok: false, code: -1, stdout: String::new(), stderr: format!("{prog}: keine Antwort / no answer ({} s)", limit.as_secs()) })
 }
 
 /// Console output is UTF-8 from modern tools, but cmd/sc may answer in the OEM code page:

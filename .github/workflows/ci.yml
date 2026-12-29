@@ -21,3 +21,41 @@ jobs:
         run: cargo test
       - name: Build
         run: cargo build --release
+
+  server:
+    # the headless build (no window libraries) and its Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --no-default-features
+      - run: docker build -t runner-manager .
+      - name: Dockerfiles of the profile presets
+        id: presets
+        run: |
+          cargo build --no-default-features
+          mkdir presets
+          list=$(target/debug/runner-manager --print-presets)
+          for p in $(jq -r '.[]' <<< "$list"); do target/debug/runner-manager --print-dockerfile "$p" > "presets/$p.Dockerfile"; done
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: presets
+          path: presets
+    outputs:
+      presets: ${{ steps.presets.outputs.list }}
+
+  preset:
+    # builds every profile preset for real: an installer that no longer works shows here, not on the NAS
+    needs: server
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(needs.server.outputs.presets) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: presets
+      - run: docker build --pull - < "${{ matrix.preset }}.Dockerfile"

@@ -1,0 +1,108 @@
+name: Docker image
+
+# Publishes ghcr.io/<owner>/runner-manager so the NAS only has to pull:
+# every push to master and to claude/** branches (amd64), version tags (amd64 + arm64).
+on:
+  push:
+    branches: [master, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The profile presets as ready images (amd64), so that the manager only has to pull them:
+  # runner-manager-profile-<id>:<hash of the recipe>, on master also :latest.
+  presets:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.presets.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --no-default-features
+      - id: presets
+        run: |
+          mkdir presets
+          base=myoung34/github-runner:latest
+          docker pull -q "$base"
+          user=$(docker image inspect --format '{{.Config.User}}' "$base")
+          list=$(target/debug/runner-manager --print-presets)
+          for p in $(jq -r '.[]' <<< "$list"); do target/debug/runner-manager --print-dockerfile "$p" "$user" > "presets/$p.Dockerfile"; done
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: presets
+          path: presets
+
+  preset:
+    needs: presets
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: ${{ fromJSON(needs.presets.outputs.list) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: presets
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        env:
+          PRESET: ${{ matrix.preset }}
+          IMAGE: ghcr.io/${{ github.repository }}-profile-${{ matrix.preset }}
+          LATEST: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          # the first line is "# rm-profile-<id>:<hash>"
+          hash=$(sed -n '1s/.*://p' "$PRESET.Dockerfile")
+          test -n "$hash"
+          # a branch only adds what is missing; master renews the image with the newest tools
+          if [ "$LATEST" != true ] && docker manifest inspect "$IMAGE:$hash" > /dev/null 2>&1; then echo "$IMAGE:$hash is there"; exit 0; fi
+          docker build --pull -t "$IMAGE:$hash" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" - < "$PRESET.Dockerfile"
+          # the build above is the test; GHCR sometimes refuses a brand-new package at first ("denied"), so retry and then only warn:
+          # the manager builds a missing image itself
+          pushed=false
+          for i in 1 2 3; do
+            if docker push "$IMAGE:$hash"; then pushed=true; break; fi
+            sleep $((i * 20))
+          done
+          if [ "$pushed" != true ]; then echo "::warning::could not push $IMAGE:$hash (package permissions? Settings of the package: add this repository with write access)"; exit 0; fi
+          if [ "$LATEST" = true ]; then docker tag "$IMAGE:$hash" "$IMAGE:latest"; docker push "$IMAGE:latest" || echo "::warning::latest not pushed"; fi

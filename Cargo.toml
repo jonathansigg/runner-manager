@@ -6,15 +6,23 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/jonathansigg/runner-manager"
 edition = "2021"
 
+[features]
+# The desktop window. Without it (`--no-default-features`) only the web UI server is built: `runner-manager --serve`.
+default = ["gui"]
+gui = ["dep:rust-glass", "dep:png", "dep:image"]
+
 [dependencies]
-rust-glass = "0.5"
+rust-glass = { version = "0.5", optional = true }
 sys-locale = "0.3"
-png = "0.18"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+png = { version = "0.18", optional = true }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"], optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = "2"
+sha2 = { version = "0.10", default-features = false }
+hmac = "0.12"
+getrandom = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 zip = { version = "2", default-features = false, features = ["deflate"] }
