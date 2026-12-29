@@ -58,9 +58,9 @@ if [ ! -f .env ]; then
   [ -n "$RM_PASSWORD" ] || echo "Hinweis: ohne Passwort ist die Oberfläche für jeden im LAN offen / no password: the UI is open to your LAN"
 fi
 
-# the host port: kept from .env, else the first free one from 8787 up
+# the host port: kept from .env, else the first free one from 8080 up
 if ! grep -q '^RM_PORT=.' .env; then
-  PORT=8787
+  PORT=8080
   while (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; do PORT=$((PORT+1)); done
   echo "RM_PORT=$PORT" >> .env
 fi
