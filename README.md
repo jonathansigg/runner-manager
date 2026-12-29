@@ -50,7 +50,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
 (e.g. UGREEN UGOS), works on any Docker host.
 
 - **Autoscaling** – every `poll_secs` it looks for queued jobs whose labels your runners can serve
-  (`self-hosted` plus `linux`, the CPU architecture and your extra labels). Missing runners are started as
+  (`self-hosted` plus `linux`, the CPU architecture, your extra labels and the label of a profile). Missing runners are started as
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
   for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
@@ -76,6 +76,26 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   recipe (`ghcr.io/jonathansigg/runner-manager-profile-<id>:<hash>`) and builds only when there is none. *Rebuild* always builds
   here, with the newest base image and tools. A failed build shows its log and is tried again after 10 minutes. A
   target's own image is what its profile builds on.
+- **Several profiles per target, chosen by label** – a target has one default profile and any number of others, each with
+  a label for the workflow (the profile's id unless you change it). A job gets the profile whose label it asks for:
+
+  ```yaml
+  runs-on: [self-hosted, docker, node-rust]   # the profile with the label node-rust
+  runs-on: self-hosted                        # the target's default profile
+  ```
+
+  A runner is registered with the general labels plus the one of its profile, so GitHub never gives it a job that asks for
+  another profile. Each profile gets the runners its own jobs need, the oldest waiting job first, within the target's and
+  the global maximum; when all places are taken, an idle runner nobody waits for makes room. A job that asks for a
+  profile the target does not have, or for two at once, starts nothing and is shown as an error at the target.
+  GitHub's rule works the other way round, too: a job **without** a profile label may be taken by any idle runner of the
+  target, also one of another profile. Put the label into `runs-on` wherever the profile matters.
+- **Combined profiles** – a profile of your own can include others (presets or your own): their packages, commands and
+  variables come first, in that order, each once. `node` + `go` in one image needs nothing else. For two profiles in one
+  job, make a combined one and give it a label.
+- **No runners from old settings** – when a target's profile, its recipe, a label, the image, the Docker socket or the cache
+  switch changes, idle and starting runners from before are deregistered and removed at the next check, also while paused. One
+  that has a job finishes it first. (After an update from a version without this check, that applies to all runners once.)
 - **Profiles of others** – *Search online* finds files named `runner-manager-profile.json` on GitHub and the entries of
   [`profiles/index.json`](profiles/index.json). See [Sharing a profile](#sharing-a-profile).
 - **Cache per target** – each repository/organization has a volume `rm-cache-<owner>.<repo>`, mounted at `/cache` in its

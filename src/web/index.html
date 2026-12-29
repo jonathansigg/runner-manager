@@ -478,7 +478,7 @@ dialog.win{--w:860px;--h:760px;width:min(var(--w),calc(100vw - 40px));max-height
 .body>p.dim{margin:6px 0 4px}
 .sheet{display:block;overflow:auto;overscroll-behavior:contain}
 .sheet h3{font-size:16px;font-weight:650}.sheet p{margin:0}
-.sheet .row,.pinfo .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.sheet .row,.pinfo .row,.more .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 select{appearance:none;-webkit-appearance:none;width:100%;font:inherit;color:inherit;min-height:42px;padding:9px 38px 9px 12px;border-radius:12px;border:1px solid var(--wellline);cursor:pointer;text-overflow:ellipsis;background:linear-gradient(45deg,transparent 50%,var(--dim) 50%) calc(100% - 19px) 19px/6px 6px no-repeat,linear-gradient(-45deg,transparent 50%,var(--dim) 50%) calc(100% - 13px) 19px/6px 6px no-repeat,var(--well);box-shadow:inset 0 2px 5px -1px var(--shade)}
 select:focus{outline:2.5px solid var(--teal);outline-offset:0;border-color:transparent}
 select option,select optgroup{background:var(--solid);color:var(--fg)}
@@ -503,6 +503,9 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .card .savebar{margin-top:0;padding-bottom:0}
 .card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:11px 14px;gap:4px;background:var(--glass)}.hits .card .right{align-items:center}
 .card .src{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}.card .src:hover{text-decoration:underline}
+.runson{margin:0;font:500 12.5px var(--mono);color:var(--dim);overflow-wrap:anywhere}
+.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
+.inc .chip{display:inline-flex;align-items:center;gap:7px;color:var(--fg)}.inc .chip svg{width:14px;height:14px}
 /* import: the whole file, nothing folded away that will run */
 #w_import{--w:820px;--h:900px}#w_import .body{flex:1;display:flex;gap:18px}#w_import .body>*{flex:none}#w_import .sect{margin-top:0}
 #w_import h3{margin:0 0 7px;font-size:14.5px}#w_import h3 .dim{font-weight:500}#w_import pre.scroll{max-height:none}#w_import .blog pre.scroll{max-height:320px}
@@ -718,6 +721,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
         <div class="field"><label for="pf_id" data-t="pfId"></label><input id="pf_id" maxlength="40" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
         <div class="field"><label for="pf_base" data-t="pfBase"></label><input id="pf_base" spellcheck="false" autocapitalize="off" autocomplete="off"></div></div>
       <div class="field"><label for="pf_desc" data-t="pfDesc"></label><input id="pf_desc" maxlength="500" autocomplete="off"></div>
+      <div class="field"><label for="pf_inc" data-t="pfInc"></label><p class="dim small" id="pf_inc_help" data-t="pfIncHelp" style="margin:2px 0 8px"></p><div class="inc" id="pf_incs" style="margin-bottom:8px"></div><select id="pf_inc" aria-describedby="pf_inc_help"></select></div>
       <div class="field"><label for="pf_apt" data-t="pfApt"></label><textarea class="scroll area" id="pf_apt" spellcheck="false" autocapitalize="off" placeholder="libssl-dev, cmake"></textarea></div>
       <div class="field"><label for="pf_setup" data-t="pfSetup"></label><textarea class="scroll" id="pf_setup" spellcheck="false" autocapitalize="off" placeholder="curl -fsSL https://bun.sh/install | bash"></textarea></div>
       <div class="field"><label for="pf_env" data-t="pfEnv"></label><textarea class="scroll area" id="pf_env" spellcheck="false" autocapitalize="off" placeholder="PATH=/root/.bun/bin:$PATH"></textarea></div>
@@ -830,8 +834,8 @@ const T = {
     histCount:(n,t) => t > n ? `${n} von ${t}` : t === 1 ? "1 Eintrag" : t + " Einträge",openLog:n => "Protokoll öffnen: " + n,
     r:{finished:"Job erledigt",idle:"Leerlauf",never_registered:"Nie angemeldet",manual:"Von Hand entfernt",error:"Fehler",cache_cleaned:"Cache geleert"},
     menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
-    profiles:"Profile",profile:"Profil",profileLabel:"Was in den Runnern installiert ist",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welches Profil ein Ziel nutzt, stellst du beim Ziel ein.",
-    presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt.",
+    profiles:"Profile",profile:"Profil",profileLabel:"Standard, wenn ein Job kein anderes Profil verlangt",labelOf:"Label im Workflow",noLabel:"keins",orNone:" oder ohne Label",more:"Weitere Profile je Label",moreHelp:"Ein Job bekommt das Profil, dessen Label in runs-on steht. Der Runner hat dann nur dieses Profil-Label.",addProfile:"Profil hinzufügen …",mkDef:"Als Standard",mkDefOf:n => n + " als Standard nehmen",drop:"Entfernen",dropOf:n => n + " entfernen",needLabel:n => "Label für " + n + " fehlt.",includesP:n => "enthält " + n,pfInc:"Enthält diese Profile (optional)",pfIncHelp:"Ihre Pakete, Befehle und Variablen kommen zuerst, in dieser Reihenfolge. Danach das, was du unten einträgst.",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welche Profile ein Ziel nutzt, stellst du beim Ziel ein: eines als Standard, weitere je Label im Workflow.",
+    presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt und kein anderes Profil es enthält.",
     presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Socket in den Runnern (Einstellungen)",playwright:"Node.js LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
     copyEdit:"Kopieren & bearbeiten",copyOf:n => n + " (Kopie)",pfDesc:"Beschreibung (optional)",pfVerify:"Prüfbefehl am Ende des Builds (optional)",dockerfile:"Dockerfile",loadingS:"Wird geladen …",
     findOnline:"Online suchen",onPh:"Zum Beispiel bun oder terraform",onHelp:"Sucht auf GitHub nach Dateien namens runner-manager-profile.json und in der Liste dieses Projekts. Vor dem Import siehst du den ganzen Inhalt.",onNone:"Nichts gefunden.",onFail:e => "Die GitHub-Suche ging nicht: " + e,view:"Ansehen",viewT:n => "Ansehen: " + n,isPreset:"Vorlage",curated:"empfohlen",
@@ -884,8 +888,8 @@ const T = {
     histCount:(n,t) => t > n ? `${n} of ${t}` : t === 1 ? "1 entry" : t + " entries",openLog:n => "Open log: " + n,
     r:{finished:"Job finished",idle:"Idle timeout",never_registered:"Never registered",manual:"Removed by hand",error:"Error",cache_cleaned:"Cache cleared"},
     menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
-    profiles:"Profiles",profile:"Profile",profileLabel:"What is installed in the runners",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profile of a target in the settings of that target.",
-    presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it any more.",
+    profiles:"Profiles",profile:"Profile",profileLabel:"Default, when a job asks for no other profile",labelOf:"Label in the workflow",noLabel:"none",orNone:" or without a label",more:"More profiles by label",moreHelp:"A job gets the profile whose label is in runs-on. The runner then has only that profile label.",addProfile:"Add a profile …",mkDef:"Make default",mkDefOf:n => "Make " + n + " the default",drop:"Remove",dropOf:n => "Remove " + n,needLabel:n => "The label for " + n + " is missing.",includesP:n => "includes " + n,pfInc:"Includes these profiles (optional)",pfIncHelp:"Their packages, commands and variables come first, in this order. What you enter below follows.",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profiles of a target in its settings: one as the default, more of them by a label in the workflow.",
+    presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it and no other profile includes it any more.",
     presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker socket in the runners (settings)",playwright:"Node.js LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
     copyEdit:"Copy & edit",copyOf:n => n + " (copy)",pfDesc:"Description (optional)",pfVerify:"Check at the end of the build (optional)",dockerfile:"Dockerfile",loadingS:"Loading …",
     findOnline:"Search online",onPh:"For example bun or terraform",onHelp:"Searches GitHub for files named runner-manager-profile.json, and this project's own list. You see the whole content before you import anything.",onNone:"Nothing found.",onFail:e => "The GitHub search did not work: " + e,view:"View",viewT:n => "View: " + n,isPreset:"preset",curated:"recommended",
@@ -1056,7 +1060,7 @@ function renderLine(line, on) {
     const repo = x.repo || x.scope || "", k = JSON.stringify([x.url || x.job, repo, x.since]), id = k + (seen[k] = (seen[k] || 0) + 1); let q = old.get(id);
     if (!q) {
       q = {pos:el("b"), t:el("time")}; q.t.title = L.lineSince; q.t.dataset.since = x.since || "";
-      q.li = el("li", "", q.pos, el("div", "", link(x.job || repo, x.url), el("small", "dim", x.job ? repo : "")), q.t); q.li.title = [x.job, repo].filter(Boolean).join(", ");
+      q.li = el("li", "", q.pos, el("div", "", link(x.job || repo, x.url), el("small", "dim", [x.job && repo, x.profile && x.profile !== (own(x.scope).profile || BASE) && profileName(x.profile)].filter(Boolean).join(" · "))), q.t); q.li.title = [x.job, repo].filter(Boolean).join(", ");
     }
     queue.set(id, q); text(q.pos, i + 1);
   });
@@ -1365,6 +1369,7 @@ $("settings").addEventListener("pointerdown", e => { if (e.target === $("setting
 
 const tiles = new Map();
 const FIELDS = [["max_runners", "max", 1, 64], ["idle_timeout_secs", "idleT", 30, 86400], ["labels", "labels"], ["image", "image"], ["cache_max_gb", "cacheMax", 1, 10000]];
+const ownCount = o => [...FIELDS, ["profile"], ["cache_enabled"]].filter(([f]) => o[f] != null && o[f] !== "").length + ((o.profiles || []).length ? 1 : 0);
 function makeTile(scope) {
   const t = {scope, dirty:false}, p = scope.path, cut = p.lastIndexOf("/"), id = "t" + (makeTile.n = (makeTile.n || 0) + 1);
   t.on = el("input", "switch"); t.on.type = "checkbox"; t.on.setAttribute("role", "switch"); t.on.setAttribute("aria-label", L.toggle + ": " + p);
@@ -1399,6 +1404,7 @@ function makeTile(scope) {
       if (bad) { say(t.msg, bad, "bad"); f.i.focus(); return; }
       const raw = f.i.value.trim(); v[k] = raw === "" ? null : f.min ? Number(raw) : raw;
     }
+    for (const [id, r] of t.more) if (!r.i.value.trim()) { say(t.msg, L.needLabel(profileName(id)), "bad"); r.i.focus(); return; }
     Object.assign(v, extraValues(t)); submit(save, t.msg, c => { c.scope_settings[p] = Object.assign(own(p), v); }, () => { t.dirty = false; });
   });
   t.root = el("article", "tile",
@@ -1423,7 +1429,7 @@ function renderTiles(runners, queued) {
     text(t.jobs, o.enabled ? L.jobs(q) : L.off); t.jobs.className = "pill " + (o.enabled && q ? "warn" : "plain");
     text(t.count, L.runnersN(n)); t.count.className = "pill " + (n ? "ok" : "plain");
     text(t.err, (S.errors || {})[s.path] || "");
-    const custom = [...FIELDS, ["profile"], ["cache_enabled"]].filter(([f]) => o[f] != null && o[f] !== "").length;
+    const custom = ownCount(o);
     text(t.sum, custom ? L.own(custom) : L.settings); t.gear.setAttribute("aria-label", L.settings + ": " + s.path);
     for (const [f, x] of Object.entries(t.inputs)) {
       const d = f === "cache_max_gb" ? cacheDef().max_gb : cfg[f]; x.i.placeholder = String(d === "" ? L.none : d);
@@ -1641,11 +1647,11 @@ addEventListener("scroll", () => $("top").classList.toggle("stuck", scrollY > 6)
 // ---- profiles: what is installed in the containers ----
 const BASE = "base", presets = () => (S.profiles || {}).presets || [], customs = () => cfg.profiles || {}, statusOf = id => ((S.profiles || {}).status || {})[id];
 const profileName = id => { const p = presets().find(x => x.id === id), c = customs()[id]; return p ? L.presetN[id] || p.label : c && c.label || id; };
-const usedBy = id => cfg.scopes.filter(s => (own(s.path).profile || BASE) === id).map(s => s.path);
+const usedBy = id => cfg.scopes.filter(s => (own(s.path).profile || BASE) === id || (own(s.path).profiles || []).some(a => a.id === id)).map(s => s.path);
 function profileText(id) {
   const p = presets().find(x => x.id === id), c = customs()[id]; if (p) return L.presetD[id] || p.description;
   if (!c) return ""; const env = Object.keys(c.env || {}).length, apt = c.apt || [];
-  const more = [c.base && L.basedOn(c.base), apt.length && L.apt + ": " + apt.join(", "), (c.setup || "").trim() && L.hasSetup, env && L.envN(env)].filter(Boolean).join("; ");
+  const more = [(c.includes || []).length && L.includesP(c.includes.map(profileName).join(" + ")), c.base && L.basedOn(c.base), apt.length && L.apt + ": " + apt.join(", "), (c.setup || "").trim() && L.hasSetup, env && L.envN(env)].filter(Boolean).join("; ");
   return c.description ? c.description + (more ? " (" + more + ")" : "") : more || L.nothingMore;
 }
 /** Description, state of the image, rebuild button and build log of a profile; `update` again after every poll. */
@@ -1667,10 +1673,11 @@ function profileInfo() {
   return x;
 }
 /** Keeps a select in step with the profiles there are; what someone is choosing stays. */
-function fillProfiles(sel) {
-  const list = [...presets().map(p => [p.id, profileName(p.id), 0]), ...Object.keys(customs()).map(id => [id, profileName(id), 1])], sig = JSON.stringify(list); if (sel.dataset.sig === sig || document.activeElement === sel) return;
+function fillProfiles(sel, without = [], now) {
+  const list = [...presets().map(p => [p.id, profileName(p.id), 0]), ...Object.keys(customs()).map(id => [id, profileName(id), 1])].filter(x => !without.includes(x[0])), sig = JSON.stringify(list); if (sel.dataset.sig === sig || !now && document.activeElement === sel) return;
   const v = sel.value, opt = ([id, name]) => { const o = el("option", "", name); o.value = id; return o; }, mine = list.filter(x => x[2]); sel.dataset.sig = sig;
   const group = (label, xs) => { const g = el("optgroup"); g.label = label; g.append(...xs.map(opt)); return g; };
+  if (sel.dataset.first) list.unshift(["", sel.dataset.first, 0]);
   sel.replaceChildren(...(mine.length ? [group(L.presets, list.filter(x => !x[2])), group(L.customs, mine)] : list.map(opt))); sel.value = v;
 }
 /** The generated Dockerfile, read-only; loaded when it is opened, and again when the recipe is another one. */
@@ -1716,10 +1723,16 @@ function copyButton(id, fail) {
   b.addEventListener("click", () => { b.disabled = true; detail(id).then(d => editProfile(null, Object.assign(d.profile, {label:L.copyOf(profileName(id)), description:profileText(id)}), freeId(slug(id + "-custom")))).catch(fail).finally(() => { b.disabled = false; }); });
   return b;
 }
-const pf = {id:null, typed:false, cargo:false}, slug = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+const pf = {id:null, typed:false, cargo:false, inc:[]}, slug = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+/** The profiles that the one in the form includes, and what can be added. */
+function renderIncludes() {
+  $("pf_incs").replaceChildren(...pf.inc.map(id => { const b = button("chip", el("span", "", profileName(id)), icon("x")); b.setAttribute("aria-label", L.dropOf(profileName(id))); b.addEventListener("click", () => { pf.inc = pf.inc.filter(x => x !== id); renderIncludes(); $("pf_inc").focus(); }); return b; }));
+  const sel = $("pf_inc"); sel.dataset.first = L.addProfile; sel.dataset.sig = ""; fillProfiles(sel, [BASE, pf.id, ...pf.inc], true); sel.value = "";
+}
+$("pf_inc").addEventListener("change", () => { const v = $("pf_inc").value; if (v) { pf.inc.push(v); renderIncludes(); } });
 /** Opens the form for a new profile (empty, or a draft with the suggested id), or for the one with this id. */
 function editProfile(id, draft, newId) {
-  const p = draft || id && customs()[id] || {}; pf.id = id || null; pf.typed = !!(id || newId); pf.cargo = !!p.cargo_target; showOnline(false); say($("pf_msg"), "", "");
+  const p = draft || id && customs()[id] || {}; pf.id = id || null; pf.typed = !!(id || newId); pf.cargo = !!p.cargo_target; pf.inc = [...(p.includes || [])]; renderIncludes(); showOnline(false); say($("pf_msg"), "", "");
   $("pf_label").value = p.label || ""; $("pf_id").value = id || newId || ""; $("pf_desc").value = p.description || ""; $("pf_verify").value = p.verify || ""; $("pf_id").readOnly = !!id; $("pf_base").value = p.base || ""; $("pf_apt").value = (p.apt || []).join("\n"); $("pf_setup").value = p.setup || ""; $("pf_env").value = Object.entries(p.env || {}).map(([k, v]) => k + "=" + v).join("\n");
   text($("pf_title"), id ? L.editT(profileName(id)) : L.newProfile); $("pf_form").hidden = false; $("pf_new").hidden = true; renderProfiles(); $("pf_form").scrollIntoView({block:"nearest"}); $("pf_label").focus({preventScroll:true});
 }
@@ -1731,9 +1744,9 @@ $("pf_form").addEventListener("submit", e => {
   if (!id) return bad(L.required(L.pfId), "pf_id"); if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)) return bad(L.badId, "pf_id");
   if (!pf.id && taken(id)) return bad(L.takenId(id), "pf_id");
   for (const l of $("pf_env").value.split("\n").map(x => x.replace(/\r$/, "")).filter(x => x.trim())) { const m = /^\s*([A-Za-z_]\w*)\s*=(.*)$/.exec(l); if (!m) return bad(L.badEnv(l.trim()), "pf_env"); env[m[1]] = m[2]; }
-  const v = {label:$("pf_label").value.trim() || id, base:$("pf_base").value.trim() || null, apt:[...new Set($("pf_apt").value.split(/[\s,;]+/).filter(Boolean))], setup:$("pf_setup").value, env, description:$("pf_desc").value.trim(), verify:$("pf_verify").value, cargo_target:pf.cargo};
+  const v = {label:$("pf_label").value.trim() || id, base:$("pf_base").value.trim() || null, apt:[...new Set($("pf_apt").value.split(/[\s,;]+/).filter(Boolean))], setup:$("pf_setup").value, env, description:$("pf_desc").value.trim(), verify:$("pf_verify").value, cargo_target:pf.cargo, includes:[...pf.inc]};
   submit($("pf_save"), $("pf_msg"), c => {
-    c.profiles = c.profiles || {}; const old = c.profiles[id], runs = p => JSON.stringify([p.base || null, p.apt || [], p.setup || "", p.verify || "", Object.entries(p.env || {}).sort()]);
+    c.profiles = c.profiles || {}; const old = c.profiles[id], runs = p => JSON.stringify([p.includes || [], p.base || null, p.apt || [], p.setup || "", p.verify || "", Object.entries(p.env || {}).sort()]);
     c.profiles[id] = Object.assign({}, old, v); if (old && old.source && runs(old) !== runs(v)) c.profiles[id].source = Object.assign({}, old.source, {edited:true});
   }, () => { closeProfile(); toast(L.saved, "ok"); });
 });
@@ -1834,24 +1847,59 @@ $("cc_form").addEventListener("submit", e => {
 $("cc_all").addEventListener("click", () => clearCache("*", $("cc_all")));
 $("cc_now").addEventListener("click", () => { const b = $("cc_now"); b.disabled = true; api("/api/cache/clean", {}).then(() => { toast(L.cleanStarted, "ok"); histSoon(); setTimeout(load, 1500); }).catch(oops).finally(() => { b.disabled = false; }); });
 
-/** Profile and cache in the settings of a target. Belongs to the form of the tile and is saved with it. */
+/** Profiles and cache in the settings of a target. Belongs to the form of the tile and is saved with it. */
 function extras(t, p, id) {
-  const pick = el("select"), use = el("select"), lab = (txt, i, k) => { const l = el("label", "", txt); i.id = l.htmlFor = id + k; i.dataset.key = k; return l; }, touch = () => { t.dirty = true; say(t.msg, L.unsaved, "warn"); renderExtras(t, p); };
-  t.pick = pick; t.use = use; t.info = profileInfo(); const sug = button("chip", L.takeNode); t.tip = el("div", "tip", el("span", "", L.baseHint), sug); t.warnImg = el("p", "dim small", L.ownImage);
+  const pick = el("select"), use = el("select"), add = el("select"), name = el("input"), lab = (txt, i, k) => { const l = el("label", "", txt); i.id = l.htmlFor = id + k; i.dataset.key = k; return l; };
+  t.touch = () => { t.dirty = true; say(t.msg, L.unsaved, "warn"); renderExtras(t, p); };
+  t.pick = pick; t.use = use; t.add = add; t.name = name; t.more = new Map(); t.fid = id; t.runs = el("p", "runson"); t.info = profileInfo(); const sug = button("chip", L.takeNode); t.tip = el("div", "tip", el("span", "", L.baseHint), sug); t.warnImg = el("p", "dim small", L.ownImage);
   sug.addEventListener("click", () => { sug.disabled = true; say(t.msg, L.saving, ""); saveConfig(c => { c.scope_settings[p] = Object.assign(own(p), {profile:"node"}); }).then(() => { pick.value = "node"; say(t.msg, t.dirty ? L.unsaved : L.saved, t.dirty ? "warn" : "ok"); }).catch(e => say(t.msg, e.message, "bad")).finally(() => { sug.disabled = false; renderExtras(t, p); }); });
-  pick.addEventListener("change", touch); use.addEventListener("change", touch);
+  // a default that was one of the others keeps its label
+  pick.addEventListener("change", () => { const r = t.more.get(pick.value); name.value = r ? r.i.value : ""; t.more.delete(pick.value); t.touch(); });
+  add.dataset.first = L.addProfile; add.addEventListener("change", () => { const v = add.value; if (!v) return; addRow(t, v, freeLabel(t, v)); add.value = ""; t.touch(); t.more.get(v).i.focus(); });
+  use.addEventListener("change", t.touch); name.addEventListener("input", t.touch); name.maxLength = 100; name.spellcheck = false; name.autocapitalize = "off";
   ["", "on", "off"].forEach(v => { const o = el("option"); o.value = v; use.append(o); });
   t.bar = fillBar(); t.used = el("span", "dim small"); t.inUse = el("span", "pill warn", L.inUse); t.clear = button("quiet bad", icon("trash"), L.clearCache); t.noCache = el("p", "dim small", L.noCache); t.clear.addEventListener("click", () => clearCache(p, t.clear));
-  t.cacheBox = el("div", "pinfo", t.bar.root, el("div", "row", t.inUse, t.used, t.clear));
-  return [el("div", "sect", el("h4", "", L.profile), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.profileLabel, pick, "profile")), pick), t.info.root), t.tip, t.warnImg),
+  t.cacheBox = el("div", "pinfo", t.bar.root, el("div", "row", t.inUse, t.used, t.clear)); t.moreBox = el("div", "more");
+  return [el("div", "sect", el("h4", "", L.profiles), el("div", "duo2", el("div", "pinfo", el("div", "field", el("div", "top-l", lab(L.profileLabel, pick, "profile")), pick), el("div", "field", el("div", "top-l", lab(L.labelOf, name, "label")), name), t.runs), t.info.root), t.tip, t.warnImg,
+      el("div", "field", el("div", "top-l", lab(L.more, add, "add")), el("p", "dim small", L.moreHelp)), t.moreBox, add),
     el("div", "sect", el("h4", "", L.cache), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.cacheUse, use, "cache_enabled")), use), t.cacheMax), t.cacheBox, t.noCache)];
 }
-const extraValues = t => ({profile:t.pick.value && t.pick.value !== BASE ? t.pick.value : null, cache_enabled:t.use.value === "" ? null : t.use.value === "on"});
+const BUILT_IN = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
+/** The labels all runners of the target have; none of them can stand for a profile. */
+const generalLabels = t => [...BUILT_IN, ...(t.inputs.labels.i.value.trim() || cfg.labels || "").split(",").map(x => x.trim().toLowerCase())];
+/** The label of the default when none is written down: as the server does it. */
+const usualLabel = (t, id) => id === BASE || generalLabels(t).includes(id) ? "" : id;
+const defLabel = t => t.name.value.trim() || usualLabel(t, t.pick.value || BASE);
+function freeLabel(t, id) {
+  const no = [...generalLabels(t), defLabel(t).toLowerCase(), ...[...t.more.values()].map(r => r.i.value.trim().toLowerCase())]; let l = id, n = 2; if (no.includes(l)) l = id + "-profile"; while (no.includes(l)) l = id + "-" + n++; return l;
+}
+const runsOn = l => "runs-on: [self-hosted" + (l ? ", " + l : "") + "]";
+/** One more profile of a target. */
+function addRow(t, id, label) {
+  const r = {i:el("input"), name:el("span", "name"), info:profileInfo(), runs:el("p", "runson")}, l = el("label", "", L.labelOf), def = button("quiet", L.mkDef), del = button("quiet bad", icon("trash"), L.drop), n = profileName(id);
+  r.i.id = l.htmlFor = t.fid + "more-" + id; r.i.value = label; r.i.maxLength = 100; r.i.spellcheck = false; r.i.autocapitalize = "off"; r.i.dataset.key = "more"; r.i.addEventListener("input", t.touch);
+  def.setAttribute("aria-label", L.mkDefOf(n)); del.setAttribute("aria-label", L.dropOf(n));
+  // the two change places; the plain image without a label cannot be asked for and goes
+  def.addEventListener("click", () => { const old = t.pick.value || BASE, was = defLabel(t); t.more.delete(id); t.pick.value = id; t.name.value = r.i.value.trim() === usualLabel(t, id) ? "" : r.i.value; if (was || old !== BASE) addRow(t, old, was || freeLabel(t, old)); t.touch(); t.pick.focus(); });
+  del.addEventListener("click", () => { t.more.delete(id); t.touch(); t.add.focus(); });
+  r.root = el("div", "card", el("div", "row", r.name, el("span", "right", def, del)), el("div", "duo2", el("div", "field", el("div", "top-l", l), r.i, r.runs), r.info.root)); r.root.dataset.id = id; t.more.set(id, r); return r;
+}
+function extraValues(t) {
+  const id = t.pick.value || BASE, l = t.name.value.trim();
+  return {profile:id === BASE ? null : id, cache_enabled:t.use.value === "" ? null : t.use.value === "on",
+    profiles:[...(l && l !== usualLabel(t, id) ? [{id, label:l}] : []), ...[...t.more].map(([id, r]) => ({id, label:r.i.value.trim()}))]};
+}
 function renderExtras(t, p) {
-  const o = own(p), c = cacheOf(p), d = cacheDef(); fillProfiles(t.pick);
-  if (!t.dirty) { if (document.activeElement !== t.pick) t.pick.value = o.profile || BASE; if (document.activeElement !== t.use) t.use.value = o.cache_enabled == null ? "" : o.cache_enabled ? "on" : "off"; }
+  const o = own(p), c = cacheOf(p), d = cacheDef(), put = (i, v) => { if (document.activeElement !== i && i.value !== v) i.value = v; }; fillProfiles(t.pick);
+  if (!t.dirty) {
+    const def = o.profile || BASE, list = o.profiles || [], more = list.filter(a => a.id !== def); put(t.pick, def); put(t.use, o.cache_enabled == null ? "" : o.cache_enabled ? "on" : "off"); put(t.name, (list.find(a => a.id === def) || {label:""}).label);
+    [...t.more.keys()].forEach(id => { if (!more.some(a => a.id === id)) t.more.delete(id); }); more.forEach(a => { const r = t.more.get(a.id); if (r) put(r.i, a.label); else addRow(t, a.id, a.label); });
+  }
   text(t.use.options[0], L.useDef(d.enabled)); text(t.use.options[1], L.on); text(t.use.options[2], L.offS);
-  const id = t.pick.value || BASE; t.info.update(id); t.tip.hidden = id !== BASE || !presets().some(x => x.id === "node"); t.warnImg.hidden = id === BASE || !o.image;
+  const id = t.pick.value || BASE, l = defLabel(t); t.info.update(id); t.tip.hidden = id !== BASE || t.more.size > 0 || !presets().some(x => x.id === "node"); t.warnImg.hidden = id === BASE && !t.more.size || !o.image;
+  t.name.placeholder = usualLabel(t, id) || L.noLabel; text(t.runs, runsOn(l) + (l ? L.orNone : "")); fillProfiles(t.add, [id, ...t.more.keys()], true);
+  arrange(t.moreBox, [...t.more.values()].map(r => r.root)); t.moreBox.hidden = !t.more.size;
+  t.more.forEach((r, id) => { text(r.name, profileName(id)); r.info.update(id); text(r.runs, runsOn(r.i.value.trim())); });
   t.cacheBox.hidden = !c; t.noCache.hidden = !!c; if (c) { t.bar.update(c); text(t.used, L.lastUsed + ": " + usedAgo(c)); t.inUse.hidden = !c.in_use; if (!t.clear.busy) { t.clear.disabled = c.in_use; t.clear.title = c.in_use ? L.inUseInfo : ""; } }
 }
 
@@ -1930,7 +1978,7 @@ function buildList() {
 async function pick(s, cb) {
   const add = cb.checked; cb.disabled = true;
   try {
-    const custom = [...FIELDS, ["profile"], ["cache_enabled"]].some(([f]) => own(s.path)[f] != null);
+    const custom = ownCount(own(s.path)) > 0;
     if (add) await saveConfig(c => { if (!c.scopes.some(x => key(x) === key(s))) c.scopes.push({kind:s.kind, path:s.path}); });
     else await dropTarget(s, !custom);
   } catch (e) { oops(e); }

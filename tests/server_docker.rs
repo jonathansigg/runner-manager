@@ -37,7 +37,9 @@ case "$*" in
   "volume ls "*) for v in vol/*; do [ -e "$v" ] && echo "${v#vol/}|O/App"; done; true ;;
   "run -d "*)
     [ -n "$RUNNER_TOKEN" ] || exit 1
-    echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|node" >> containers ;;
+    [[ "$*" =~ runner-manager.profile=([^ ]+) ]] && profile="${BASH_REMATCH[1]}"
+    [[ "$*" =~ runner-manager.setup=([^ ]+) ]] && setup="${BASH_REMATCH[1]}"
+    echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|$profile|$setup" >> containers ;;
   "run --rm --pull never "*) printf '%s\t/c/0\n' "$(cat size)" ;;
   "run --rm "*) echo 100 ;;
   "rm -f "*) grep -v "^$last|" containers > c; mv c containers ;;
@@ -47,10 +49,11 @@ esac
 const GH: &str = r#"#!/bin/bash
 case "$*" in
   *"/actions/runs?status=queued"*) if [ -e "$S/no-jobs" ]; then echo '{"workflow_runs":[]}'; else echo '{"workflow_runs":[{"id":1,"created_at":"2026-12-29T10:00:00Z"}]}'; fi ;;
-  *"/runs/1/jobs"*) echo '{"jobs":[{"name":"build","status":"queued","html_url":"https://github.com/O/App/1","labels":["self-hosted"]}]}' ;;
+  *"/runs/1/jobs"*) echo '{"jobs":[{"name":"build","status":"queued","html_url":"https://github.com/O/App/1","labels":['"$(cat "$S/labels" 2>/dev/null || echo '"self-hosted"')"']}]}' ;;
   *"/actions/runs?status=in_progress"*) echo '{"workflow_runs":[]}' ;;
   *"registration-token"*) echo '{"token":"SECRETREGISTRATION"}' ;;
-  *"/actions/runners?"*) echo '{"runners":[]}' ;;
+  *"/actions/runners?"*) cat "$S/runners" 2>/dev/null || echo '{"runners":[]}' ;;
+  *DELETE*"/actions/runners/"*) echo "gh $*" >> "$S/calls" ;;
   "api -X GET search/code "*) printf '%s\n' "$*" > "$S/search"
     [ -e "$S/limit" ] && { echo "HTTP 429 with ghp_abcdefghijklmnop0123456789" >&2; exit 1; }
     echo '{"items":[{"path":"ci/runner-manager-profile.json","repository":{"full_name":"some/one","description":"<b>x</b>"}}]}' ;;
@@ -353,4 +356,53 @@ fn an_imported_profile_is_shown_first_and_built_by_hand_only() {
     s.until("it is built", || s.state()["profiles"]["status"]["zig"]["state"] == "ready");
     assert!(s.file("dockerfile").contains("echo <script>"));
     assert_eq!(s.state()["config"]["profiles"]["zig"]["source"]["approved"], true);
+}
+
+#[test]
+fn a_label_chooses_the_profile_and_old_runners_go() {
+    let mut c = config("node");
+    c["scope_settings"]["O/App"]["profiles"] = json!([{ "id": "both", "label": "web" }]);
+    c["profiles"]["both"] = json!({ "includes": ["node", "go"] });
+    let s = Server::start(json!({}));
+    s.write("labels", r#""self-hosted","docker","web""#);
+    // left from an earlier version: idle, with the image of that time
+    let old = "gh-runner-old|running|O/App|2026-12-29 09:00:00 +0000 UTC|Up 1 hour|node|\n";
+    s.write("containers", old);
+    s.write("runners", r#"{"runners":[{"id":7,"name":"gh-runner-old","status":"online","busy":true}]}"#);
+    assert_eq!(s.post("/api/config", c.clone()).0, 200);
+    s.until("a runner starts", || !s.calls("run -d").is_empty());
+    let run = s.calls("run -d").remove(0);
+    assert!(run.contains("runner-manager.profile=both ") && run.contains("LABELS=docker,web ") && run.contains(" rm-profile-both:"), "{run}");
+    let d = s.file("dockerfile");
+    assert!(d.contains("deb.nodesource.com") && d.contains("go.dev"), "{d}");
+    // only what a job asks for is built
+    assert_eq!(s.calls("build").len(), 1);
+    // it has a job: it stays until that is done
+    assert!(s.file("containers").contains("gh-runner-old|") && s.calls("rm -f").is_empty());
+    s.write("runners", r#"{"runners":[{"id":7,"name":"gh-runner-old","status":"online","busy":false}]}"#);
+    s.post("/api/refresh", json!({}));
+    s.until("the old one is removed", || s.calls("rm -f").iter().any(|l| l.ends_with("gh-runner-old")));
+    let calls = s.file("calls");
+    assert!(calls.find("actions/runners/7").unwrap() < calls.find("rm -f").unwrap(), "{calls}");
+    s.write("runners", r#"{"runners":[]}"#);
+
+    // a job that asks for no profile gets the default, next to the other one
+    s.write("labels", r#""self-hosted""#);
+    s.post("/api/refresh", json!({}));
+    s.until("a runner of the default", || s.calls("run -d").len() == 2);
+    let run = s.calls("run -d").remove(1);
+    assert!(run.contains("runner-manager.profile=node ") && run.contains("LABELS=docker,node "), "{run}");
+
+    // one that asks for a profile this target does not have: nobody takes it, and the target says so
+    s.write("labels", r#""self-hosted","rust""#);
+    s.post("/api/refresh", json!({}));
+    s.until("the target says why", || s.state()["errors"]["O/App"].as_str().is_some_and(|e| e.contains("rust")));
+    assert_eq!((s.state()["waiting"].clone(), s.calls("run -d").len()), (json!([]), 2));
+    // attached now: the same job is served
+    c["scope_settings"]["O/App"]["profiles"] = json!([{ "id": "rust", "label": "rust" }]);
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.until("a runner for it", || s.calls("run -d").len() == 3);
+    assert!(s.calls("run -d")[2].contains("LABELS=docker,rust "));
+    // and the runner of the profile that was taken away is gone
+    assert!(!s.file("containers").contains("|both|") && s.file("containers").contains("|node|"));
 }

@@ -2,7 +2,8 @@
 //!
 //! Every poll the loop reads the queued jobs of the watched repositories/organizations (through
 //! `gh`), the managed containers (`docker`, found by their label) and the runners GitHub knows,
-//! and `plan` turns that into "start N runners" / "remove this one". Runners are ephemeral: a
+//! and `plan` turns that into "start N runners" / "remove this one". The labels a job asks for choose
+//! the profile of its runner (`Routes`). Runners are ephemeral: a
 //! container takes one job and exits; it stays visible for a moment, then it is removed and goes
 //! into the history (history.rs). The registration token reaches the container through its
 //! environment, never through a command line, a log or this module's state.
@@ -15,6 +16,7 @@ use crate::caches::{self, CacheConfig};
 use crate::{redact, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -25,6 +27,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const LABEL: &str = "runner-manager=1";
 const LABEL_SCOPE: &str = "runner-manager.scope";
 const LABEL_PROFILE: &str = "runner-manager.profile";
+/// What the container was started with (`Config::setup_of`): another value today = it is out of date.
+const LABEL_SETUP: &str = "runner-manager.setup";
+/// The labels every GitHub runner may have by itself.
+const BUILT_IN_LABELS: [&str; 8] = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
+const MAX_ATTACHED: usize = 20;
 /// A container that has not registered with GitHub after this long is broken.
 const REGISTER_GRACE: Duration = Duration::from_secs(180);
 const MAX_RUNNERS_CEILING: u32 = 64;
@@ -42,6 +49,14 @@ const JOB_RETRY: Duration = Duration::from_secs(60);
 const SAVED_LINES: usize = 400;
 const MAX_LOG_BYTES: usize = 1_000_000;
 
+/// A profile of a scope, and the runner label that asks for it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Attached {
+    pub id: String,
+    pub label: String,
+}
+
 /// What one scope does differently; `None` = the global value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -55,7 +70,11 @@ pub struct ScopeSettings {
     /// The image its runners are made from; wins over the one of the profile.
     pub image: Option<String>,
     /// What is installed in its runners: a preset or an entry of `Config::profiles`. `None` = "base".
+    /// The default: for the jobs that ask for no profile by its label.
     pub profile: Option<String>,
+    /// The profiles jobs can ask for by a label. The default needs no entry: without one its label is its
+    /// id ("base": none).
+    pub profiles: Vec<Attached>,
     pub cache_max_gb: Option<u64>,
     pub cache_enabled: Option<bool>,
 }
@@ -69,6 +88,7 @@ impl Default for ScopeSettings {
             labels: None,
             image: None,
             profile: None,
+            profiles: Vec::new(),
             cache_max_gb: None,
             cache_enabled: None,
         }
@@ -189,9 +209,12 @@ impl Config {
         check_idle_timeout(self.idle_timeout_secs)?;
         for (path, s) in &self.scope_settings {
             s.validate().map_err(|e| format!("{path}: {e}"))?;
-            if let Some(p) = s.profile.as_ref().filter(|p| profiles::preset(p).is_none() && !self.profiles.contains_key(*p)) {
-                return Err(format!("{path}: unbekanntes Profil / unknown profile: {p:?}"));
+            for p in s.profile.iter().chain(s.profiles.iter().map(|a| &a.id)) {
+                if profiles::preset(p).is_none() && !self.profiles.contains_key(p) {
+                    return Err(format!("{path}: unbekanntes Profil / unknown profile: {p:?}"));
+                }
             }
+            self.check_attached(path, &s.profiles).map_err(|e| format!("{path}: {e}"))?;
         }
         profiles::validate(&self.profiles)?;
         self.cache.validate()?;
@@ -219,24 +242,90 @@ impl Config {
         Duration::from_secs(self.scope_settings.get(scope).and_then(|s| s.idle_timeout_secs).unwrap_or(self.idle_timeout_secs))
     }
 
+    /// Every profile label must lead to exactly one profile, and no runner may have it by another way.
+    fn check_attached(&self, scope: &str, list: &[Attached]) -> Result<(), String> {
+        if list.len() > MAX_ATTACHED {
+            return Err(format!("profiles: max. {MAX_ATTACHED}"));
+        }
+        let general: Vec<String> = self.label_list(scope).iter().map(|l| l.to_lowercase()).collect();
+        let (mut ids, mut labels) = (HashSet::new(), HashSet::new());
+        for a in list {
+            let l = a.label.to_lowercase();
+            if l.is_empty() || l.len() > 100 || !safe_chars(&l, "._-") {
+                return Err(format!("Profil {}: ungültiges Label / invalid label: {:?}", a.id, a.label));
+            }
+            if BUILT_IN_LABELS.contains(&l.as_str()) || general.contains(&l) {
+                return Err(format!("Label {l}: das haben schon alle Runner dieses Ziels / all runners of this target have it already"));
+            }
+            if !ids.insert(&a.id) {
+                return Err(format!("Profil doppelt / profile listed twice: {}", a.id));
+            }
+            if !labels.insert(l) {
+                return Err(format!("Label doppelt / label used twice: {}", a.label));
+            }
+        }
+        // the default without an entry has its id as label
+        match self.attached(scope).first() {
+            Some((id, Some(l))) if !ids.contains(id) && labels.contains(&l.to_lowercase()) => Err(format!("Label doppelt / label used twice: {l}")),
+            _ => Ok(()),
+        }
+    }
+
+    /// The profiles of a scope with their labels, the default first.
+    fn attached(&self, scope: &str) -> Vec<(String, Option<String>)> {
+        let default = self.profile_for(scope);
+        let list = self.scope_settings.get(scope).map_or(&[][..], |s| &s.profiles);
+        let label = list.iter().find(|a| a.id == default).map(|a| a.label.clone()).or_else(|| {
+            // the general labels win: every runner of the scope has those
+            let taken = |l: &str| BUILT_IN_LABELS.contains(&l) || self.label_list(scope).iter().any(|g| g.eq_ignore_ascii_case(l));
+            (default != profiles::BASE && !taken(default)).then(|| default.to_string())
+        });
+        let others = list.iter().filter(|a| a.id != default).map(|a| (a.id.clone(), Some(a.label.clone())));
+        std::iter::once((default.to_string(), label)).chain(others).collect()
+    }
+
+    /// The labels a runner of this scope and profile is registered with (without the ones it always has).
+    /// Only its own profile's: GitHub gives a job to any runner that has all labels the job asks for.
+    fn runner_labels(&self, scope: &str, profile: &str) -> Vec<String> {
+        let own = self.attached(scope).into_iter().find(|(id, _)| id == profile).and_then(|(_, l)| l);
+        self.label_list(scope).into_iter().chain(own).collect()
+    }
+
+    fn image_of(&self, scope: &str, profile: &str) -> String {
+        self.recipe_for(scope, profile).map_or_else(|| self.image_for(scope).to_string(), |r| r.image())
+    }
+
+    /// Everything that decides how a runner is started, as a short checksum. `None` = this scope starts no
+    /// runners with this profile (any more).
+    fn setup_of(&self, scope: &str, profile: &str) -> Option<String> {
+        if !self.scopes.iter().any(|s| s.path == scope) || !self.attached(scope).iter().any(|(id, _)| id == profile) {
+            return None;
+        }
+        let (image, labels) = (self.image_of(scope, profile), self.runner_labels(scope, profile).join(","));
+        let all = format!("{image}\n{labels}\n{}\n{}", self.mount_docker_sock, self.cache_enabled_for(scope));
+        Some(Sha256::digest(all).iter().take(6).map(|b| format!("{b:02x}")).collect())
+    }
+
     fn image_for(&self, scope: &str) -> &str {
         self.scope_settings.get(scope).and_then(|s| s.image.as_deref()).unwrap_or(&self.image)
     }
 
+    /// The default profile.
     fn profile_for(&self, scope: &str) -> &str {
         self.scope_settings.get(scope).and_then(|s| s.profile.as_deref()).unwrap_or(profiles::BASE)
     }
 
-    /// How the image of this scope's runners is built; `None` = `image_for` as it is.
-    fn recipe_for(&self, scope: &str) -> Option<Recipe> {
+    /// How the image of this scope's runners with this profile is built; `None` = `image_for` as it is.
+    fn recipe_for(&self, scope: &str, profile: &str) -> Option<Recipe> {
         let own = self.scope_settings.get(scope).and_then(|s| s.image.as_deref());
-        Recipe::new(&self.profiles, self.profile_for(scope), own, &self.image)
+        Recipe::new(&self.profiles, profile, own, &self.image)
     }
 
     /// The images a profile needs: one per base image of the scopes that use it, or the usual one.
     pub fn recipes_of(&self, id: &str) -> Vec<Recipe> {
         let mut v: Vec<Recipe> = Vec::new();
-        for r in self.scopes.iter().filter(|s| self.profile_for(&s.path) == id).filter_map(|s| self.recipe_for(&s.path)) {
+        let uses = |scope: &str| self.attached(scope).iter().any(|(i, _)| i == id);
+        for r in self.scopes.iter().filter(|s| uses(&s.path)).filter_map(|s| self.recipe_for(&s.path, id)) {
             if !v.contains(&r) {
                 v.push(r);
             }
@@ -255,12 +344,10 @@ impl Config {
         self.scope_settings.get(scope).and_then(|s| s.cache_max_gb).unwrap_or(self.cache.max_gb) * 1024
     }
 
-    /// The variables that lead the tools of this scope's jobs to the cache; a variable set by the profile wins.
-    fn cache_env(&self, scope: &str) -> Vec<(&'static str, &'static str)> {
-        let id = self.profile_for(scope);
-        let own = self.profiles.get(id);
-        let env = caches::env(profiles::preset(id).map_or(own.is_some_and(|p| p.cargo_target), |p| p.cargo_target));
-        env.into_iter().filter(|(k, _)| own.is_none_or(|p| !p.env.contains_key(*k))).collect()
+    /// The variables that lead the tools of a profile's jobs to the cache; a variable set by an own profile wins.
+    fn cache_env(&self, profile: &str) -> Vec<(&'static str, &'static str)> {
+        let env = caches::env(profiles::cargo_target(&self.profiles, profile));
+        env.into_iter().filter(|(k, _)| !profiles::sets(&self.profiles, profile, k)).collect()
     }
 
     /// An update can bring a preset with the id of somebody's own profile: that one gets a new id, with
@@ -273,28 +360,30 @@ impl Config {
                 p.label = id.clone();
             }
             let new = profiles::free_id(&self.profiles, &format!("{id}-custom"));
-            self.scope_settings.values_mut().filter(|s| s.profile.as_deref() == Some(&id)).for_each(|s| s.profile = Some(new.clone()));
+            let scopes = self.scope_settings.values_mut().flat_map(|s| s.profile.iter_mut().chain(s.profiles.iter_mut().map(|a| &mut a.id)));
+            let includes = self.profiles.values_mut().flat_map(|p| &mut p.includes);
+            scopes.chain(includes).filter(|i| **i == id).for_each(|i| i.clone_from(&new));
             self.profiles.insert(new, p);
         }
     }
 
-    /// Whether the profile of this scope was imported and nobody pressed "Build" yet.
-    fn awaits_approval(&self, scope: &str) -> bool {
-        self.profiles.get(self.profile_for(scope)).is_some_and(Profile::awaits_approval)
-    }
-
-    /// The runner labels as the runner is configured (without the ones it always has).
+    /// The general runner labels of a scope, for all its profiles.
     fn label_list(&self, scope: &str) -> Vec<String> {
         let labels = self.scope_settings.get(scope).and_then(|s| s.labels.as_deref()).unwrap_or(&self.labels);
         labels.split(',').map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
     }
 
-    /// The labels a job may ask for to be served by our runners of this scope.
-    fn served_labels(&self, scope: &str) -> HashSet<String> {
+    /// Which jobs of this scope are ours, and for which profile.
+    fn routes(&self, scope: &str) -> Routes {
         let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
-        let mut set: HashSet<String> = ["self-hosted", "linux", arch].iter().map(|s| s.to_string()).collect();
-        set.extend(self.label_list(scope).into_iter().map(|l| l.to_lowercase()));
-        set
+        let mut general: HashSet<String> = ["self-hosted", "linux", arch].iter().map(|s| s.to_string()).collect();
+        general.extend(self.label_list(scope).into_iter().map(|l| l.to_lowercase()));
+        Routes {
+            general,
+            by_label: self.attached(scope).into_iter().filter_map(|(id, l)| Some((l?.to_lowercase(), id))).collect(),
+            default: self.profile_for(scope).to_string(),
+            known: profiles::PRESETS.iter().map(|p| p.id.to_string()).chain(self.profiles.keys().cloned()).collect(),
+        }
     }
 
     /// First start without a config file: values from the environment (docker-compose).
@@ -484,6 +573,9 @@ pub struct Cont {
     pub unregistered_for: Duration,
     /// How long it has been idle (registered, online, no job).
     pub idle_for: Option<Duration>,
+    pub profile: String,
+    /// Started for settings that are not the ones of today.
+    pub stale: bool,
 }
 
 impl Cont {
@@ -495,6 +587,11 @@ impl Cont {
             Some((true, false)) => "idle",
             _ => "starting",
         }
+    }
+
+    /// Certainly without a job. One GitHub knew and no longer lists has just finished its job.
+    fn free(&self) -> bool {
+        self.running && self.gh.map_or(!self.registered, |(_, busy)| !busy)
     }
 }
 
@@ -514,12 +611,14 @@ const FINISHED: &str = "fertig / finished";
 const NEVER_REGISTERED: &str = "nicht bei GitHub angemeldet / never registered";
 const REGISTRATION_LOST: &str = "Anmeldung verloren / registration lost";
 const IDLE: &str = "Leerlauf / idle";
+const STALE: &str = "Einstellungen geändert / settings changed";
+const REPLACED: &str = "macht Platz für ein anderes Profil / makes room for another profile";
 const BY_HAND: &str = "von Hand / by hand";
 
 /// What the history says about a removal.
 fn outcome(reason: &str, exit: Option<i32>) -> Outcome {
     match reason {
-        IDLE => Outcome::Idle,
+        IDLE | STALE | REPLACED => Outcome::Idle,
         NEVER_REGISTERED => Outcome::NeverRegistered,
         BY_HAND => Outcome::Manual,
         REGISTRATION_LOST => Outcome::Error,
@@ -536,21 +635,72 @@ pub struct WaitJob {
     pub job: String,
     pub url: String,
     pub since: u64,
+    /// The profile it gets; "" = it asks for one this scope does not have.
+    pub profile: String,
+    /// What it asks for.
+    #[serde(skip)]
+    pub labels: Vec<String>,
 }
 
 /// The queued jobs per scope path.
 pub type Queue = BTreeMap<String, Vec<WaitJob>>;
 
+/// A scope path and one of its profiles.
+type Place = (String, String);
+
+/// Which jobs of a scope are ours, and which profile they get. All labels in lower case, as GitHub's have
+/// no case.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Routes {
+    /// What all our runners there have.
+    general: HashSet<String>,
+    /// Profile by label.
+    by_label: BTreeMap<String, String>,
+    default: String,
+    /// The ids of all profiles there are, used here or not.
+    known: HashSet<String>,
+}
+
+impl Routes {
+    /// The profile for a job with these labels; `None` = not one of ours. `Some("")` = it means our runners,
+    /// but no profile here has all it asks for.
+    fn profile(&self, job: &[String]) -> Option<&str> {
+        let labels: Vec<String> = job.iter().map(|l| l.to_lowercase()).collect();
+        if !labels.iter().any(|l| l == "self-hosted") {
+            return None;
+        }
+        let mut wanted: Option<&str> = None;
+        for l in labels.iter().filter(|l| !self.general.contains(*l)) {
+            let id = match self.by_label.get(l) {
+                Some(id) => id.as_str(),
+                None if self.known.contains(l) => "",
+                // somebody else's runner
+                None => return None,
+            };
+            // two profiles: no runner has both labels
+            wanted = Some(if wanted.is_none_or(|w| w == id) { id } else { "" });
+        }
+        Some(wanted.unwrap_or(&self.default))
+    }
+}
+
 /// The jobs without a runner over all scopes, oldest first. `supply` is the number of runners of a scope
-/// that will take a job (starting or idle); the oldest of the rest wait. Equal times: in config order.
-fn waiting_list(cfg: &Config, queued: &Queue, supply: impl Fn(&str) -> usize) -> Vec<WaitJob> {
-    let mut all = Vec::new();
+/// and profile that will take a job (starting or idle); the oldest of the rest wait. Equal times: in config
+/// order.
+fn waiting_list(cfg: &Config, queued: &Queue, supply: impl Fn(&str, &str) -> usize) -> Vec<WaitJob> {
+    let mut all: Vec<WaitJob> = Vec::new();
     for s in &cfg.scopes {
-        let mut jobs = queued.get(&s.path).cloned().unwrap_or_default();
+        let mut jobs: Vec<&WaitJob> = queued.get(&s.path).into_iter().flatten().collect();
         jobs.sort_by_key(|j| j.since);
-        // starting and idle runners will take the oldest jobs: the newest ones are still waiting
-        jobs.drain(..supply(&s.path).min(jobs.len()));
-        all.extend(jobs);
+        let mut left: HashMap<&str, usize> = HashMap::new();
+        for j in jobs {
+            let n = left.entry(&j.profile).or_insert_with(|| supply(&s.path, &j.profile));
+            if *n > 0 {
+                *n -= 1;
+            } else {
+                all.push(j.clone());
+            }
+        }
     }
     all.sort_by_key(|j| j.since);
     all
@@ -559,33 +709,36 @@ fn waiting_list(cfg: &Config, queued: &Queue, supply: impl Fn(&str) -> usize) ->
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Remove { name: String, reason: &'static str },
-    Spawn { scope: String },
-    /// A job waits, but the image of the scope's profile has to be built first.
-    Build { scope: String },
+    Spawn { scope: String, profile: String },
+    /// A job waits, but the image of its profile has to be built first.
+    Build { scope: String, profile: String },
 }
 
 /// What to do now. `queued` are the waiting jobs per scope path; scopes in `failed` could not be
-/// read this time: their runners stay as they are and they get no new ones. The image of the
-/// scopes in `unbuilt` is not ready yet: their jobs wait without taking a place. Free places go to the
-/// jobs that wait longest, whatever their scope.
-pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<String>, unbuilt: &HashSet<String>) -> Vec<Action> {
+/// read this time: their runners stay as they are and they get no new ones. The images of `unbuilt`
+/// are not ready yet: their jobs wait without taking a place. Free places go to the jobs that wait
+/// longest, whatever their scope and profile. When there is none, a runner that is idle and has no job
+/// to wait for makes room.
+pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<String>, unbuilt: &HashSet<Place>) -> Vec<Action> {
     let mut actions = Vec::new();
     let mut alive: Vec<&Cont> = Vec::new();
+    let jobs_for = |c: &Cont| queued.get(&c.scope).map_or(0, |q| q.iter().filter(|j| j.profile == c.profile).count());
     for c in conts {
-        let is_failed = failed.contains(&c.scope);
-        let q = queued.get(&c.scope).map_or(0, Vec::len);
+        let mut remove = |reason| actions.push(Action::Remove { name: c.name.clone(), reason });
         if !c.running {
             // stays visible for a moment, but takes no place
             if c.exited_for.is_none_or(|d| d >= linger(c.exit)) {
-                actions.push(Action::Remove { name: c.name.clone(), reason: FINISHED });
+                remove(FINISHED);
             }
-        } else if is_failed {
+        } else if failed.contains(&c.scope) {
             alive.push(c);
         } else if c.gh.is_none() && c.unregistered_for > REGISTER_GRACE {
-            let reason = if c.registered { REGISTRATION_LOST } else { NEVER_REGISTERED };
-            actions.push(Action::Remove { name: c.name.clone(), reason });
-        } else if (q == 0 || !cfg.enabled_for(&c.scope)) && c.idle_for.is_some_and(|d| d >= cfg.idle_timeout_for(&c.scope)) {
-            actions.push(Action::Remove { name: c.name.clone(), reason: IDLE });
+            remove(if c.registered { REGISTRATION_LOST } else { NEVER_REGISTERED });
+        } else if c.stale && c.free() {
+            // whatever waits: it would take the job with the wrong image or labels
+            remove(STALE);
+        } else if (jobs_for(c) == 0 || !cfg.enabled_for(&c.scope)) && c.idle_for.is_some_and(|d| d >= cfg.idle_timeout_for(&c.scope)) {
+            remove(IDLE);
         } else {
             alive.push(c);
         }
@@ -593,40 +746,53 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
     if cfg.paused {
         return actions;
     }
+    // starting and idle runners will take a waiting job; busy ones will not, and stale ones must not
+    let supply = |scope: &str, profile: &str| alive.iter().filter(|c| c.scope == scope && c.profile == profile && !c.stale && c.state() != "busy").count();
+    let waiting = waiting_list(cfg, queued, supply);
     let mut room = (cfg.max_runners as usize).saturating_sub(alive.len());
     let mut here: HashMap<&str, usize> = HashMap::new();
     for c in &alive {
         *here.entry(&c.scope).or_default() += 1;
     }
-    // starting and idle runners will take a waiting job; busy ones will not
-    let supply = |scope: &str| alive.iter().filter(|c| c.scope == scope && c.state() != "busy").count();
-    let waiting = waiting_list(cfg, queued, supply);
-    for j in &waiting {
-        if room == 0 {
-            break;
+    // idle ones beyond the jobs of their profile, the longest idle last
+    let mut spare: Vec<&Cont> = Vec::new();
+    for c in alive.iter().filter(|c| c.idle_for.is_some() && c.state() == "idle" && !failed.contains(&c.scope)) {
+        let same = spare.iter().filter(|o| o.scope == c.scope && o.profile == c.profile).count();
+        if supply(&c.scope, &c.profile) > jobs_for(c) + same {
+            spare.push(c);
         }
-        let n = here.entry(&j.scope).or_default();
-        if failed.contains(&j.scope) || !cfg.enabled_for(&j.scope) || *n >= cfg.max_runners_for(&j.scope) as usize {
+    }
+    spare.sort_by_key(|c| c.idle_for);
+    let over = alive.len().saturating_sub(cfg.max_runners as usize);
+    for j in &waiting {
+        if failed.contains(&j.scope) || !cfg.enabled_for(&j.scope) {
             continue;
         }
-        if unbuilt.contains(&j.scope) {
-            let build = Action::Build { scope: j.scope.clone() };
+        if unbuilt.contains(&(j.scope.clone(), j.profile.clone())) {
+            let build = Action::Build { scope: j.scope.clone(), profile: j.profile.clone() };
             if !actions.contains(&build) {
                 actions.push(build);
             }
             continue;
         }
-        actions.push(Action::Spawn { scope: j.scope.clone() });
-        *n += 1;
+        let max = cfg.max_runners_for(&j.scope) as usize;
+        let n = here.get(j.scope.as_str()).copied().unwrap_or(0);
+        if n >= max || room == 0 {
+            // more runners than allowed (a maximum was lowered): one that goes makes no room yet
+            if n > max || over > 0 {
+                continue;
+            }
+            let Some(i) = spare.iter().rposition(|c| n < max || c.scope == j.scope) else { continue };
+            let c = spare.remove(i);
+            actions.push(Action::Remove { name: c.name.clone(), reason: REPLACED });
+            *here.entry(&c.scope).or_default() -= 1;
+            room += 1;
+        }
+        actions.push(Action::Spawn { scope: j.scope.clone(), profile: j.profile.clone() });
+        *here.entry(&j.scope).or_default() += 1;
         room -= 1;
     }
     actions
-}
-
-/// Whether a job with these labels is one of ours.
-pub fn job_matches(job_labels: &[String], served: &HashSet<String>) -> bool {
-    let l: Vec<String> = job_labels.iter().map(|l| l.to_lowercase()).collect();
-    l.iter().any(|x| x == "self-hosted") && l.iter().all(|x| served.contains(x))
 }
 
 // ---- shared state ------------------------------------------------------------------------
@@ -758,6 +924,8 @@ pub(crate) struct Found {
     pub running: bool,
     pub scope: String,
     profile: String,
+    /// `LABEL_SETUP`; "" = started by an earlier version.
+    setup: String,
     created: Option<u64>,
     exit: Option<i32>,
 }
@@ -766,7 +934,7 @@ pub(crate) struct Found {
 pub(crate) fn list_containers() -> Result<Vec<Found>, String> {
     let mut c = docker();
     c.args(["ps", "-a", "--filter", &format!("label={LABEL}"), "--format"]);
-    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}|{{{{.Label \"{LABEL_PROFILE}\"}}}}"));
+    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}|{{{{.Label \"{LABEL_PROFILE}\"}}}}|{{{{.Label \"{LABEL_SETUP}\"}}}}"));
     let o = sys::run(c, None)?;
     if !o.ok {
         return Err(o.text());
@@ -783,7 +951,7 @@ pub(crate) fn docker_time(s: &str) -> Option<u64> {
 fn parse_ps(out: &str) -> Vec<Found> {
     out.lines()
         .filter_map(|l| {
-            let mut p = l.splitn(6, '|');
+            let mut p = l.splitn(7, '|');
             let (name, state, scope) = (p.next()?, p.next()?, p.next()?);
             let (created, status, profile) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
             // on its way out already
@@ -798,6 +966,7 @@ fn parse_ps(out: &str) -> Vec<Found> {
                 scope: scope.to_string(),
                 // started by an earlier version: without this label
                 profile: if profile.is_empty() { profiles::BASE } else { profile }.to_string(),
+                setup: p.next().unwrap_or("").to_string(),
                 created: docker_time(created),
                 exit: if state == "dead" { Some(-1) } else { code },
             })
@@ -999,9 +1168,10 @@ fn container_name(scope: &Scope) -> String {
     format!("{NAME_PREFIX}{part}-{}", short_id())
 }
 
-/// Starts one ephemeral runner container for a scope. The image of its profile must be there already.
-fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
-    let image = cfg.recipe_for(&scope.path).map_or_else(|| cfg.image_for(&scope.path).to_string(), |r| r.image());
+/// Starts one ephemeral runner container for a scope and one of its profiles, whose image must be there
+/// already.
+fn spawn(cfg: &Config, scope: &Scope, profile: &str) -> Result<String, String> {
+    let image = cfg.image_of(&scope.path, profile);
     // held until the container is there: nobody may empty the volume in between
     let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
     let cache = _lock.as_ref().and_then(|_| {
@@ -1013,10 +1183,11 @@ fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
     let mut c = docker();
     c.args(["run", "-d", "--name", &name, "--restart", "no", "--label", LABEL, "--label"]);
     c.arg(format!("{LABEL_SCOPE}={}", scope.path));
-    c.arg("--label").arg(format!("{LABEL_PROFILE}={}", cfg.profile_for(&scope.path)));
+    c.arg("--label").arg(format!("{LABEL_PROFILE}={profile}"));
+    c.arg("--label").arg(format!("{LABEL_SETUP}={}", cfg.setup_of(&scope.path, profile).unwrap_or_default()));
     if let Some(v) = &cache {
         c.arg("-v").arg(format!("{v}:/cache"));
-        for (k, v) in cfg.cache_env(&scope.path) {
+        for (k, v) in cfg.cache_env(profile) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
     }
@@ -1027,7 +1198,7 @@ fn spawn(cfg: &Config, scope: &Scope) -> Result<String, String> {
     c.env("RUNNER_TOKEN", &token);
     c.args(["-e", "RUNNER_TOKEN", "-e", "EPHEMERAL=true", "-e"]);
     c.arg(format!("RUNNER_NAME={name}"));
-    c.arg("-e").arg(format!("LABELS={}", cfg.label_list(&scope.path).join(",")));
+    c.arg("-e").arg(format!("LABELS={}", cfg.runner_labels(&scope.path, profile).join(",")));
     if scope.kind == "org" {
         c.arg("-e").arg(format!("ORG_NAME={}", scope.path)).args(["-e", "RUNNER_SCOPE=org"]);
     } else {
@@ -1072,24 +1243,25 @@ fn unix_time(v: &Value) -> Option<u64> {
     chrono::DateTime::parse_from_rfc3339(v.as_str()?).ok()?.timestamp().try_into().ok()
 }
 
-/// The queued jobs of a run (`jobs` is GitHub's answer) that our runners could take.
-fn queued_jobs(scope: &str, repo: &str, run: &Value, jobs: &Value, served: &HashSet<String>) -> Vec<WaitJob> {
+/// The queued jobs of a run (`jobs` is GitHub's answer) that are meant for our runners.
+fn queued_jobs(scope: &str, repo: &str, run: &Value, jobs: &Value, routes: &Routes) -> Vec<WaitJob> {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     jobs["jobs"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|j| j["status"].as_str() == Some("queued"))
-        .filter(|j| {
+        .filter_map(|j| {
             let labels: Vec<String> = j["labels"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(String::from)).collect();
-            job_matches(&labels, served)
-        })
-        .map(|j| WaitJob {
-            scope: scope.into(),
-            repo: repo.into(),
-            job: text(&j["name"]),
-            url: text(&j["html_url"]),
-            since: unix_time(&j["created_at"]).or_else(|| unix_time(&run["created_at"])).unwrap_or_else(now),
+            Some(WaitJob {
+                scope: scope.into(),
+                repo: repo.into(),
+                job: text(&j["name"]),
+                url: text(&j["html_url"]),
+                since: unix_time(&j["created_at"]).or_else(|| unix_time(&run["created_at"])).unwrap_or_else(now),
+                profile: routes.profile(&labels)?.into(),
+                labels,
+            })
         })
         .collect()
 }
@@ -1113,12 +1285,12 @@ fn run_jobs(repo: &str, run: &Value) -> Result<Value, String> {
     gh::get(&format!("repos/{repo}/actions/runs/{id}/jobs?per_page=100"))
 }
 
-/// Waiting jobs in one repository that our runners could take, from the runs that have not begun.
-fn queued_in_repo(scope: &str, repo: &str, served: &HashSet<String>) -> Result<Vec<WaitJob>, String> {
+/// Waiting jobs in one repository that are meant for our runners, from the runs that have not begun.
+fn queued_in_repo(scope: &str, repo: &str, routes: &Routes) -> Result<Vec<WaitJob>, String> {
     let runs = gh::get(&format!("repos/{repo}/actions/runs?status=queued&per_page=30"))?;
     let mut out = Vec::new();
     for run in runs["workflow_runs"].as_array().into_iter().flatten() {
-        out.extend(queued_jobs(scope, repo, run, &run_jobs(repo, run)?, served));
+        out.extend(queued_jobs(scope, repo, run, &run_jobs(repo, run)?, routes));
     }
     Ok(out)
 }
@@ -1131,7 +1303,7 @@ struct Progress {
 }
 
 /// Looks at the runs in progress of one repository. `calls` is what may still be asked.
-fn look_at_progress(scope: &str, repo: &str, served: &HashSet<String>, runners: &HashSet<String>, calls: &mut u32) -> (Vec<WaitJob>, Vec<(String, Job)>) {
+fn look_at_progress(scope: &str, repo: &str, routes: &Routes, runners: &HashSet<String>, calls: &mut u32) -> (Vec<WaitJob>, Vec<(String, Job)>) {
     let (mut waiting, mut found) = (Vec::new(), Vec::new());
     *calls -= 1;
     let runs = gh::get(&format!("repos/{repo}/actions/runs?status=in_progress&per_page=10")).unwrap_or_default();
@@ -1141,7 +1313,7 @@ fn look_at_progress(scope: &str, repo: &str, served: &HashSet<String>, runners: 
         }
         *calls -= 1;
         let Ok(jobs) = run_jobs(repo, run) else { continue };
-        waiting.extend(queued_jobs(scope, repo, run, &jobs, served));
+        waiting.extend(queued_jobs(scope, repo, run, &jobs, routes));
         found.extend(jobs_of(repo, &jobs, runners));
     }
     (waiting, found)
@@ -1226,12 +1398,14 @@ struct Memory {
     repos: HashMap<String, (Instant, Vec<String>)>,
     /// Per repository.
     progress: HashMap<String, Progress>,
+    /// Per scope, as the jobs in `progress` were read.
+    routes: HashMap<String, Routes>,
 }
 
 /// Reads the runs in progress where it is worth it: they hold the queued rest of a matrix, and tell
-/// which job a busy runner has. `repos` are (scope, repository, served labels). Bounded: at most
+/// which job a busy runner has. `repos` are (scope, repository, what is served there). Bounded: at most
 /// PROGRESS_CALLS questions per look, the repositories not looked at for longest first.
-fn read_progress(mem: &mut Memory, mut repos: Vec<(Scope, String, HashSet<String>)>) {
+fn read_progress(mem: &mut Memory, mut repos: Vec<(Scope, String, Routes)>) {
     let t = Instant::now();
     let due = |tr: &Track| tr.busy() && tr.job.is_none() && tr.job_tries < JOB_TRIES && tr.job_next <= t;
     repos.retain(|(s, r, _)| {
@@ -1250,11 +1424,11 @@ fn read_progress(mem: &mut Memory, mut repos: Vec<(Scope, String, HashSet<String
     }
     let unknown: HashSet<String> = mem.tracks.iter().filter(|(_, tr)| tr.busy() && tr.job.is_none()).map(|(n, _)| n.clone()).collect();
     let mut calls = PROGRESS_CALLS;
-    for (s, r, served) in &repos {
+    for (s, r, routes) in &repos {
         if calls == 0 {
             break;
         }
-        let (waiting, found) = look_at_progress(&s.path, r, served, &unknown, &mut calls);
+        let (waiting, found) = look_at_progress(&s.path, r, routes, &unknown, &mut calls);
         mem.progress.insert(r.clone(), Progress { at: Instant::now(), waiting });
         for (runner, job) in found {
             if let Some(tr) = mem.tracks.get_mut(&runner) {
@@ -1301,7 +1475,7 @@ fn tick(mem: &mut Memory) {
     let mut errors: BTreeMap<String, String> = BTreeMap::new();
     let mut known: HashMap<String, HashMap<String, GhRunner>> = HashMap::new();
     let mut queued: Queue = BTreeMap::new();
-    let mut watched: Vec<(Scope, String, HashSet<String>)> = Vec::new();
+    let mut watched: Vec<(Scope, String, Routes)> = Vec::new();
 
     // the scopes to read: the configured ones and those of containers still around
     let mut scopes: Vec<Scope> = cfg.scopes.clone();
@@ -1327,7 +1501,8 @@ fn tick(mem: &mut Memory) {
         if !cfg.scopes.contains(s) || !cfg.enabled_for(&s.path) {
             continue;
         }
-        let served = cfg.served_labels(&s.path);
+        let routes = cfg.routes(&s.path);
+        let changed = mem.routes.insert(s.path.clone(), routes.clone()).is_none_or(|old| old != routes);
         let mut jobs = Vec::new();
         match watched_repos(&cfg, s, &mut mem.repos) {
             Err(e) => {
@@ -1336,10 +1511,14 @@ fn tick(mem: &mut Memory) {
             }
             Ok(repos) => {
                 for r in repos {
-                    match queued_in_repo(&s.path, &r, &served) {
+                    if changed {
+                        // read with other profiles and labels
+                        mem.progress.remove(&r);
+                    }
+                    match queued_in_repo(&s.path, &r, &routes) {
                         Ok(j) => {
                             jobs.extend(j);
-                            watched.push((s.clone(), r, served.clone()));
+                            watched.push((s.clone(), r, routes.clone()));
                         }
                         // an organization's repository may have no Actions or no access
                         Err(e) if s.kind == "org" => errors.insert(r, e).map(|_| ()).unwrap_or(()),
@@ -1393,6 +1572,19 @@ fn tick(mem: &mut Memory) {
         }
     }
 
+    // nobody can take these: said at the target, and no runner is started for them
+    for (scope, jobs) in &mut queued {
+        jobs.retain(|j| {
+            if j.profile.is_empty() {
+                errors.entry(scope.clone()).or_insert_with(|| {
+                    let labels = j.labels.join(", ");
+                    format!("Job „{}“ verlangt [{labels}]: kein Profil dieses Ziels hat alle diese Labels / no profile of this target has all these labels", j.job)
+                });
+            }
+            !j.profile.is_empty()
+        });
+    }
+
     let conts: Vec<Cont> = found
         .iter()
         .filter_map(|f| {
@@ -1408,29 +1600,35 @@ fn tick(mem: &mut Memory) {
                 registered: tr.gh_seen.is_some(),
                 unregistered_for: tr.gh_seen.unwrap_or(tr.first_seen).elapsed(),
                 idle_for: tr.idle_since.map(|i| i.elapsed()),
+                profile: f.profile.clone(),
+                stale: cfg.setup_of(&f.scope, &f.profile).as_ref() != Some(&f.setup),
             })
         })
         .collect();
 
     // the targets whose image is not there; a failed build is shown at the target
     let images = profiles::refresh();
-    let mut unbuilt: HashSet<String> = HashSet::new();
+    let mut unbuilt: HashSet<Place> = HashSet::new();
     for s in &cfg.scopes {
-        let Some(image) = cfg.recipe_for(&s.path).map(|r| r.image()).filter(|i| !profiles::usable(i)) else { continue };
-        unbuilt.insert(s.path.clone());
-        let unapproved = || {
-            let t = "importiert, wird erst nach „Jetzt bauen“ gebaut / imported, is built once you press “Build now”";
-            cfg.awaits_approval(&s.path).then(|| t.to_string())
-        };
-        let failure = images.clone().err().or_else(unapproved).or_else(|| profiles::failure(&image));
-        if let Some(e) = failure.filter(|_| cfg.enabled_for(&s.path)) {
-            errors.entry(s.path.clone()).or_insert_with(|| format!("Profil {} nicht bereit / profile not ready: {e}", cfg.profile_for(&s.path)));
+        for (id, _) in cfg.attached(&s.path) {
+            let Some(image) = cfg.recipe_for(&s.path, &id).map(|r| r.image()).filter(|i| !profiles::usable(i)) else { continue };
+            let unapproved = || {
+                let t = "importiert, wird erst nach „Jetzt bauen“ gebaut / imported, is built once you press “Build now”";
+                profiles::unapproved(&cfg.profiles, &id).map(|i| format!("{i}: {t}"))
+            };
+            let failure = images.clone().err().or_else(unapproved).or_else(|| profiles::failure(&image));
+            if let Some(e) = failure.filter(|_| cfg.enabled_for(&s.path)) {
+                errors.entry(s.path.clone()).or_insert_with(|| format!("Profil {id} nicht bereit / profile not ready: {e}"));
+            }
+            unbuilt.insert((s.path.clone(), id));
         }
     }
 
     let actions = plan(&cfg, &conts, &queued, &failed, &unbuilt);
     let mut removed: HashSet<&String> = HashSet::new();
     let mut started: Vec<RunnerView> = Vec::new();
+    // runners that should go but are still there: each keeps its place, so one start less
+    let mut kept: Vec<&str> = Vec::new();
     for a in &actions {
         match a {
             Action::Remove { name, reason } => {
@@ -1440,15 +1638,23 @@ fn tick(mem: &mut Memory) {
                 }
                 let mut blocked = None;
                 if f.running {
+                    let sc = parse_scope(&f.scope);
                     // deregister first: GitHub refuses while a job runs, so a job is never killed
                     if let Some(g) = known.get(&f.scope).and_then(|m| m.get(name)) {
-                        if let Err(e) = deregister(&parse_scope(&f.scope), g.id) {
-                            blocked = Some(e);
-                        }
+                        blocked = deregister(&sc, g.id).err();
+                    } else if *reason == STALE {
+                        // still starting a moment ago: it may have registered and got a job since
+                        blocked = match gh_runners(&sc) {
+                            Ok(m) => m.get(name).and_then(|g| deregister(&sc, g.id).err()),
+                            Err(e) => Some(e),
+                        };
                     }
                 }
                 match blocked {
-                    Some(e) => event("warn", format!("{name}: bleibt / kept ({e})")),
+                    Some(e) => {
+                        kept.push(&f.scope);
+                        event("warn", format!("{name}: bleibt / kept ({e})"));
+                    }
                     None => match finish(f, tr.started, tr.job.clone(), reason) {
                         Ok(()) => {
                             event("info", format!("{name}: entfernt / removed ({reason})"));
@@ -1459,21 +1665,31 @@ fn tick(mem: &mut Memory) {
                                 s.broken.push((Instant::now(), tr.view(name, "error")));
                             }
                         }
-                        Err(e) => event("warn", format!("{name}: {e}")),
+                        Err(e) => {
+                            if f.running {
+                                kept.push(&f.scope);
+                            }
+                            event("warn", format!("{name}: {e}"));
+                        }
                     },
                 }
             }
-            Action::Build { scope } => {
-                if let Some(r) = cfg.recipe_for(scope).filter(|_| !cfg.awaits_approval(scope)) {
+            Action::Build { scope, profile } => {
+                if let Some(r) = cfg.recipe_for(scope, profile).filter(|_| profiles::unapproved(&cfg.profiles, profile).is_none()) {
                     profiles::request(&r, false);
                 }
             }
-            Action::Spawn { scope } => {
+            Action::Spawn { scope, profile } => {
+                if !kept.is_empty() {
+                    let i = kept.iter().position(|s| s == scope).unwrap_or(0);
+                    kept.remove(i);
+                    continue;
+                }
                 let sc = parse_scope(scope);
-                match spawn(&cfg, &sc) {
+                match spawn(&cfg, &sc, profile) {
                     Ok(name) => {
-                        event("info", format!("{name}: gestartet / started ({scope})"));
-                        let tr = Track::new(scope, cfg.profile_for(scope), now());
+                        event("info", format!("{name}: gestartet / started ({scope}, {profile})"));
+                        let tr = Track::new(scope, profile, now());
                         started.push(tr.view(&name, "starting"));
                         mem.tracks.insert(name, tr);
                     }
@@ -1516,7 +1732,9 @@ fn tick(mem: &mut Memory) {
         })
         .chain(started)
         .collect();
-    let supply = |scope: &str| view.iter().filter(|v| v.scope == scope && matches!(v.state.as_str(), "starting" | "idle")).count();
+    let supply = |scope: &str, profile: &str| {
+        view.iter().filter(|v| v.scope == scope && v.profile == profile && matches!(v.state.as_str(), "starting" | "idle")).count()
+    };
     let waiting = waiting_list(&cfg, &queued, supply);
     {
         // removed by hand while we were looking
@@ -1546,7 +1764,7 @@ fn sweep(mem: &mut Memory) {
             continue;
         }
         let exit = tr.exited.and_then(|(_, e)| e);
-        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), profile: tr.profile.clone(), created: None, exit };
+        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), profile: tr.profile.clone(), setup: String::new(), created: None, exit };
         match finish(&f, tr.started, tr.job.clone(), FINISHED) {
             Ok(()) => {
                 event("info", format!("{name}: entfernt / removed ({FINISHED})"));
@@ -1646,22 +1864,31 @@ mod tests {
             registered: gh.is_some(),
             unregistered_for: Duration::from_secs(age),
             idle_for: idle.map(Duration::from_secs),
+            profile: "base".into(),
+            stale: false,
         }
+    }
+
+    fn job(scope: &str, profile: &str, since: u64) -> WaitJob {
+        WaitJob { scope: scope.into(), profile: profile.into(), since, ..Default::default() }
+    }
+
+    fn spawn_of(scope: &str) -> Action {
+        Action::Spawn { scope: scope.into(), profile: "base".into() }
     }
 
     /// So many jobs per scope, all of the same age.
     fn q(v: &[(&str, u32)]) -> Queue {
-        v.iter().map(|(k, n)| (k.to_string(), vec![WaitJob { scope: k.to_string(), ..Default::default() }; *n as usize])).collect()
+        v.iter().map(|(k, n)| (k.to_string(), vec![job(k, "base", 0); *n as usize])).collect()
     }
 
-    /// Jobs per scope with their times; the job's name is its time.
+    /// Jobs per scope with their times.
     fn aged(v: &[(&str, &[u64])]) -> Queue {
-        let job = |s: &str, t: &u64| WaitJob { scope: s.into(), job: t.to_string(), since: *t, ..Default::default() };
-        v.iter().map(|(s, t)| (s.to_string(), t.iter().map(|t| job(s, t)).collect())).collect()
+        v.iter().map(|(s, t)| (s.to_string(), t.iter().map(|t| job(s, "base", *t)).collect())).collect()
     }
 
     fn started(a: &[Action]) -> Vec<&str> {
-        a.iter().filter_map(|a| if let Action::Spawn { scope } = a { Some(scope.as_str()) } else { None }).collect()
+        a.iter().filter_map(|a| if let Action::Spawn { scope, .. } = a { Some(scope.as_str()) } else { None }).collect()
     }
 
     fn spawns(a: &[Action]) -> usize {
@@ -1679,7 +1906,7 @@ mod tests {
     #[test]
     fn the_maximum_is_shared_by_all_scopes() {
         let a = plan(&cfg(2), &[], &q(&[("o/a", 1), ("org", 5)]), &HashSet::new());
-        assert_eq!(a, vec![Action::Spawn { scope: "o/a".into() }, Action::Spawn { scope: "org".into() }]);
+        assert_eq!(a, vec![spawn_of("o/a"), spawn_of("org")]);
     }
 
     #[test]
@@ -1719,13 +1946,13 @@ mod tests {
     #[test]
     fn the_waiting_list_is_first_in_first_out_over_all_scopes() {
         let queue = aged(&[("o/a", &[300, 100, 500]), ("org", &[200, 400]), ("other", &[1])]);
-        let list = |supply: &dyn Fn(&str) -> usize| waiting_list(&cfg(1), &queue, supply).iter().map(|j| j.since).collect::<Vec<_>>();
+        let list = |supply: &dyn Fn(&str) -> usize| waiting_list(&cfg(1), &queue, |s, _| supply(s)).iter().map(|j| j.since).collect::<Vec<_>>();
         assert_eq!(list(&|_| 0), [100, 200, 300, 400, 500]);
         assert_eq!(list(&|s| if s == "o/a" { 1 } else { 0 }), [200, 300, 400, 500]);
         assert_eq!(list(&|s| if s == "o/a" { 9 } else { 1 }), [400]);
         assert_eq!(
-            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7 }).unwrap(),
-            json!({ "scope": "o/a", "repo": "o/a", "job": "build", "url": "u", "since": 7 })
+            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7, profile: "go".into(), labels: vec![] }).unwrap(),
+            json!({ "scope": "o/a", "repo": "o/a", "job": "build", "url": "u", "since": 7, "profile": "go" })
         );
     }
 
@@ -1759,13 +1986,13 @@ mod tests {
         let v = parse_ps(
             "rm-a|running|o/a|2026-12-29 11:00:00 +0100 CET|Up 3 minutes\nrm-b|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (137) 2 seconds ago\nrm-c|exited|org\nrm-d|removing|org||\nrm-e|dead|org||Dead\n",
         );
-        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), profile: "base".into(), created, exit };
+        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), profile: "base".into(), setup: "".into(), created, exit };
         assert_eq!(
             v,
             [f("rm-a", true, "o/a", Some(1798538400), None), f("rm-b", false, "o/a", Some(1798538400), Some(137)), f("rm-c", false, "org", None, None), f("rm-e", false, "org", None, Some(-1))]
         );
-        let v = parse_ps("rm-a|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (0) 2 seconds ago|node\n");
-        assert_eq!((v[0].profile.as_str(), v[0].exit), ("node", Some(0)));
+        let v = parse_ps("rm-a|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (0) 2 seconds ago|node|0a1b\n");
+        assert_eq!((v[0].profile.as_str(), v[0].setup.as_str(), v[0].exit), ("node", "0a1b", Some(0)));
         let s = parse_stats(
             "{\"Name\":\"a\",\"CPUPerc\":\"12.34%\",\"MemUsage\":\"1.5GiB / 7.6GiB\"}\nnoise\n{\"Name\":\"b\",\"CPUPerc\":\"--\",\"MemUsage\":\"-- / --\"}\n",
         );
@@ -1797,7 +2024,7 @@ mod tests {
         ] });
         let names: HashSet<String> = ["rm-1".to_string(), "rm-2".to_string()].into();
         assert_eq!(jobs_of("o/a", &jobs, &names), [("rm-1".to_string(), Job { name: "build (1)".into(), repo: "o/a".into(), url: "https://github.com/o/a/1".into() })]);
-        let w = queued_jobs("o", "o/a", &json!({ "created_at": "2026-12-29T09:00:00Z" }), &jobs, &cfg(1).served_labels("o/a"));
+        let w = queued_jobs("o", "o/a", &json!({ "created_at": "2026-12-29T09:00:00Z" }), &jobs, &cfg(1).routes("o/a"));
         assert_eq!(w.iter().map(|j| (j.job.as_str(), j.since)).collect::<Vec<_>>(), [("build (2)", 1798538400), ("build (3)", 1798534800)]);
         let log = "x Z 2026-12-29 10:00:00Z: Listening for Jobs\nx 2026-12-29 10:00:01Z: Running job: build it\nend";
         let j = job_from_log("o/a", log).unwrap();
@@ -1847,12 +2074,175 @@ mod tests {
 
     #[test]
     fn job_labels() {
-        let served = cfg(1).served_labels("o/a");
-        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(job_matches(&l(&["self-hosted"]), &served));
-        assert!(job_matches(&l(&["self-hosted", "Linux", "docker"]), &served));
-        assert!(!job_matches(&l(&["self-hosted", "gpu"]), &served));
-        assert!(!job_matches(&l(&["ubuntu-latest"]), &served));
+        let of = |c: &Config, v: &[&str]| c.routes("o/a").profile(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(String::from);
+        let is = |p: &str| Some(p.to_string());
+        let plain = cfg(1);
+        assert_eq!((of(&plain, &["self-hosted"]), of(&plain, &["self-hosted", "Linux", "docker"])), (is("base"), is("base")));
+        assert_eq!((of(&plain, &["self-hosted", "gpu"]), of(&plain, &["ubuntu-latest"]), of(&plain, &["node"])), (None, None, None));
+        // a profile there is, but not here: no runner without it may take the job
+        assert_eq!(of(&plain, &["self-hosted", "node"]), is(""));
+
+        let c = attached(Some("node"), &[("rust", "Rust"), ("node-rust", "both"), ("base", "plain")]);
+        assert_eq!(c.validate(), Ok(()));
+        assert_eq!((of(&c, &["self-hosted", "docker"]), of(&c, &["self-hosted", "docker", "NODE"])), (is("node"), is("node")));
+        assert_eq!((of(&c, &["self-hosted", "rust"]), of(&c, &["both", "docker", "self-hosted"]), of(&c, &["self-hosted", "plain"])), (is("rust"), is("node-rust"), is("base")));
+        // two profiles, the id where the label is another one, and labels of others
+        assert_eq!((of(&c, &["self-hosted", "node", "rust"]), of(&c, &["self-hosted", "node-rust"])), (is(""), is("")));
+        assert_eq!((of(&c, &["self-hosted", "rust", "gpu"]), of(&c, &["self-hosted", "go", "gpu"])), (None, None));
+    }
+
+    /// o/a with this default and these (profile, label).
+    fn attached(default: Option<&str>, list: &[(&str, &str)]) -> Config {
+        let profiles = list.iter().map(|(id, label)| Attached { id: id.to_string(), label: label.to_string() }).collect();
+        with(3, "o/a", ScopeSettings { profile: default.map(String::from), profiles, ..Default::default() })
+    }
+
+    #[test]
+    fn a_runner_has_the_label_of_its_profile_only() {
+        let c = attached(Some("node"), &[("rust", "rust"), ("base", "plain")]);
+        assert_eq!(c.attached("o/a").iter().map(|(i, l)| (i.as_str(), l.as_deref().unwrap_or("-"))).collect::<Vec<_>>(), [("node", "node"), ("rust", "rust"), ("base", "plain")]);
+        assert_eq!((c.runner_labels("o/a", "node"), c.runner_labels("o/a", "rust")), (vec!["docker".to_string(), "node".into()], vec!["docker".to_string(), "rust".into()]));
+        // the base image as default has none, so it gets no job that asks for a profile
+        assert_eq!(cfg(1).runner_labels("o/a", "base"), ["docker"]);
+        // the default's label can be another one
+        assert_eq!(attached(Some("node"), &[("node", "js")]).runner_labels("o/a", "node"), ["docker", "js"]);
+        // the preset "docker" as in settings from before: its id is a general label already
+        assert_eq!(attached(Some("docker"), &[]).attached("o/a"), [("docker".to_string(), None)]);
+
+        for (default, list) in [
+            (None, vec![("rust", "docker")]),
+            (None, vec![("rust", "Self-Hosted")]),
+            (None, vec![("rust", "x64")]),
+            (None, vec![("rust", "")]),
+            (None, vec![("rust", "a b")]),
+            (None, vec![("rust", "a,b")]),
+            (None, vec![("rust", "a"), ("node", "A")]),
+            (None, vec![("rust", "a"), ("rust", "b")]),
+            (None, vec![("gone", "a")]),
+            (Some("node"), vec![("rust", "node")]),
+        ] {
+            assert!(attached(default, &list).validate().is_err(), "{default:?} {list:?}");
+        }
+        assert_eq!(attached(Some("node"), &[("rust", "node"), ("node", "js")]).validate(), Ok(()));
+    }
+
+    #[test]
+    fn every_profile_gets_the_runners_its_jobs_need() {
+        let c = attached(Some("node"), &[("rust", "rust"), ("node-rust", "node-rust")]);
+        let at = |profile: &str| Action::Spawn { scope: "o/a".into(), profile: profile.into() };
+        let runner = |name: &str, profile: &str, gh, idle| Cont { profile: profile.into(), ..cont(name, "o/a", true, gh, idle, 100) };
+        let queue = |jobs: &[(&str, u64)]| -> Queue { [("o/a".to_string(), jobs.iter().map(|(p, t)| job("o/a", p, *t)).collect())].into() };
+        let none = HashSet::new();
+        // first in, first out over the profiles; three places
+        let all = queue(&[("node", 40), ("rust", 10), ("node-rust", 20), ("rust", 30)]);
+        assert_eq!(plan(&c, &[], &all, &none), [at("rust"), at("node-rust"), at("rust")]);
+        // an idle or starting runner only helps its own profile
+        let some = [runner("n", "node", Some((true, false)), Some(5)), runner("r", "rust", None, None)];
+        assert_eq!(plan(&c, &some, &all, &none), [at("node-rust")]);
+        assert_eq!(waiting_list(&c, &all, |_, p| (p == "rust") as usize).iter().map(|j| j.since).collect::<Vec<_>>(), [20, 30, 40]);
+        // the target's own maximum counts over its profiles
+        let mut two = c.clone();
+        two.scope_settings.get_mut("o/a").unwrap().max_runners = Some(2);
+        assert_eq!(plan(&two, &[], &all, &none), [at("rust"), at("node-rust")]);
+
+        // only the image that is missing is built, the others go on
+        let unbuilt: HashSet<Place> = [("o/a".to_string(), "rust".to_string())].into();
+        let build = Action::Build { scope: "o/a".into(), profile: "rust".into() };
+        assert_eq!(super::plan(&c, &[], &all, &none, &unbuilt), [build, at("node-rust"), at("node")]);
+
+        // an idle one of another profile goes after its time, although jobs wait at the target
+        let old = [runner("n", "node", Some((true, false)), Some(61))];
+        assert_eq!(plan(&c, &old, &queue(&[("rust", 1)]), &none), [Action::Remove { name: "n".into(), reason: IDLE }, at("rust")]);
+    }
+
+    #[test]
+    fn an_idle_runner_makes_room_for_another_profile() {
+        let c = Config { max_runners: 2, ..attached(Some("node"), &[("rust", "rust")]) };
+        let runner = |name: &str, scope: &str, profile: &str, busy, idle| Cont { profile: profile.into(), ..cont(name, scope, true, Some((true, busy)), idle, 100) };
+        let queue = |scope: &str, jobs: &[&str]| -> Queue { [(scope.to_string(), jobs.iter().map(|p| job(scope, p, 1)).collect())].into() };
+        let goes = |name: &str| Action::Remove { name: name.into(), reason: REPLACED };
+        let rust = Action::Spawn { scope: "o/a".into(), profile: "rust".into() };
+        let none = HashSet::new();
+        let two = [runner("a", "o/a", "node", false, Some(5)), runner("b", "o/a", "node", false, Some(9))];
+        // the longest idle one, and only as many as needed
+        assert_eq!(plan(&c, &two, &queue("o/a", &["rust"]), &none), [goes("b"), rust]);
+        // one of them has a job coming
+        assert_eq!(plan(&c, &two, &queue("o/a", &["rust", "node"]), &none).len(), 2);
+        assert!(plan(&c, &two, &queue("o/a", &["node", "node", "rust"]), &none).is_empty());
+        // busy ones stay
+        let busy = [runner("a", "o/a", "node", true, None), runner("b", "o/a", "rust", true, None)];
+        assert!(plan(&c, &busy, &queue("o/a", &["rust"]), &none).is_empty());
+        // for another target too
+        assert_eq!(plan(&c, &two, &queue("org", &["base"]), &none), [goes("b"), spawn_of("org")]);
+        // at the target's own maximum only one of its own
+        let mut own = Config { max_runners: 5, ..c.clone() };
+        own.scope_settings.get_mut("o/a").unwrap().max_runners = Some(1);
+        let mixed = [runner("a", "o/a", "node", true, None), runner("b", "org", "base", false, Some(9))];
+        assert!(plan(&own, &mixed, &queue("o/a", &["rust"]), &none).is_empty());
+        // over a lowered maximum: no new one for the one that goes
+        assert!(started(&plan(&Config { max_runners: 1, ..c.clone() }, &two, &queue("o/a", &["rust"]), &none)).is_empty());
+        // the image is not there: nobody has to go yet
+        let unbuilt: HashSet<Place> = [("o/a".to_string(), "rust".to_string())].into();
+        assert_eq!(super::plan(&c, &two, &queue("o/a", &["rust"]), &none, &unbuilt).len(), 1);
+    }
+
+    #[test]
+    fn a_runner_of_other_settings_takes_no_more_jobs() {
+        let stale = |gh, registered| Cont { stale: true, registered, ..cont("s", "o/a", true, gh, None, 100) };
+        let none = HashSet::new();
+        let goes = Action::Remove { name: "s".into(), reason: STALE };
+        // idle, offline or starting: at once, although jobs wait; they get a new one
+        for c in [stale(Some((true, false)), true), stale(Some((false, false)), true), stale(None, false)] {
+            assert_eq!(plan(&cfg(1), std::slice::from_ref(&c), &q(&[("o/a", 1)]), &none), [Action::Remove { name: "s".into(), reason: STALE }, spawn_of("o/a")]);
+            assert_eq!(plan(&Config { paused: true, ..cfg(1) }, &[c], &q(&[]), &none), [Action::Remove { name: "s".into(), reason: STALE }]);
+        }
+        // never with a job, nor while it is finishing one, and not when GitHub could not be asked
+        assert!(plan(&cfg(1), &[stale(Some((true, true)), true)], &q(&[("o/a", 1)]), &none).is_empty());
+        assert!(plan(&cfg(1), &[stale(None, true)], &q(&[("o/a", 1)]), &none).is_empty());
+        assert!(plan(&cfg(1), &[stale(Some((true, false)), true)], &q(&[]), &["o/a".to_string()].into()).is_empty());
+        // the one that is finishing is no help for the waiting job
+        assert_eq!(plan(&cfg(2), &[stale(None, true)], &q(&[("o/a", 1)]), &none), [spawn_of("o/a")]);
+        assert_eq!(plan(&cfg(1), &[stale(Some((true, false)), true)], &q(&[]), &none), [goes]);
+    }
+
+    #[test]
+    fn changed_settings_are_noticed() {
+        let c = attached(Some("mine"), &[("rust", "rust")]);
+        let c = Config { profiles: [("mine".to_string(), Profile { includes: vec!["part".into()], ..Default::default() }), ("part".to_string(), Profile::default())].into(), ..c };
+        assert_eq!(c.validate(), Ok(()));
+        let (mine, rust) = (c.setup_of("o/a", "mine").unwrap(), c.setup_of("o/a", "rust").unwrap());
+        assert_ne!(mine, rust);
+        let after = |f: &dyn Fn(&mut Config)| {
+            let mut n = c.clone();
+            f(&mut n);
+            (n.setup_of("o/a", "mine").as_ref() == Some(&mine), n.setup_of("o/a", "rust").as_ref() == Some(&rust))
+        };
+        fn own(c: &mut Config) -> &mut ScopeSettings {
+            c.scope_settings.get_mut("o/a").unwrap()
+        }
+        // what has nothing to do with the containers
+        assert_eq!(after(&|c| (c.max_runners, c.paused, c.idle_timeout_secs) = (9, true, 99)), (true, true));
+        assert_eq!(after(&|c| c.profiles.get_mut("mine").unwrap().label = "Name".into()), (true, true));
+        // another default: both are still there, with their labels
+        assert_eq!(after(&|c| (own(c).profile, own(c).profiles[0].id, own(c).profiles[0].label) = (Some("rust".into()), "mine".into(), "mine".into())), (true, true));
+        // the recipe, also of an included profile
+        assert_eq!(after(&|c| c.profiles.get_mut("part").unwrap().setup = "x".into()), (false, true));
+        // detached, another label, another image, other general settings
+        assert_eq!(after(&|c| own(c).profiles.clear()), (true, false));
+        assert_eq!(after(&|c| own(c).profile = None), (false, true));
+        assert_eq!(after(&|c| own(c).profiles[0].label = "rs".into()), (true, false));
+        for f in [
+            (&|c: &mut Config| own(c).image = Some("me/r:1".into())) as &dyn Fn(&mut Config),
+            &|c| c.image = "me/r:1".into(),
+            &|c| c.labels = "big".into(),
+            &|c| c.mount_docker_sock = true,
+            &|c| c.cache.enabled = false,
+            &|c| c.scopes.clear(),
+        ] {
+            assert_eq!(after(f), (false, false));
+        }
+        // a base image runner from before the target had a profile, or from an earlier version
+        assert!(c.setup_of("o/a", "base").is_none() && cfg(1).setup_of("o/a", "base").is_some_and(|s| !s.is_empty()));
     }
 
     fn with(max: u32, scope: &str, s: ScopeSettings) -> Config {
@@ -1862,7 +2252,7 @@ mod tests {
     #[test]
     fn a_scope_has_its_own_maximum_below_the_global_one() {
         let c = with(4, "o/a", ScopeSettings { max_runners: Some(2), ..Default::default() });
-        let count = |a: &[Action], s: &str| a.iter().filter(|a| matches!(a, Action::Spawn { scope } if scope == s)).count();
+        let count = |a: &[Action], s: &str| a.iter().filter(|a| matches!(a, Action::Spawn { scope, .. } if scope == s)).count();
         // o/a stops at 2, org gets the rest of the global 4
         let a = plan(&c, &[], &q(&[("o/a", 5), ("org", 5)]), &HashSet::new());
         assert_eq!((count(&a, "o/a"), count(&a, "org")), (2, 2));
@@ -1886,7 +2276,7 @@ mod tests {
     #[test]
     fn a_disabled_scope_starts_nothing_and_drains() {
         let c = with(3, "o/a", ScopeSettings { enabled: false, ..Default::default() });
-        assert_eq!(plan(&c, &[], &q(&[("o/a", 2), ("org", 1)]), &HashSet::new()), vec![Action::Spawn { scope: "org".into() }]);
+        assert_eq!(plan(&c, &[], &q(&[("o/a", 2), ("org", 1)]), &HashSet::new()), vec![spawn_of("org")]);
         let run = |state, idle| plan(&c, &[cont("r", "o/a", true, Some(state), idle, 999)], &q(&[("o/a", 2)]), &HashSet::new());
         assert_eq!(run((true, false), Some(61)).len(), 1);
         assert!(run((true, false), Some(59)).is_empty());
@@ -1896,11 +2286,8 @@ mod tests {
     #[test]
     fn a_scope_has_its_own_labels_and_image() {
         let c = with(3, "o/a", ScopeSettings { labels: Some("GPU, big".into()), image: Some("me/r:1".into()), ..Default::default() });
-        let job = |l: &str| ["self-hosted".to_string(), l.to_string()];
-        assert!(job_matches(&job("gpu"), &c.served_labels("o/a")));
-        assert!(!job_matches(&job("docker"), &c.served_labels("o/a")));
-        assert!(job_matches(&job("docker"), &c.served_labels("org")));
-        assert!(!job_matches(&job("gpu"), &c.served_labels("org")));
+        let ours = |scope: &str, l: &str| c.routes(scope).profile(&["self-hosted".to_string(), l.to_string()]).is_some_and(|p| p == "base");
+        assert!(ours("o/a", "gpu") && !ours("o/a", "docker") && ours("org", "docker") && !ours("org", "gpu"));
         assert_eq!(c.label_list("o/a"), ["GPU", "big"]);
         assert_eq!((c.image_for("o/a"), c.image_for("org")), ("me/r:1", Config::default().image.as_str()));
     }
@@ -1937,15 +2324,15 @@ mod tests {
 
     #[test]
     fn jobs_wait_for_the_image_without_taking_a_place() {
-        let unbuilt: HashSet<String> = ["o/a".to_string()].into();
+        let unbuilt: HashSet<Place> = [("o/a".to_string(), "base".to_string())].into();
         let queue = aged(&[("o/a", &[1, 2]), ("org", &[3])]);
         let a = super::plan(&cfg(1), &[], &queue, &HashSet::new(), &unbuilt);
-        assert_eq!(a, [Action::Build { scope: "o/a".into() }, Action::Spawn { scope: "org".into() }]);
+        assert_eq!(a, [Action::Build { scope: "o/a".into(), profile: "base".into() }, spawn_of("org")]);
         // nothing waits, or no runner would start anyway: nothing to build
         assert!(super::plan(&cfg(1), &[], &q(&[]), &HashSet::new(), &unbuilt).is_empty());
         assert!(super::plan(&Config { paused: true, ..cfg(1) }, &[], &queue, &HashSet::new(), &unbuilt).is_empty());
         let off = with(1, "o/a", ScopeSettings { enabled: false, ..Default::default() });
-        assert_eq!(super::plan(&off, &[], &queue, &HashSet::new(), &unbuilt), [Action::Spawn { scope: "org".into() }]);
+        assert_eq!(super::plan(&off, &[], &queue, &HashSet::new(), &unbuilt), [spawn_of("org")]);
     }
 
     #[test]
@@ -1958,16 +2345,16 @@ mod tests {
         assert!(c("mine", None).validate().is_ok() && c("node", None).validate().is_ok());
         assert!(c("gone", None).validate().is_err() && c("", None).validate().is_err());
         // no profile: the image as it is
-        assert_eq!((cfg(3).profile_for("o/a"), cfg(3).recipe_for("o/a"), c("base", None).recipe_for("o/a")), ("base", None, None));
-        assert_eq!(c("node", None).recipe_for("org"), None);
+        assert_eq!((cfg(3).profile_for("o/a"), cfg(3).recipe_for("o/a", "base"), c("base", None).recipe_for("o/a", "base")), ("base", None, None));
+        assert_eq!(c("node", None).image_of("org", "base"), Config::default().image);
         // the target's own image makes its own variant of the profile
         let (usual, special) = (c("node", None), c("node", Some("me/r:1")));
-        assert_ne!(usual.recipe_for("o/a"), special.recipe_for("o/a"));
-        assert_eq!(special.recipes_of("node"), [special.recipe_for("o/a").unwrap()]);
+        assert_ne!(usual.recipe_for("o/a", "node"), special.recipe_for("o/a", "node"));
+        assert_eq!(special.recipes_of("node"), [special.recipe_for("o/a", "node").unwrap()]);
         assert_eq!(cfg(3).recipes_of("node"), usual.recipes_of("node"));
         assert!(usual.recipes_of("base").is_empty() && usual.recipes_of("gone").is_empty());
         // the shared target folder only for Rust; a variable of the profile stays
-        let has = |c: Config, k: &str| c.cache_env("o/a").iter().any(|(n, _)| *n == k);
+        let has = |c: Config, k: &str| c.cache_env(c.profile_for("o/a")).iter().any(|(n, _)| *n == k);
         assert!(has(c("rust", None), "CARGO_TARGET_DIR") && !has(c("node", None), "CARGO_TARGET_DIR") && !has(cfg(3), "CARGO_TARGET_DIR"));
         assert!(has(cfg(3), "CARGO_HOME") && !has(c("mine", None), "CARGO_HOME") && has(c("mine", None), "PIP_CACHE_DIR"));
 
@@ -1988,14 +2375,15 @@ mod tests {
         let c: Config = serde_json::from_str(old).unwrap();
         assert!(c.validate().is_ok() && c.profiles.is_empty());
         assert_eq!(c.cache, CacheConfig::default());
-        assert_eq!((c.image_for("o/a"), c.recipe_for("o/a")), ("me/own:1", None));
+        assert_eq!((c.image_for("o/a"), c.image_of("o/a", "base").as_str()), ("me/own:1", "me/own:1"));
         // own profiles whose id is a preset's by now
         let c = parse_config(
-            r#"{"scopes":[{"kind":"repo","path":"o/a"}],"profiles":{"go":{"apt":["jq"]},"go-custom":{}},"scope_settings":{"o/a":{"profile":"go"}}}"#,
+            r#"{"scopes":[{"kind":"repo","path":"o/a"}],"profiles":{"go":{"apt":["jq"]},"go-custom":{"includes":["go"]}},"scope_settings":{"o/a":{"profile":"go","profiles":[{"id":"go","label":"golang"}]}}}"#,
         )
         .unwrap();
         assert_eq!((c.profile_for("o/a"), c.profiles["go-custom-2"].label.as_str()), ("go-custom-2", "go"));
-        assert_eq!(c.profiles["go-custom-2"].apt, ["jq"]);
+        assert_eq!((c.profiles["go-custom-2"].apt.join(","), c.profiles["go-custom"].includes.join(",")), ("jq".into(), "go-custom-2".into()));
+        assert_eq!(c.attached("o/a"), [("go-custom-2".to_string(), Some("golang".to_string()))]);
         assert!(c.profiles.len() == 2 && parse_config("{\"max_runners\":0}").is_none());
         // partial entries
         let c: Config = serde_json::from_str(r#"{"cache":{"max_gb":3},"profiles":{"x":{"apt":["jq"]}}}"#).unwrap();

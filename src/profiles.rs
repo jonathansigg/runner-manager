@@ -10,7 +10,7 @@ use crate::{caches, profile_import, redact, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -22,6 +22,7 @@ const REPO_PREFIX: &str = "rm-profile-";
 const MAX_PROFILES: usize = 30;
 const MAX_SETUP: usize = 8 * 1024;
 const MAX_VERIFY: usize = 2 * 1024;
+const MAX_INCLUDES: usize = 10;
 /// The presets as CI builds them, `<prefix><id>:<hash of the recipe>` (.github/workflows/docker.yml).
 const PREBUILT: &str = "ghcr.io/jonathansigg/runner-manager-profile-";
 const LOG_LINES: usize = 200;
@@ -37,6 +38,9 @@ const BUILD_LIMIT: Duration = Duration::from_secs(3600);
 pub struct Profile {
     pub label: String,
     pub description: String,
+    /// Other profiles whose content comes first, in this order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub includes: Vec<String>,
     /// The image it builds on; `None` = the global runner image.
     pub base: Option<String>,
     /// Debian/Ubuntu packages.
@@ -437,6 +441,9 @@ impl Profile {
             s.validate()?;
         }
         self.base.as_deref().map_or(Ok(()), check_image)?;
+        if self.includes.len() > MAX_INCLUDES {
+            return Err(format!("includes: max. {MAX_INCLUDES}"));
+        }
         if self.apt.len() > 200 {
             return Err("apt: max. 200".into());
         }
@@ -505,8 +512,66 @@ pub fn validate(profiles: &BTreeMap<String, Profile>) -> Result<(), String> {
             return Err(format!("Ungültige oder vergebene Profil-ID / invalid or taken profile id: {id:?}"));
         }
         p.validate().map_err(|e| format!("{id}: {e}"))?;
+        parts(profiles, id).map_err(|e| format!("{id}: {e}"))?;
     }
     Ok(())
+}
+
+// ---- profiles made of others -------------------------------------------------------------
+
+/// What contributes to an image: a preset or an own profile, without what that one includes.
+enum Part<'a> {
+    Preset(&'static Preset),
+    Own(&'a str, &'a Profile),
+}
+
+/// The profile and everything it includes, in the order of building: the included ones first, each once.
+fn parts<'a>(profiles: &'a BTreeMap<String, Profile>, id: &'a str) -> Result<Vec<Part<'a>>, String> {
+    fn add<'a>(profiles: &'a BTreeMap<String, Profile>, id: &'a str, open: &mut Vec<&'a str>, seen: &mut HashSet<&'a str>, out: &mut Vec<Part<'a>>) -> Result<(), String> {
+        if open.contains(&id) {
+            return Err(format!("Profile enthalten sich gegenseitig / profiles include each other: {} → {id}", open.join(" → ")));
+        }
+        if !seen.insert(id) {
+            return Ok(());
+        }
+        if let Some(p) = preset(id) {
+            if id == BASE && !open.is_empty() {
+                return Err("base enthält nichts / base holds nothing to include".into());
+            }
+            out.push(Part::Preset(p));
+            return Ok(());
+        }
+        let (id, p) = profiles.get_key_value(id).ok_or_else(|| format!("unbekanntes Profil / unknown profile: {id:?}"))?;
+        open.push(id);
+        for i in &p.includes {
+            add(profiles, i, open, seen, out)?;
+        }
+        open.pop();
+        out.push(Part::Own(id, p));
+        Ok(())
+    }
+    let mut out = Vec::new();
+    add(profiles, id, &mut Vec::new(), &mut HashSet::new(), &mut out)?;
+    Ok(out)
+}
+
+/// The profile itself or one it includes that was imported, and nobody pressed "Build" there yet.
+pub fn unapproved<'a>(profiles: &'a BTreeMap<String, Profile>, id: &'a str) -> Option<&'a str> {
+    let all = parts(profiles, id).unwrap_or_default();
+    all.into_iter().find_map(|p| if let Part::Own(id, p) = p { p.awaits_approval().then_some(id) } else { None })
+}
+
+/// Whether its jobs share a cargo target folder in the cache.
+pub fn cargo_target(profiles: &BTreeMap<String, Profile>, id: &str) -> bool {
+    parts(profiles, id).unwrap_or_default().iter().any(|p| match p {
+        Part::Preset(p) => p.cargo_target,
+        Part::Own(_, p) => p.cargo_target,
+    })
+}
+
+/// Whether an own profile among the parts sets this variable: it wins over the one of the cache.
+pub fn sets(profiles: &BTreeMap<String, Profile>, id: &str, name: &str) -> bool {
+    parts(profiles, id).unwrap_or_default().iter().any(|p| matches!(p, Part::Own(_, p) if p.env.contains_key(name)))
 }
 
 // ---- the Dockerfile ----------------------------------------------------------------------
@@ -517,9 +582,15 @@ pub struct Recipe {
     pub id: String,
     base: String,
     apt: Vec<String>,
-    setup: Vec<String>,
-    env: Vec<(String, String)>,
+    steps: Vec<Step>,
     verify: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    Run(String),
+    /// Also for the steps after it: the commands of a profile find the tools of those it includes.
+    Env(String, String),
 }
 
 /// One RUN step. The JSON form keeps a script of several lines on one line, and nothing in it can end
@@ -541,27 +612,70 @@ impl Recipe {
     /// The recipe of a profile; `None` for "base" and unknown ids. `image` is a target's own image and
     /// wins over the profile's base, `global` is the default.
     pub fn new(profiles: &BTreeMap<String, Profile>, id: &str, image: Option<&str>, global: &str) -> Option<Recipe> {
-        let owned = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        if let Some(p) = preset(id) {
-            return (id != BASE).then(|| Recipe {
-                id: id.into(),
-                base: image.unwrap_or(global).into(),
-                apt: owned(p.apt),
-                setup: owned(p.setup),
-                env: p.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
-                verify: owned(p.verify),
-            });
+        if id == BASE {
+            return None;
         }
-        let p = profiles.get(id)?;
-        let script = |s: &str| if s.trim().is_empty() { Vec::new() } else { vec![s.replace("\r\n", "\n")] };
-        Some(Recipe {
+        let parts = parts(profiles, id).ok()?;
+        // its own base, else the one of the first it includes
+        let own = profiles.get(id).and_then(|p| p.base.as_deref());
+        let included = parts.iter().find_map(|p| if let Part::Own(_, p) = p { p.base.as_deref() } else { None });
+        let mut r = Recipe {
             id: id.into(),
-            base: image.or(p.base.as_deref()).unwrap_or(global).into(),
-            apt: p.apt.clone(),
-            setup: script(&p.setup),
-            env: p.env.clone().into_iter().collect(),
-            verify: script(&p.verify),
-        })
+            base: image.or(own).or(included).unwrap_or(global).into(),
+            apt: Vec::new(),
+            steps: Vec::new(),
+            verify: Vec::new(),
+        };
+        let single = parts.len() == 1;
+        for p in &parts {
+            match p {
+                Part::Preset(p) => {
+                    r.add(single, p.apt.iter().copied(), p.setup.iter().copied(), p.env.iter().copied(), p.verify.iter().copied());
+                }
+                Part::Own(_, p) => {
+                    let env = p.env.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+                    r.add(single, p.apt.iter().map(String::as_str), [p.setup.as_str()].into_iter(), env, [p.verify.as_str()].into_iter());
+                }
+            }
+        }
+        Some(r)
+    }
+
+    /// The next part. `single`: there is no other one, its packages stay as they are written. What an
+    /// earlier part did already is not done twice.
+    fn add<'a>(
+        &mut self,
+        single: bool,
+        apt: impl Iterator<Item = &'a str>,
+        setup: impl Iterator<Item = &'a str>,
+        env: impl Iterator<Item = (&'a str, &'a str)>,
+        verify: impl Iterator<Item = &'a str>,
+    ) {
+        for a in apt {
+            if single || !self.apt.iter().any(|o| o == a) {
+                self.apt.push(a.into());
+            }
+        }
+        for s in setup.filter(|s| !s.trim().is_empty()) {
+            let step = Step::Run(s.replace("\r\n", "\n"));
+            if !self.steps.contains(&step) {
+                self.steps.push(step);
+            }
+        }
+        for (k, v) in env {
+            // PATH grows with every part; of any other variable the last value counts
+            let mut same = self.steps.iter().rev().filter_map(|s| if let Step::Env(n, o) = s { (n == k).then_some(o) } else { None });
+            let known = if k == "PATH" { same.any(|o| o == v) } else { same.next().is_some_and(|o| o == v) };
+            if !known {
+                self.steps.push(Step::Env(k.into(), v.into()));
+            }
+        }
+        for s in verify.filter(|s| !s.trim().is_empty()) {
+            let s = s.replace("\r\n", "\n");
+            if !self.verify.contains(&s) {
+                self.verify.push(s);
+            }
+        }
     }
 
     /// `user` is the one the base image runs as; the build itself needs root.
@@ -573,8 +687,12 @@ impl Recipe {
                 self.apt.join(" ")
             ));
         }
-        self.setup.iter().for_each(|s| d += &run_step(s));
-        self.env.iter().for_each(|(k, v)| d += &env_line(k, v));
+        for s in &self.steps {
+            d += &match s {
+                Step::Run(s) => run_step(s),
+                Step::Env(k, v) => env_line(k, v),
+            };
+        }
         self.verify.iter().for_each(|s| d += &run_step(s));
         if !user.is_empty() {
             d += &format!("USER {user}\n");
@@ -736,6 +854,9 @@ pub fn rebuild(cfg: &Config, id: &str) -> Result<(), String> {
     let recipes = cfg.recipes_of(id);
     if recipes.is_empty() {
         return Err(format!("Unbekanntes Profil / unknown profile: {id}"));
+    }
+    if let Some(i) = unapproved(&cfg.profiles, id) {
+        return Err(format!("Enthält das importierte Profil {i}: erst dort „Jetzt bauen“ drücken / includes the imported profile {i}: press “Build now” there first"));
     }
     recipes.iter().for_each(|r| request(r, true));
     Ok(())
@@ -1014,6 +1135,63 @@ mod tests {
         assert_eq!(Recipe::new(&BTreeMap::new(), "node", Some("t:1"), GLOBAL).unwrap().base, "t:1");
         assert_eq!(Recipe::new(&BTreeMap::new(), BASE, None, GLOBAL), None);
         assert_eq!(Recipe::new(&BTreeMap::new(), "gone", None, GLOBAL), None);
+    }
+
+    #[test]
+    fn a_profile_can_be_made_of_others() {
+        let own = |includes: &[&str], apt: &str, setup: &str, env: &[(&str, &str)]| Profile {
+            includes: includes.iter().map(|s| s.to_string()).collect(),
+            apt: vec![apt.into()],
+            setup: setup.into(),
+            env: env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            verify: format!("check {apt}"),
+            ..Default::default()
+        };
+        let mut all: BTreeMap<String, Profile> = [
+            ("one".to_string(), Profile { base: Some("one:1".into()), ..own(&[], "jq", "first", &[("A", "1"), ("PATH", "/one:$PATH")]) }),
+            ("two".to_string(), own(&["one"], "git", "second", &[("A", "2")])),
+            ("top".to_string(), own(&["two", "one", "go"], "jq", "last", &[("A", "2"), ("PATH", "$PATH:/top")])),
+        ]
+        .into();
+        assert_eq!(validate(&all), Ok(()));
+        let r = |all: &BTreeMap<String, Profile>, id: &str| Recipe::new(all, id, None, GLOBAL).unwrap();
+        let top = r(&all, "top");
+        // each once, the included ones first; its base comes from the first that has one
+        assert_eq!((top.base.as_str(), top.apt.join(" ").as_str()), ("one:1", "jq git ca-certificates curl build-essential"));
+        let steps: Vec<String> = top.steps.iter().map(|s| match s {
+            Step::Run(s) => s.lines().last().unwrap().into(),
+            Step::Env(k, v) => format!("{k}={v}"),
+        }).collect();
+        assert_eq!(steps, ["first", "A=1", "PATH=/one:$PATH", "second", "A=2", "rm /tmp/go.tgz", "PATH=/usr/local/go/bin:$PATH:/root/go/bin", "last", "PATH=$PATH:/top"]);
+        assert_eq!(top.verify, ["check jq", "check git", "go version && go env GOROOT"]);
+
+        // presets that share a step: Node is installed once
+        all.insert("web".into(), Profile { includes: vec!["node".into(), "playwright".into(), "rust".into()], ..Default::default() });
+        let web = r(&all, "web").dockerfile("");
+        assert_eq!((web.matches("deb.nodesource.com").count(), web.matches("apt-get update").count(), web.matches("rustup.rs").count()), (1, 1, 1));
+        assert!(cargo_target(&all, "web") && !cargo_target(&all, "top"));
+        // the same content as the preset of both
+        all.insert("both".into(), Profile { includes: vec!["node".into(), "rust".into()], ..Default::default() });
+        let runs = |r: &Recipe| r.dockerfile("").lines().filter(|l| l.starts_with("RUN")).skip(1).map(String::from).collect::<Vec<_>>();
+        assert_eq!(runs(&r(&all, "both")), runs(&of_preset("node-rust")));
+
+        // a change of an included one is a new image
+        let old = r(&all, "top").image();
+        all.get_mut("one").unwrap().setup = "changed".into();
+        assert_ne!(r(&all, "top").image(), old);
+        // imported and not approved: also what includes it
+        all.get_mut("one").unwrap().source = Some(Source::default());
+        assert_eq!((unapproved(&all, "top"), unapproved(&all, "web"), unapproved(&all, "one")), (Some("one"), None, Some("one")));
+        assert!(sets(&all, "top", "A") && !sets(&all, "both", "CARGO_HOME"));
+
+        let bad = |id: &str, includes: &[&str]| {
+            let mut all: BTreeMap<String, Profile> = [("a".to_string(), Profile { includes: vec!["b".into()], ..Default::default() }), ("b".to_string(), Profile::default())].into();
+            all.insert(id.into(), Profile { includes: includes.iter().map(|s| s.to_string()).collect(), ..Default::default() });
+            validate(&all).unwrap_err()
+        };
+        assert!(bad("b", &["a"]).contains("each other") && bad("x", &["x"]).contains("each other"));
+        assert!(bad("x", &["gone"]).contains("unknown profile") && bad("x", &["base"]).contains("base"));
+        assert!(bad("x", &["go"; 11]).contains("includes"));
     }
 
     #[test]
