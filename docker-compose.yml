@@ -1,5 +1,5 @@
 # Runner Manager on a NAS (UGREEN UGOS: Docker -> Project -> Create, or `docker compose up -d`).
-# 1. Set RM_PASSWORD in .env. The web UI is then on http://<nas-ip>:8080 (user: admin).
+# 1. The web UI is on http://<nas-ip>:8080. Optional: RM_PASSWORD in .env (user: admin); empty = no login.
 # 2. Sign in there with a GitHub token (scope `repo`, organizations: also `admin:org`) and tick the
 #    repositories that should get runners. Or set GH_TOKEN / RM_SCOPES in .env instead.
 services:
@@ -12,7 +12,7 @@ services:
       - "8080:8080"
     environment:
       GH_TOKEN: ${GH_TOKEN:-}               # optional: otherwise sign in in the web UI
-      RM_PASSWORD: ${RM_PASSWORD:?set RM_PASSWORD in .env}
+      RM_PASSWORD: ${RM_PASSWORD:-}          # empty = no login (trusted LAN only)
       # first start only (afterwards the web UI's settings in /data win):
       RM_SCOPES: ${RM_SCOPES:-}              # optional: owner/repo or org name, comma separated
       RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once

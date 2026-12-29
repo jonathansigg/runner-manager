@@ -55,8 +55,8 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
 - **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
-- **Security** – the UI is protected by HTTP Basic auth (`RM_PASSWORD`, user `admin` or `RM_USER`) and refuses
-  to start without a password (`RM_ALLOW_NOAUTH=1` overrides). Use it inside your LAN or behind a TLS reverse
+- **Security** – the UI is protected by HTTP Basic auth (`RM_PASSWORD`, user `admin` or `RM_USER`) ; an empty
+  password means **no login at all**, so everyone in your LAN can reach it (and thereby start containers). Use it inside your LAN or behind a TLS reverse
   proxy: Basic auth is not encrypted on plain HTTP. The GitHub token (sign in in the web UI, or `GH_TOKEN`; `repo` scope, `admin:org`
   for organizations) is kept in `/data/token` (mode 600), never shown and only given to `gh`; registration tokens go to the containers through their environment,
   never through a command line or a log. The manager needs the Docker socket (it is root on the host);
@@ -65,7 +65,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   watched, to spare the GitHub API rate limit.
 
 ```
-cp .env.example .env     # RM_PASSWORD (required), RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
+cp .env.example .env     # RM_PASSWORD (optional, empty = no login), RM_MAX_RUNNERS, RM_IDLE_TIMEOUT
 docker compose up -d     # then open http://<host>:8080, sign in with a GitHub token and tick the repositories
                          # (like in the desktop app)
 ```

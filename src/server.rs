@@ -3,7 +3,7 @@
 //! browser as the window.
 //!
 //! Settings from the environment: RM_BIND (default 0.0.0.0:8080), RM_PASSWORD (HTTP Basic
-//! password, user name RM_USER or "admin"), RM_ALLOW_NOAUTH=1 to run without a password.
+//! password, user name RM_USER or "admin"; empty = no login, for a trusted LAN).
 
 use crate::autoscale::{self, Config};
 use crate::gh;
@@ -38,11 +38,9 @@ pub fn main() -> Result<(), String> {
     let user = std::env::var("RM_USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "admin".into());
     let auth = match std::env::var("RM_PASSWORD").ok().filter(|p| !p.is_empty()) {
         Some(p) => Auth { header: Some(format!("Basic {}", base64(format!("{user}:{p}").as_bytes()))) },
-        None if std::env::var("RM_ALLOW_NOAUTH").as_deref() == Ok("1") => Auth { header: None },
         None => {
-            return Err("RM_PASSWORD is not set. Set a password, or RM_ALLOW_NOAUTH=1 to run without one.\n\
-                        RM_PASSWORD ist nicht gesetzt. Passwort setzen oder RM_ALLOW_NOAUTH=1 (ohne Passwort)."
-                .into())
+            eprintln!("WARNING: RM_PASSWORD is empty, the web UI is open to everyone who can reach {bind}.");
+            Auth { header: None }
         }
     };
     let listener = TcpListener::bind(&bind).map_err(|e| format!("{bind}: {e}"))?;

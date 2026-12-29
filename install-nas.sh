@@ -2,7 +2,7 @@
 # Installs Runner Manager (server mode) on a NAS / Docker host over SSH.
 #   curl -fsSL https://raw.githubusercontent.com/jonathansigg/runner-manager/master/install-nas.sh | bash
 #   ./install-nas.sh [--branch NAME] [--dir PATH]      ./install-nas.sh --update | --uninstall
-# Needs: docker (with compose) and git. Asks for a web password and the maximum; the GitHub sign-in and the repository choice are in the web UI.
+# Needs: docker (with compose) and git. Asks for an optional web password and the maximum; the GitHub sign-in and the repository choice are in the web UI.
 set -euo pipefail
 
 BRANCH=master
@@ -47,23 +47,15 @@ else
 fi
 cd "$DIR"
 
-# a missing or old .env (without the password) is completed; other lines stay
-if ! grep -q '^RM_PASSWORD=.' .env 2>/dev/null; then
-  printf 'Passwort für die Web-Oberfläche (Benutzer: admin), unsichtbar: '
+if [ ! -f .env ]; then
+  printf 'Passwort für die Web-Oberfläche (Benutzer: admin), leer = kein Login, unsichtbar: '
   read -rs RM_PASSWORD </dev/tty; echo
-  [ -n "$RM_PASSWORD" ] || { echo "Passwort nötig / password required" >&2; exit 1; }
-  if [ ! -f .env ]; then
-    printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
-    printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
-  fi
+  printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
+  printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
   umask 077
-  touch .env
-  grep -v '^RM_PASSWORD=' .env > .env.new || true
-  echo "RM_PASSWORD=$RM_PASSWORD" >> .env.new
-  grep -q '^RM_MAX_RUNNERS=' .env.new || echo "RM_MAX_RUNNERS=${MAXR:-3}" >> .env.new
-  grep -q '^RM_IDLE_TIMEOUT=' .env.new || echo "RM_IDLE_TIMEOUT=${IDLE:-300}" >> .env.new
-  mv .env.new .env
+  { echo "RM_PASSWORD=$RM_PASSWORD"; echo "RM_MAX_RUNNERS=${MAXR:-3}"; echo "RM_IDLE_TIMEOUT=${IDLE:-300}"; } > .env
   echo ".env geschrieben (nur du darfst sie lesen) / written, mode 600"
+  [ -n "$RM_PASSWORD" ] || echo "Hinweis: ohne Passwort ist die Oberfläche für jeden im LAN offen / no password: the UI is open to your LAN"
 fi
 
 echo "Baue und starte (der erste Build dauert einige Minuten) / building and starting..."
