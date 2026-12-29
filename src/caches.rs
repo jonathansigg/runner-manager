@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 const VOLUME_PREFIX: &str = "rm-cache-";
@@ -20,6 +20,9 @@ const VOLUME_FORMAT: &str = "{{.Name}}|{{.Label \"runner-manager.scope\"}}";
 const MAX_GB: u64 = 10_000;
 /// A volume over its limit but in use is looked at again this soon; also when docker did not answer.
 const RETRY: Duration = Duration::from_secs(300);
+/// How long the start of a runner waits for the cleaner, and for each step that makes the volume ready.
+const MOUNT_WAIT: Duration = Duration::from_secs(3);
+const PREPARE_LIMIT: Duration = Duration::from_secs(60);
 /// The folders in a volume; jobs may run as any user, so everybody may write there. Nx 24 refuses a folder
 /// others can replace, so the ones above its own are sticky.
 ///
@@ -215,15 +218,40 @@ fn update<T>(f: impl FnOnce(&mut Records) -> T) -> T {
 }
 
 /// Held while a runner with a volume starts and while a volume is emptied: never both at once.
-pub fn mounting() -> MutexGuard<'static, ()> {
+fn mounting() -> MutexGuard<'static, ()> {
+    lock().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn lock() -> &'static Mutex<()> {
     static M: Mutex<()> = Mutex::new(());
-    M.lock().unwrap_or_else(|e| e.into_inner())
+    &M
+}
+
+/// For the start of a runner: cleaning a big volume on a slow disk takes many minutes, and nobody shall wait for
+/// that. `None` = it is not over yet.
+pub fn try_mounting() -> Option<MutexGuard<'static, ()>> {
+    let t = Instant::now();
+    loop {
+        match lock().try_lock() {
+            Ok(g) => return Some(g),
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) if t.elapsed() < MOUNT_WAIT => std::thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::WouldBlock) => return None,
+        }
+    }
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
+    run_within(args, None)
+}
+
+fn run_within(args: &[&str], limit: Option<Duration>) -> Result<String, String> {
     let mut c = docker();
     c.args(args);
-    let o = sys::run(c, None)?;
+    let o = match limit {
+        Some(l) => sys::run_within(c, None, l)?,
+        None => sys::run(c, None)?,
+    };
     if o.ok {
         Ok(o.stdout)
     } else {
@@ -232,19 +260,19 @@ fn run(args: &[&str]) -> Result<String, String> {
 }
 
 /// A shell script as root in a short-lived container with the volume.
-fn in_volume(volume: &str, image: &str, script: &str, arg: &str) -> Result<String, String> {
-    run(&["run", "--rm", "--user", "root", "--network", "none", "--entrypoint", "sh", "-v", &format!("{volume}:/cache"), image, "-c", script, "sh", arg])
+fn in_volume(volume: &str, image: &str, script: &str, arg: &str, limit: Option<Duration>) -> Result<String, String> {
+    run_within(&["run", "--rm", "--user", "root", "--network", "none", "--entrypoint", "sh", "-v", &format!("{volume}:/cache"), image, "-c", script, "sh", arg], limit)
 }
 
-/// Makes the target's volume ready for a runner with this image at this place. Call with `mounting()` held.
+/// Makes the target's volume ready for a runner with this image at this place. Call with `try_mounting()` held.
 pub fn prepare(scope: &str, image: &str, slot: u32) -> Result<String, String> {
-    let volume = volume_name(scope);
+    let (volume, limit) = (volume_name(scope), Some(PREPARE_LIMIT));
     let ready = records().get(&volume).is_some_and(|r| r.layout == LAYOUT && r.slots.contains_key(&slot));
-    if ready && run(&["volume", "inspect", &volume]).is_ok() {
+    if ready && run_within(&["volume", "inspect", &volume], limit).is_ok() {
         return Ok(volume);
     }
-    run(&["volume", "create", "--label", "runner-manager=1", "--label", &format!("runner-manager.scope={scope}"), &volume])?;
-    in_volume(&volume, image, &format!("umask 0; mkdir -p \"/cache/rust/$1\" || exit 1\n{MAKE_DIRS}"), &slot.to_string())?;
+    run_within(&["volume", "create", "--label", "runner-manager=1", "--label", &format!("runner-manager.scope={scope}"), &volume], limit)?;
+    in_volume(&volume, image, &format!("umask 0; mkdir -p \"/cache/rust/$1\" || exit 1\n{MAKE_DIRS}"), &slot.to_string(), limit)?;
     update(|m| {
         let r = m.entry(volume.clone()).or_insert_with(|| Record { seen: now(), ..Default::default() });
         r.old |= (1..4).contains(&r.layout);
@@ -384,7 +412,7 @@ fn remove(volume: &str) -> Result<(), String> {
 fn tidy(cfg: &Config, volume: &str, r: &Record, script: &str, arg: &str) -> bool {
     let script = format!("{script}\n{MAKE_DIRS}\ndu -sk . | cut -f1");
     for image in helper_images(cfg, Some(&r.image)) {
-        if let Ok(o) = in_volume(volume, &image, &script, arg) {
+        if let Ok(o) = in_volume(volume, &image, &script, arg, None) {
             let kb: f64 = o.lines().last().and_then(|l| l.trim().parse().ok()).unwrap_or(0.0);
             let gone: Vec<u32> = o.lines().filter_map(|l| l.strip_prefix("gone rust/")?.parse().ok()).collect();
             update(|m| {

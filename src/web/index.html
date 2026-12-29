@@ -121,7 +121,7 @@ input[type=checkbox].switch:checked{background:linear-gradient(100deg,#1c8f9b,#2
 input[type=checkbox].switch:checked::after{transform:translateX(20px)}
 input:disabled{opacity:.55;cursor:default}
 
-.msg{font-size:14px;color:var(--c);overflow-wrap:anywhere}.msg:empty{display:none}
+.msg{font-size:14px;color:var(--c);overflow-wrap:anywhere;white-space:pre-line}.msg:empty{display:none}
 
 /* top bar */
 .top{min-width:0;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:0 -18px -10px;padding:12px 22px;transition:background .2s,box-shadow .2s}
@@ -405,7 +405,7 @@ td:first-child{font-weight:600}td:last-child{text-align:right;padding-right:0}
 .log{list-style:none;font-size:14px}
 .log li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;padding:8px 0 8px 12px;border-left:3px solid var(--line);margin-bottom:5px}
 .log time{color:var(--dim);font-size:13px;line-height:21px;font-variant-numeric:tabular-nums}
-.log span{overflow-wrap:anywhere}
+.log span{overflow-wrap:anywhere;white-space:pre-line}
 .log .warn{border-color:var(--amber);background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 15%,transparent),transparent 80%);border-radius:0 8px 8px 0}
 .log .warn span{color:var(--amber);font-weight:550}
 

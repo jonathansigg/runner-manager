@@ -51,6 +51,25 @@ pub fn root() -> Result<&'static Path, &'static str> {
     r.as_ref().map(PathBuf::as_path).map_err(String::as_str)
 }
 
+/// Lets a runner that is not root write into its folder and ask the host's Docker: the folder is made by the
+/// manager, and the socket belongs to a group only the host knows. Returns the socket's group.
+pub fn open_to_user(dir: Option<&Path>) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if let Some(d) = dir {
+            let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o777));
+        }
+        // the same socket as on the host, with the same numbers
+        std::fs::metadata("/var/run/docker.sock").ok().map(|m| m.gid())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 /// The folders under `root` that belong to runners that are gone. Nothing else is touched.
 fn left_behind(root: &Path, prefix: &str, alive: &HashSet<&str>) -> Vec<PathBuf> {
     let Ok(list) = std::fs::read_dir(root) else { return Vec::new() };

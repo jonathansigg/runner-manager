@@ -74,8 +74,14 @@ case "$*" in
     [[ "$*" =~ runner-manager.setup=([^ ]+) ]] && setup="${BASH_REMATCH[1]}"
     [[ "$*" =~ runner-manager.slot=([^ ]+) ]] && slot="${BASH_REMATCH[1]}"
     exec 9> lock; flock 9
-    echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|$profile|$setup|$slot" >> containers ;;
+    # one that ends at once: its exit code is in "dies"
+    how="running|O/App|$(date -u '+%F %T +0000 UTC')|Up 1 second"
+    [ -e dies ] && how="exited|O/App|$(date -u '+%F %T +0000 UTC')|Exited ($(cat dies)) 1 second ago"
+    echo "$4|$how|$profile|$setup|$slot" >> containers ;;
+  "logs --tail "*" --timestamps rm-"*) cat output 2>/dev/null; true ;;
   "run --rm --pull never "*) printf '%s\t/c/0\n' "$(cat size)" ;;
+  # a cache on a slow disk takes its time to be cleaned
+  "run --rm "*'du -sk . | cut -f1'*) [ -e slow-disk ] && { touch cleaning; while [ -e slow-disk ]; do sleep 0.1; done; }; [[ "$*" == *'printf '*'rust/2 nx/2'* ]] && echo "gone rust/2"; echo 100 ;;
   "run --rm "*) [[ "$*" == *'printf '*'rust/2 nx/2'* ]] && echo "gone rust/2"; echo 100 ;;
   # the processes of a container: a job runs in the ones named in "workers"
   "top "*) [ -e no-top ] && exit 1
@@ -625,6 +631,12 @@ fn a_label_chooses_the_profile_and_old_runners_go() {
     assert!(run.contains(" NX_CACHE_DIRECTORY=/cache/nx/2/cache ") && s.calls("run -d")[0].contains("/cache/nx/1/cache "), "{run}");
     assert!(run.contains(" -v /var/run/docker.sock:/var/run/docker.sock --network host --add-host host.docker.internal:host-gateway "), "{run}");
     assert!(run.contains("runner-manager.profile=node ") && run.contains("LABELS=docker,node "), "{run}");
+    // this image has a user of its own, who has to write into the folder the manager made
+    let dir = s.dir.join("work").join(run.split(' ').nth(3).unwrap());
+    assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o777, 0o777);
+    if let Ok(m) = std::fs::metadata("/var/run/docker.sock") {
+        assert!(run.contains(&format!(" --group-add {} ", std::os::unix::fs::MetadataExt::gid(&m))), "{run}");
+    }
 
     // one that asks for a profile this target does not have: nobody takes it, and the target says so
     s.write("labels", r#""self-hosted","rust""#);
@@ -1090,6 +1102,104 @@ fn plain_self_hosted_jobs_get_runners_with_docker() {
     s.write("containers", "");
     s.post("/api/refresh", json!({}));
     s.until("the folders go", || std::fs::read_dir(&work).unwrap().count() == 1);
+}
+
+/// With the host's Docker: what was just started is what the settings ask for, also at the next looks and after
+/// a restart of the manager. Else each runner would be replaced by the next one before it has a job.
+#[test]
+fn a_runner_with_docker_is_not_replaced_by_the_next_look() {
+    let mut c = config("node-docker");
+    c["scope_settings"]["O/App"]["mount_docker_sock"] = json!(true);
+    c["max_runners"] = json!(1);
+    let mut s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    assert_eq!(s.post("/api/config", c.clone()).0, 200);
+    s.until("a runner starts", || s.state()["runners"].as_array().is_some_and(|r| r.len() == 1));
+    let name = s.calls("run -d")[0].split(' ').nth(3).unwrap().to_string();
+    // starting, then idle: a stale one would go now
+    s.looks(2);
+    s.runners(&[(1, &name, true, false)]);
+    s.looks(3);
+    s.until("it is idle", || s.state_of(&name) == "idle");
+    s.restart();
+    s.looks(3);
+    s.until("it is still idle", || s.state_of(&name) == "idle");
+    assert_eq!((s.calls("run -d").len(), s.calls("rm ").len()), (1, 0), "{}", s.file("calls"));
+    // the same test sees one that is stale
+    c["scope_settings"]["O/App"]["mount_docker_sock"] = json!(false);
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.until("another one without docker", || s.calls("run -d").len() == 2);
+    assert!(!s.calls("run -d")[1].contains("docker.sock") && s.calls("rm -f").iter().any(|l| l.ends_with(&name)));
+}
+
+#[test]
+fn a_runner_that_does_not_come_up_says_why() {
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    s.write("dies", "3");
+    let lines: Vec<String> = (1..=40).map(|n| format!("2026-12-29T10:00:{n:02}.000000000Z line {n}")).collect();
+    s.write("output", &format!("{}\n2026-12-29T10:01:00.000000000Z --token ABCDEFGHIJKLMNOPQRSTUVWXYZ123\n2026-12-29T10:01:01.000000000Z cannot reach github.com\n", lines.join("\n")));
+    assert_eq!(s.post("/api/config", config("node-docker")).0, 200);
+    let error = || s.state()["errors"]["O/App"].as_str().unwrap_or("").to_string();
+    s.until("a runner starts", || !s.calls("run -d").is_empty());
+    s.post("/api/refresh", json!({}));
+    s.until("the target says why", || error().contains("does not start"));
+    assert!(error().contains("exit code 3") && error().contains("cannot reach github.com"), "{}", error());
+    let e = s.events();
+    assert!(e.contains("does not start") && e.contains("exit code 3") && e.contains("line 40\n") && e.contains("cannot reach github.com"), "{e}");
+    // the end of its output, without docker's times and without secrets
+    assert!(!e.contains("line 20\n") && !e.contains("2026-12-29T10") && !e.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ123"), "{e}");
+
+    // not one after the other all the time; what waits is still shown
+    let n = s.calls("run -d").len();
+    s.looks(4);
+    assert!(s.calls("run -d").len() <= n + 1 && error().contains("does not start"));
+    assert_eq!(s.state()["waiting"].as_array().unwrap().len(), 1);
+
+    // changed settings are tried at once, and when a runner works the error goes
+    std::fs::remove_file(s.dir.join("s/dies")).unwrap();
+    let n = s.calls("run -d").len();
+    let mut c = config("node-docker");
+    c["scope_settings"]["O/App"]["mount_docker_sock"] = json!(true);
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.until("a new try", || s.calls("run -d").len() > n);
+    s.until("no error any more", || error().is_empty());
+}
+
+#[test]
+fn a_job_that_was_over_quickly_is_no_failed_start() {
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    s.write("dies", "0");
+    s.write("output", "2026-12-29T10:00:00.000000000Z 2026-12-29 10:00:00Z: Running job: lint\n2026-12-29T10:00:01.000000000Z 2026-12-29 10:00:01Z: Job lint completed with result: Succeeded\n");
+    assert_eq!(s.post("/api/config", config("node-docker")).0, 200);
+    s.until("a runner starts", || !s.calls("run -d").is_empty());
+    s.post("/api/refresh", json!({}));
+    s.until("it came and went", || s.state()["runners"].as_array().unwrap().iter().any(|r| r["state"] == "done"));
+    s.looks(2);
+    assert_eq!(s.state()["errors"], json!({}));
+    assert!(!s.events().contains("does not start"));
+}
+
+/// Emptying a cache of many GB takes long on a NAS. No target may wait for that, and nobody would know why.
+#[test]
+fn the_cleaning_of_a_cache_holds_up_no_runner() {
+    let s = Server::start(json!({}));
+    s.write("prebuilt", "");
+    s.write("no-jobs", "");
+    let mut c = config("node-docker");
+    c["cache"] = json!({ "enabled": true, "max_gb": 2 });
+    assert_eq!(s.post("/api/config", c).0, 200);
+    s.write("vol/rm-cache-o.app", "");
+    s.write("size", "3145728");
+    s.write("slow-disk", "");
+    s.post("/api/cache/clean", json!({}));
+    s.until("it is being cleaned", || s.dir.join("s/cleaning").exists());
+    std::fs::remove_file(s.dir.join("s/no-jobs")).unwrap();
+    s.post("/api/refresh", json!({}));
+    s.until("a runner starts meanwhile", || !s.calls("run -d").is_empty());
+    assert!(!s.calls("run -d")[0].contains(":/cache") && s.events().contains("without cache"));
+    std::fs::remove_file(s.dir.join("s/slow-disk")).unwrap();
 }
 
 const OLD: &str = "running|O/App|2026-12-29 09:00:00 +0000 UTC|Up 1 hour|node|\n";

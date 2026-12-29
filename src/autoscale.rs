@@ -71,6 +71,14 @@ const RUN_FRESH: Duration = Duration::from_secs(300);
 const NEW_RUNS: usize = 30;
 /// A runner that GitHub calls offline for this long, without a job, takes none any more.
 const OFFLINE_GRACE: Duration = Duration::from_secs(300);
+/// A runner without a job that ends within so many seconds did not come up.
+const START_TIME: u64 = 900;
+/// Idle for so long: it did come up.
+const SETTLED: Duration = Duration::from_secs(60);
+/// Seconds the failure of a profile's runners is shown after the last one.
+const FAILING_SHOWN: u64 = 1800;
+/// Of the output of a runner that did not come up.
+const LAST_LINES: usize = 20;
 /// A job that waits this long next to an idle runner for it: GitHub does not want to give it to that one.
 const NOT_TAKEN: Duration = Duration::from_secs(180);
 /// Finding a busy runner's job in an organization: tries per runner and the time between them.
@@ -934,6 +942,8 @@ struct Shared {
     docker_ok: bool,
     docker_detail: String,
     errors: BTreeMap<String, String>,
+    /// Where the runners do not come up.
+    failing: HashMap<Place, Failing>,
     /// Per target, where it is known.
     visibility: BTreeMap<String, Visibility>,
     last_tick: Option<u64>,
@@ -953,6 +963,33 @@ fn visibility(repos: &[String], known: impl Fn(&str) -> Option<bool>) -> Option<
     let public: Vec<String> = repos.iter().filter(|r| known(r) == Some(true)).cloned().collect();
     let sure = !public.is_empty() || (!repos.is_empty() && repos.iter().all(|r| known(r).is_some()));
     sure.then_some(Visibility { public: !public.is_empty(), repos: public })
+}
+
+/// The runners of a profile ended before they had a job. The next try waits, longer each time: every one costs
+/// a registration at GitHub, and the reason is seldom gone a second later.
+struct Failing {
+    /// The settings they were started with: with others the count begins again.
+    setup: String,
+    times: u32,
+    /// The exit code or the like, and the end of its output.
+    what: String,
+    end: String,
+    /// Unix seconds.
+    at: u64,
+    next: Instant,
+}
+
+/// Seconds until the next try after so many failures in a row.
+fn try_again_in(times: u32) -> u64 {
+    (15 << times.saturating_sub(1).min(5)).min(300)
+}
+
+/// Notes that runners of a profile did not come up, one or several at once.
+fn note_failure(place: Place, setup: &str, what: &str, end: String) {
+    let mut s = shared();
+    let old = s.failing.get(&place).filter(|f| f.setup == setup).map_or(0, |f| f.times);
+    let times = old + 1;
+    s.failing.insert(place, Failing { setup: setup.into(), times, what: what.into(), end, at: now(), next: Instant::now() + Duration::from_secs(try_again_in(times)) });
 }
 
 struct Leaving {
@@ -1436,9 +1473,13 @@ pub(crate) fn is_our_name(scope: &str, name: &str) -> bool {
 fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String, String> {
     let image = cfg.image_of(&scope.path, profile);
     // held until the container is there: nobody may empty the volume in between
-    let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
+    let wanted = cfg.cache_enabled_for(&scope.path);
+    let _lock = if wanted { caches::try_mounting() } else { None };
+    // better a slow job than none
+    if wanted && _lock.is_none() {
+        event("warn", format!("{}: ohne Cache, er wird gerade aufgeräumt / without cache, it is being cleaned", scope.path));
+    }
     let cache = _lock.as_ref().and_then(|_| {
-        // better a slow job than none
         caches::prepare(&scope.path, &image, slot).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
     });
     let token = gh::runner_token(scope, "registration-token")?;
@@ -1463,10 +1504,19 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         // the job's containers run next to this one: in the host's network what they publish is at its localhost
         c.args(["--network", "host", "--add-host", "host.docker.internal:host-gateway"]);
         // and the folders it gives them are the host's: its own has the same path there
+        // the usual image runs as root, one of somebody's own perhaps not
+        let user = profiles::image_user(&image).unwrap_or_default();
+        let plain = !matches!(user.split(':').next().unwrap_or(""), "" | "root" | "0");
+        let dir = work::root().ok().map(|r| r.join(&name));
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        if let Some(group) = plain.then(|| work::open_to_user(dir.as_deref())).flatten() {
+            c.arg("--group-add").arg(group.to_string());
+        }
         match work::root() {
             Ok(root) => {
                 let dir = root.join(&name).display().to_string();
-                std::fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
                 c.arg("-v").arg(format!("{dir}:{dir}")).arg("-e").arg(format!("RUNNER_WORKDIR={dir}"));
             }
             Err(e) => event("warn", format!("{name}: Ordner des Jobs sind für docker run -v nicht sichtbar / folders of the job are not visible to docker run -v: {e}")),
@@ -1839,6 +1889,10 @@ fn take_away(f: Found, view: RunnerView, reason: &'static str, facts: String, ha
                         s.broken.push((Instant::now(), RunnerView { state: "error".into(), ..view.clone() }));
                     }
                 }
+                if !by_hand && f.running && reason == NEVER_REGISTERED {
+                    let log = store().read_log(&f.name).unwrap_or_default();
+                    does_not_start(&f.name, &f.scope, &f.profile, &f.setup, NEVER_REGISTERED, &last_lines(&log));
+                }
                 drop(mark);
                 if f.running {
                     // its place is free
@@ -1858,10 +1912,54 @@ fn take_away(f: Found, view: RunnerView, reason: &'static str, facts: String, ha
     });
 }
 
-/// Lets the removals that failed be tried again now.
+/// Lets the removals that failed be tried again now, and the runners that did not come up.
 pub(crate) fn forgive() {
     let t = Instant::now();
-    shared().leaving.values_mut().filter(|l| !l.active).for_each(|l| l.next = t);
+    let mut s = shared();
+    s.leaving.values_mut().filter(|l| !l.active).for_each(|l| l.next = t);
+    s.failing.values_mut().for_each(|f| f.next = t);
+}
+
+/// Somebody told it to end, e.g. the machine was shut down.
+const TERMINATED: i32 = 143;
+
+/// Why a runner ended without ever having a job: its exit code and the end of its output. `None` = it is not
+/// that: it had one, or it was there for long.
+fn start_failure(f: &Found, tr: &Track) -> Option<(String, Vec<String>)> {
+    if tr.busy_at.is_some() || tr.job.is_some() || now().saturating_sub(tr.started) > START_TIME || (f.exit == Some(0) && tr.gh_seen.is_some()) || f.exit == Some(TERMINATED) {
+        return None;
+    }
+    let (secrets, _, oom) = inspect(&f.name);
+    let log = container_log(&f.name, SAVED_LINES, &secrets);
+    // a job so short that no look has seen it
+    if log.as_ref().is_ok_and(|l| l.contains("Running job: ")) {
+        return None;
+    }
+    let mut what = f.exit.map_or("beendet / ended".to_string(), |c| format!("Exit-Code / exit code {c}"));
+    if oom {
+        what += ", Speicher voll / out of memory";
+    }
+    Some((what, last_lines(&log.unwrap_or_else(|e| e))))
+}
+
+/// The last lines with something in them, without docker's times.
+fn last_lines(log: &str) -> Vec<String> {
+    let bare = |l: &str| match l.split_once(' ') {
+        Some((t, rest)) if chrono::DateTime::parse_from_rfc3339(t).is_ok() => rest.trim_end().to_string(),
+        _ if chrono::DateTime::parse_from_rfc3339(l.trim()).is_ok() => String::new(),
+        _ => l.trim_end().to_string(),
+    };
+    let mut v: Vec<String> = log.lines().rev().map(bare).filter(|l| !l.trim().is_empty()).take(LAST_LINES).map(|l| l.chars().take(300).collect()).collect();
+    v.reverse();
+    v
+}
+
+/// Tells it as an event, and at the target until a runner works again.
+fn does_not_start(name: &str, scope: &str, profile: &str, setup: &str, what: &str, lines: &[String]) {
+    let output = if lines.is_empty() { "keine Ausgabe / no output".to_string() } else { lines.join("\n") };
+    event("warn", format!("{name}: Runner startet nicht / runner does not start ({what}):\n{output}"));
+    let end = lines[lines.len().saturating_sub(3)..].join("\n");
+    note_failure((scope.into(), profile.into()), setup, what, if end.is_empty() { output } else { end });
 }
 
 /// Removes a container that has ended, or was never started.
@@ -2147,10 +2245,16 @@ fn tick(mem: &mut Memory) {
     mem.runs.retain(|_, k| k.at.elapsed() < RUN_FRESH);
 
     let t = Instant::now();
+    let mut ended: BTreeMap<Place, (&Found, String, Vec<String>)> = BTreeMap::new();
     for f in &found {
         let tr = mem.tracks.entry(f.name.clone()).or_insert_with(|| Track::new(&f.scope, &f.profile, now()));
         tr.started = f.created.unwrap_or(tr.started);
         if !f.running {
+            if tr.exited.is_none() && !leaving.contains(&f.name) {
+                if let Some((what, lines)) = start_failure(f, tr) {
+                    ended.insert((f.scope.clone(), f.profile.clone()), (f, what, lines));
+                }
+            }
             tr.exited.get_or_insert((t, f.exit));
             (tr.idle_since, tr.offline_since, tr.missing_since) = (None, None, None);
             continue;
@@ -2201,6 +2305,10 @@ fn tick(mem: &mut Memory) {
         } else {
             tr.offline_since = None;
         }
+    }
+    // several of one profile at once are one failure
+    for ((scope, profile), (f, what, lines)) in &ended {
+        does_not_start(&f.name, scope, profile, &f.setup, what, lines);
     }
     let repos: HashSet<&String> = watched.iter().map(|(_, r, _)| r).collect();
     mem.progress.retain(|r, _| repos.contains(r));
@@ -2272,6 +2380,27 @@ fn tick(mem: &mut Memory) {
         })
         .collect();
 
+    // where runners do not come up, and until when that waits
+    let mut paused: HashSet<Place> = HashSet::new();
+    {
+        let works = |place: &Place, x: &Failing| {
+            conts.iter().filter(|c| c.running && !c.stale && (&c.scope, &c.profile) == (&place.0, &place.1)).any(|c| {
+                let since = mem.tracks.get(&c.name).map_or(0, |tr| tr.started);
+                since >= x.at.saturating_sub(5) && (c.state() == "busy" || c.idle_for.is_some_and(|d| d >= SETTLED))
+            })
+        };
+        let mut s = shared();
+        s.failing.retain(|p, x| cfg.setup_of(&p.0, &p.1).as_ref() == Some(&x.setup) && now().saturating_sub(x.at) < FAILING_SHOWN && !works(p, x));
+        for (p, x) in &s.failing {
+            let wait = x.next.saturating_duration_since(Instant::now()).as_secs();
+            let next = if wait > 0 { format!("\nNächster Versuch in {wait} s / next try in {wait} s") } else { String::new() };
+            errors.entry(p.0.clone()).or_insert_with(|| format!("Runner startet nicht / runner does not start ({}, {}×, {}): {}{next}", p.1, x.times, x.what, x.end));
+            if wait > 0 {
+                paused.insert(p.clone());
+            }
+        }
+    }
+
     for (scope, e) in not_taken(&conts, &queued, now()) {
         errors.entry(scope).or_insert(e);
     }
@@ -2294,6 +2423,8 @@ fn tick(mem: &mut Memory) {
         }
     }
 
+    // these wait without taking a place, too; their image is there, so nothing is built
+    unbuilt.extend(paused);
     let actions = plan(&cfg, &conts, &queued, &failed, &unbuilt);
     let mut started: Vec<RunnerView> = Vec::new();
     let mut slots: HashMap<&str, Vec<u32>> = HashMap::new();
@@ -2512,6 +2643,17 @@ mod tests {
 
     fn spawns(a: &[Action]) -> usize {
         a.iter().filter(|a| matches!(a, Action::Spawn { .. })).count()
+    }
+
+    #[test]
+    fn a_failed_start_shows_the_end_of_the_output_and_waits_longer_each_time() {
+        assert_eq!([1, 2, 3, 5, 6, 60].map(try_again_in), [15, 30, 60, 240, 300, 300]);
+        let log = "2026-12-29T10:00:00.000000001Z Configuring\n2026-12-29T10:00:01.000000001Z \n2026-12-29T10:00:02.000000001Z   at x  \nno stamp here\n2026-12-29T10:00:03.000000001Z\n";
+        assert_eq!(last_lines(log), ["Configuring", "  at x", "no stamp here"]);
+        let long: String = (0..50).map(|n| format!("{n}\n")).collect();
+        let l = last_lines(&long);
+        assert_eq!((l.len(), l[0].as_str(), l[19].as_str()), (LAST_LINES, "30", "49"));
+        assert!(last_lines("").is_empty());
     }
 
     #[test]
