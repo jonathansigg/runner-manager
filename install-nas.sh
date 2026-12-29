@@ -78,6 +78,10 @@ else
   echo "oder: docker login ghcr.io -u <user> (Token mit read:packages). Ich baue es stattdessen lokal (dauert einige Minuten) / building locally instead..." >&2
   $DC up -d --build
 fi
+# the CLI: `runner-manager status|update|logs|...`
+for B in /usr/local/bin "$HOME/.local/bin"; do
+  mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && { echo "CLI: runner-manager (in $B)"; break; }
+done
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
 echo "Dort 'Sign in with GitHub' klicken, den Code auf https://github.com/login/device eingeben und Repos wählen / sign in there with the shown code, then pick repositories"
