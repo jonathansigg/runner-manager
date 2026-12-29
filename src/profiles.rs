@@ -520,11 +520,16 @@ fn log_line(image: &str, line: &str) {
     }
 }
 
-fn copy_lines(from: impl Read, image: &str) {
+/// Copies output lines into the build log; `last` keeps the last non-empty line of this stream.
+fn copy_lines(from: impl Read, image: &str, last: Option<std::sync::Arc<Mutex<String>>>) {
     let mut r = BufReader::new(from);
     let mut line = Vec::new();
     while r.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
-        log_line(image, &sys::decode(&line));
+        let text = sys::decode(&line);
+        if let (Some(l), false) = (&last, text.trim().is_empty()) {
+            *l.lock().unwrap_or_else(|e| e.into_inner()) = text.trim().to_string();
+        }
+        log_line(image, &text);
         line.clear();
     }
 }
@@ -534,11 +539,14 @@ fn run_logged(mut c: Command, stdin: &str, image: &str) -> Result<(), String> {
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("docker: {e}"))?;
     let (input, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    // the error is the last line of stderr: the two streams are read by separate threads, so the
+    // last line of the merged log is not reliable
+    let last_err = std::sync::Arc::new(Mutex::new(String::new()));
     let readers = [
-        out.map(|o| (image.to_string(), Box::new(o) as Box<dyn Read + Send>)),
-        err.map(|e| (image.to_string(), Box::new(e) as Box<dyn Read + Send>)),
+        out.map(|o| (image.to_string(), Box::new(o) as Box<dyn Read + Send>, None)),
+        err.map(|e| (image.to_string(), Box::new(e) as Box<dyn Read + Send>, Some(last_err.clone()))),
     ]
-    .map(|r| r.map(|(i, r)| std::thread::spawn(move || copy_lines(r, &i))));
+    .map(|r| r.map(|(i, r, l)| std::thread::spawn(move || copy_lines(r, &i, l))));
     if let Some(mut i) = input {
         let _ = i.write_all(stdin.as_bytes());
     }
@@ -558,8 +566,9 @@ fn run_logged(mut c: Command, stdin: &str, image: &str) -> Result<(), String> {
     if status.success() {
         return Ok(());
     }
+    let err_line = last_err.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let s = state();
-    let last = s.builds.get(image).and_then(|b| b.log.iter().rev().find(|l| !l.trim().is_empty()));
+    let last = if err_line.is_empty() { s.builds.get(image).and_then(|b| b.log.iter().rev().find(|l| !l.trim().is_empty()).cloned()) } else { Some(err_line) };
     Err(last.map_or_else(|| format!("docker: exit code {}", status.code().unwrap_or(-1)), |l| shorten(l.trim())))
 }
 
