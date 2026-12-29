@@ -47,15 +47,22 @@ else
 fi
 cd "$DIR"
 
-if [ "$MODE" = install ] && [ ! -f .env ]; then
+# a missing or old .env (without the password) is completed; other lines stay
+if ! grep -q '^RM_PASSWORD=.' .env 2>/dev/null; then
   printf 'Passwort für die Web-Oberfläche (Benutzer: admin), unsichtbar: '
   read -rs RM_PASSWORD </dev/tty; echo
-  printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
-  printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
   [ -n "$RM_PASSWORD" ] || { echo "Passwort nötig / password required" >&2; exit 1; }
+  if [ ! -f .env ]; then
+    printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
+    printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
+  fi
   umask 077
-  { echo "RM_PASSWORD=$RM_PASSWORD"
-    echo "RM_MAX_RUNNERS=${MAXR:-3}"; echo "RM_IDLE_TIMEOUT=${IDLE:-300}"; } > .env
+  touch .env
+  grep -v '^RM_PASSWORD=' .env > .env.new || true
+  echo "RM_PASSWORD=$RM_PASSWORD" >> .env.new
+  grep -q '^RM_MAX_RUNNERS=' .env.new || echo "RM_MAX_RUNNERS=${MAXR:-3}" >> .env.new
+  grep -q '^RM_IDLE_TIMEOUT=' .env.new || echo "RM_IDLE_TIMEOUT=${IDLE:-300}" >> .env.new
+  mv .env.new .env
   echo ".env geschrieben (nur du darfst sie lesen) / written, mode 600"
 fi
 
