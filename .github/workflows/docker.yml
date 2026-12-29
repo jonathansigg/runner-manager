@@ -97,5 +97,12 @@ jobs:
           # a branch only adds what is missing; master renews the image with the newest tools
           if [ "$LATEST" != true ] && docker manifest inspect "$IMAGE:$hash" > /dev/null 2>&1; then echo "$IMAGE:$hash is there"; exit 0; fi
           docker build --pull -t "$IMAGE:$hash" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" - < "$PRESET.Dockerfile"
-          docker push "$IMAGE:$hash"
-          if [ "$LATEST" = true ]; then docker tag "$IMAGE:$hash" "$IMAGE:latest"; docker push "$IMAGE:latest"; fi
+          # the build above is the test; GHCR sometimes refuses a brand-new package at first ("denied"), so retry and then only warn:
+          # the manager builds a missing image itself
+          pushed=false
+          for i in 1 2 3; do
+            if docker push "$IMAGE:$hash"; then pushed=true; break; fi
+            sleep $((i * 20))
+          done
+          if [ "$pushed" != true ]; then echo "::warning::could not push $IMAGE:$hash (package permissions? Settings of the package: add this repository with write access)"; exit 0; fi
+          if [ "$LATEST" = true ]; then docker tag "$IMAGE:$hash" "$IMAGE:latest"; docker push "$IMAGE:latest" || echo "::warning::latest not pushed"; fi
