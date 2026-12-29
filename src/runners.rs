@@ -417,6 +417,17 @@ const HIDDEN_BODY: &str = r#"#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 mkdir -p _diag
 if [ -f .path ]; then PATH=$(cat .path); export PATH; fi
+# A systemd user unit starts with a bare PATH. If node or npm is missing, add what a login shell sees
+# (nvm, volta, ~/.local/bin ...). Entries already in PATH keep their place.
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  lp=$(timeout 15 "${SHELL:-/bin/sh}" -lic 'printf "\n__RM_PATH__%s\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^__RM_PATH__//p' | tail -n1)
+  old_ifs=$IFS; IFS=:
+  for d in $lp "$HOME/.local/bin"; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    case ":$PATH:" in *":$d:"*) ;; *) PATH="$PATH:$d" ;; esac
+  done
+  IFS=$old_ifs; export PATH
+fi
 echo "[$(date)] Runner Manager: start" >> _diag/console.log
 ./run.sh >> _diag/console.log 2>&1
 rc=$?
@@ -1403,6 +1414,35 @@ mod tests {
         end_processes(&dir);
         assert!(!listener_alive(&dir));
         assert!(std::fs::read_to_string(dir.join("_diag").join(CONSOLE_LOG)).unwrap().contains("listening"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The wrapper finds node/npm through the login shell when the unit's PATH is bare.
+    #[cfg(not(windows))]
+    #[test]
+    fn wrapper_adds_login_shell_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("rm path {}", std::process::id()));
+        let (dir, tools) = (d.join("runner-1"), d.join("nvm bin"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&tools).unwrap();
+        let exec = |p: &Path, text: &str| {
+            std::fs::write(p, text).unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        exec(&tools.join("node"), "#!/bin/sh\n");
+        exec(&tools.join("npm"), "#!/bin/sh\n");
+        exec(&d.join("fake-shell"), &format!("#!/bin/sh\necho 'rc noise'\nprintf '\\n__RM_PATH__/usr/bin:{}\\n'\n", tools.display()));
+        exec(&dir.join("run.sh"), "#!/bin/sh\ncommand -v npm >> _diag/found.txt\n");
+        let script = ensure_hidden_cmd(&dir).unwrap();
+        let st = std::process::Command::new(&script)
+            .env("PATH", "/usr/bin:/bin")
+            .env("SHELL", d.join("fake-shell"))
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let found = std::fs::read_to_string(dir.join("_diag").join("found.txt")).unwrap();
+        assert_eq!(found.trim(), tools.join("npm").to_string_lossy());
         let _ = std::fs::remove_dir_all(&d);
     }
 
