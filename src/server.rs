@@ -8,6 +8,7 @@
 use crate::autoscale::{self, Config};
 use crate::gh;
 use crate::gh_login;
+use crate::history;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -123,6 +124,7 @@ fn respond(stream: &mut TcpStream, status: u16, ctype: &str, body: &[u8], extra:
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        503 => "Service Unavailable",
         _ => "Error",
     };
     let mut head = format!(
@@ -148,9 +150,53 @@ fn error_reply(status: u16, e: impl std::fmt::Display) -> (u16, &'static str, Ve
     (status, JSON, json!({ "error": e.to_string() }).to_string().into_bytes())
 }
 
+/// `%41` and `+` decoded; a broken escape stays as it is.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 2;
+            }
+            (b'+', ..) => out.push(b' '),
+            (c, ..) => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The part of the address after `?`, decoded.
+struct Query(Vec<(String, String)>);
+
+impl Query {
+    fn parse(s: &str) -> Query {
+        let pair = |p: &str| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (percent_decode(k), percent_decode(v))
+        };
+        Query(s.split('&').filter(|p| !p.is_empty()).map(pair).collect())
+    }
+
+    /// The first value of this name, "" without one.
+    fn get(&self, name: &str) -> &str {
+        self.0.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v)
+    }
+
+    /// A count: `default` when missing or not a number, never outside 1..=max.
+    fn count(&self, name: &str, default: usize, max: usize) -> usize {
+        self.get(name).trim().parse().unwrap_or(default).clamp(1, max)
+    }
+}
+
 /// Pure routing, so it can be tested without a socket.
 pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
-    let path = req.path.split('?').next().unwrap_or("");
+    let (path, query) = req.path.split_once('?').unwrap_or((&req.path, ""));
+    let query = Query::parse(query);
     match (req.method.as_str(), path) {
         ("GET", "/") => (200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec()),
         ("GET", "/icon.png") | ("GET", "/apple-touch-icon.png") | ("GET", "/favicon.ico") => (200, "image/png", ICON.to_vec()),
@@ -164,6 +210,13 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
             json_reply(v)
         }
         ("GET", "/api/repos") => json_reply(json!({ "repos": gh::repo_list(), "orgs": gh::org_list() })),
+        ("GET", "/api/logs") => match autoscale::logs(query.get("name"), query.count("tail", 300, 2000)) {
+            Ok(v) => json_reply(v),
+            Err((status, e)) => error_reply(status, e),
+        },
+        ("GET", "/api/history") => {
+            json_reply(history::store().query(query.get("q"), query.get("result"), query.count("limit", 200, history::MAX_ENTRIES)))
+        }
         ("POST", _) if path.starts_with("/api/") => {
             // a custom header cannot be sent cross-site without a CORS preflight, which is never
             // answered: the browser's saved password cannot be abused by another web page
@@ -273,6 +326,28 @@ mod tests {
         assert!(constant_eq(b"abc", b"abc"));
         assert!(!constant_eq(b"abc", b"abd"));
         assert!(!constant_eq(b"abc", b"abcd"));
+    }
+
+    #[test]
+    fn queries_are_decoded() {
+        let q = Query::parse("q=a%2Fb+c%C3%A4&name=x&name=y&empty=&flag&bad=%zz%4&a%3Db=1&&tail=7");
+        assert_eq!(q.get("q"), "a/b cä");
+        assert_eq!(q.get("name"), "x");
+        assert_eq!((q.get("empty"), q.get("flag"), q.get("none")), ("", "", ""));
+        assert_eq!(q.get("bad"), "%zz%4");
+        assert_eq!(q.get("a=b"), "1");
+        assert_eq!(percent_decode("%"), "%");
+        assert_eq!(percent_decode("%ff"), "\u{fffd}");
+        assert_eq!(q.count("tail", 300, 2000), 7);
+        let n = |s: &str| Query::parse(s).count("tail", 300, 2000);
+        assert_eq!((n(""), n("tail=x"), n("tail=0"), n("tail=9999"), n("tail=-1")), (300, 300, 1, 2000, 300));
+    }
+
+    #[test]
+    fn logs_need_a_proper_name() {
+        for n in ["", "?name=", "?name=..%2Fautoscale", "?name=--help", "?name=a%00b"] {
+            assert_eq!(route(&req("GET", &format!("/api/logs{n}"), &[], "")).0, 400, "{n}");
+        }
     }
 
     #[test]

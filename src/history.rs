@@ -1,0 +1,326 @@
+//! Server mode: what became of past runners, and their last output.
+//!
+//! `<data dir>/history.json` holds the newest entries, `<data dir>/logs/<name>.log` the last lines
+//! of the newest containers. The text comes in redacted (redact.rs).
+
+use crate::autoscale::{data_dir, write_private};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+pub const MAX_ENTRIES: usize = 500;
+pub const MAX_LOGS: usize = 60;
+
+/// How a runner ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Finished,
+    Idle,
+    NeverRegistered,
+    /// Removed in the web UI, or by someone else with `docker rm`.
+    Manual,
+    /// The container ended with an error code.
+    Error,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Finished => "finished",
+            Outcome::Idle => "idle",
+            Outcome::NeverRegistered => "never_registered",
+            Outcome::Manual => "manual",
+            Outcome::Error => "error",
+        }
+    }
+}
+
+/// The job a runner took.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Job {
+    pub name: String,
+    pub repo: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub scope: String,
+    pub started: u64,
+    pub ended: u64,
+    pub duration_secs: u64,
+    pub result: Outcome,
+    pub job: Option<Job>,
+    pub has_log: bool,
+}
+
+impl Entry {
+    pub fn new(name: &str, scope: &str, started: u64, ended: u64, result: Outcome, job: Option<Job>) -> Entry {
+        let ended = ended.max(started);
+        Entry {
+            id: format!("{name}-{started}"),
+            name: name.into(),
+            scope: scope.into(),
+            started,
+            ended,
+            duration_secs: ended - started,
+            result,
+            job,
+            has_log: false,
+        }
+    }
+
+    fn matches(&self, q: &str, result: &str) -> bool {
+        let has = |s: &str| s.to_lowercase().contains(q);
+        (result.is_empty() || self.result.as_str() == result)
+            && (q.is_empty() || has(&self.name) || has(&self.scope) || self.job.as_ref().is_some_and(|j| has(&j.name)))
+    }
+}
+
+/// Names docker allows; so they are also safe as file names.
+pub fn valid_name(name: &str) -> bool {
+    name.len() <= 200
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+}
+
+/// The last `n` lines.
+pub fn tail(text: &str, n: usize) -> &str {
+    let text = text.trim_end_matches('\n');
+    match text.rmatch_indices('\n').nth(n.saturating_sub(1)) {
+        Some((i, _)) => &text[i + 1..],
+        None => text,
+    }
+}
+
+pub struct Store {
+    dir: PathBuf,
+    /// Oldest first.
+    items: Vec<Entry>,
+}
+
+/// The one store, in the data directory.
+pub fn store() -> MutexGuard<'static, Store> {
+    static S: OnceLock<Mutex<Store>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(Store::open(data_dir()))).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Store {
+    pub fn open(dir: PathBuf) -> Store {
+        let p = dir.join("history.json");
+        let items = match std::fs::read_to_string(&p) {
+            Err(_) => Vec::new(),
+            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
+                eprintln!("{}: {e}; kept as history.json.bad", p.display());
+                let _ = std::fs::rename(&p, dir.join("history.json.bad"));
+                Vec::new()
+            }),
+        };
+        let mut s = Store { dir, items };
+        s.refresh_logs();
+        s
+    }
+
+    fn log_path(&self, name: &str) -> PathBuf {
+        self.dir.join("logs").join(format!("{name}.log"))
+    }
+
+    fn has_log(&self, name: &str) -> bool {
+        valid_name(name) && self.log_path(name).is_file()
+    }
+
+    /// Sets `has_log` to what is really there; true when something changed.
+    fn refresh_logs(&mut self) -> bool {
+        let there: Vec<bool> = self.items.iter().map(|e| self.has_log(&e.name)).collect();
+        let mut changed = false;
+        for (e, h) in self.items.iter_mut().zip(there) {
+            changed |= e.has_log != h;
+            e.has_log = h;
+        }
+        changed
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let text = serde_json::to_string(&self.items).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join("history.json"), &text)
+    }
+
+    /// Adds an entry; Ok(false) when this container is in the history already (names are never reused,
+    /// so a container removed by hand and missed by the loop at the same time counts once).
+    pub fn record(&mut self, mut e: Entry) -> Result<bool, String> {
+        if self.knows(&e.name) {
+            return Ok(false);
+        }
+        e.has_log = self.has_log(&e.name);
+        self.items.push(e);
+        let extra = self.items.len().saturating_sub(MAX_ENTRIES);
+        self.items.drain(..extra);
+        self.save()?;
+        Ok(true)
+    }
+
+    /// Keeps a container's output (already redacted) and drops the oldest files.
+    pub fn save_log(&mut self, name: &str, text: &str) -> Result<(), String> {
+        if !valid_name(name) {
+            return Err(format!("invalid name: {name}"));
+        }
+        let new = self.log_path(name);
+        write_atomic(&new, text)?;
+        let mut files: Vec<_> = std::fs::read_dir(self.dir.join("logs"))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .filter(|f| f.path().extension().is_some_and(|x| x == "log"))
+            .map(|f| (f.metadata().and_then(|m| m.modified()).ok(), f.path()))
+            .collect();
+        // newest first; the one just written always stays
+        files.sort_by(|a, b| (b.1 == new).cmp(&(a.1 == new)).then_with(|| b.cmp(a)));
+        for (_, p) in files.iter().skip(MAX_LOGS) {
+            let _ = std::fs::remove_file(p);
+        }
+        if self.refresh_logs() {
+            self.save()?;
+        }
+        Ok(())
+    }
+
+    pub fn read_log(&self, name: &str) -> Option<String> {
+        if !valid_name(name) {
+            return None;
+        }
+        std::fs::read_to_string(self.log_path(name)).ok()
+    }
+
+    pub fn knows(&self, name: &str) -> bool {
+        self.items.iter().any(|e| e.name == name)
+    }
+
+    /// The newest `limit` entries that match, and how many match at all.
+    pub fn query(&self, q: &str, result: &str, limit: usize) -> Value {
+        let q = q.trim().to_lowercase();
+        let hits: Vec<&Entry> = self.items.iter().rev().filter(|e| e.matches(&q, result.trim())).collect();
+        json!({ "items": hits.iter().take(limit).collect::<Vec<_>>(), "total": hits.len() })
+    }
+}
+
+fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
+    let err = |e: std::io::Error| format!("{}: {e}", p.display());
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    let tmp = p.with_extension("tmp");
+    write_private(&tmp, text)?;
+    std::fs::rename(&tmp, p).map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new(n: &str) -> Dir {
+            let d = std::env::temp_dir().join(format!("rm-history-{n}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            Dir(d)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn entry(n: u64, result: Outcome) -> Entry {
+        Entry::new(&format!("rm-o-a-{n}"), "o/a", 1000 + n, 1060 + n, result, None)
+    }
+
+    #[test]
+    fn keeps_the_newest_entries_across_restarts() {
+        let d = Dir::new("cap");
+        let mut s = Store::open(d.0.clone());
+        // set directly, so the test does not write the file 500 times
+        s.items = (0..MAX_ENTRIES as u64).map(|n| entry(n, Outcome::Finished)).collect();
+        assert_eq!(s.record(entry(500, Outcome::Idle)), Ok(true));
+        assert_eq!(s.record(entry(501, Outcome::Manual)), Ok(true));
+        // the same container again, seen by someone else
+        assert_eq!(s.record(Entry { started: 1502, ..entry(501, Outcome::Finished) }), Ok(false));
+        let s = Store::open(d.0.clone());
+        assert_eq!((s.items.len(), s.items[0].name.as_str()), (MAX_ENTRIES, "rm-o-a-2"));
+        let v = s.query("", "", 2);
+        assert_eq!((v["total"].as_u64(), v["items"].as_array().unwrap().len()), (Some(500), 2));
+        assert_eq!(
+            v["items"][0],
+            json!({ "id": "rm-o-a-501-1501", "name": "rm-o-a-501", "scope": "o/a", "started": 1501, "ended": 1561, "duration_secs": 60, "result": "manual", "job": null, "has_log": false })
+        );
+    }
+
+    #[test]
+    fn filters_by_text_and_result() {
+        let d = Dir::new("filter");
+        let mut s = Store::open(d.0.clone());
+        let job = Job { name: "Build Linux".into(), repo: "acme/app".into(), url: "https://github.com/x".into() };
+        s.record(Entry::new("rm-acme-1", "Acme", 10, 20, Outcome::Finished, Some(job))).unwrap();
+        s.record(Entry::new("rm-o-a-2", "o/a", 30, 20, Outcome::NeverRegistered, None)).unwrap();
+        let names = |q: &str, r: &str| {
+            let v = s.query(q, r, 200);
+            let n: Vec<String> = v["items"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_string()).collect();
+            assert_eq!(v["total"], n.len());
+            n
+        };
+        assert_eq!(names("", ""), ["rm-o-a-2", "rm-acme-1"]);
+        assert_eq!(names(" LINUX ", ""), ["rm-acme-1"]);
+        assert_eq!(names("acme", ""), ["rm-acme-1"]);
+        assert_eq!(names("o/a", ""), ["rm-o-a-2"]);
+        assert_eq!(names("", "never_registered"), ["rm-o-a-2"]);
+        assert!(names("acme", "never_registered").is_empty());
+        assert!(names("", "nonsense").is_empty());
+        // the clock went back: no negative duration
+        assert_eq!(s.items[1].duration_secs, 0);
+    }
+
+    #[test]
+    fn keeps_the_newest_logs() {
+        let d = Dir::new("logs");
+        let mut s = Store::open(d.0.clone());
+        for n in 0..MAX_LOGS as u64 + 3 {
+            let e = entry(n, Outcome::Finished);
+            s.save_log(&e.name, &format!("log {n}")).unwrap();
+            // file times are too coarse for this loop
+            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000 + n);
+            std::fs::File::options().write(true).open(s.log_path(&e.name)).unwrap().set_modified(t).unwrap();
+            s.record(e).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(d.0.join("logs")).unwrap().count(), MAX_LOGS);
+        let flags: Vec<bool> = s.items.iter().map(|e| e.has_log).collect();
+        assert_eq!(flags.iter().filter(|h| **h).count(), MAX_LOGS);
+        assert_eq!(&flags[..4], [false, false, false, true]);
+        assert_eq!(s.read_log("rm-o-a-62").as_deref(), Some("log 62"));
+        assert_eq!(s.read_log("rm-o-a-0"), None);
+        assert!(s.save_log("../x", "").is_err());
+        assert_eq!(s.read_log("../history"), None);
+    }
+
+    #[test]
+    fn a_broken_file_is_kept_aside() {
+        let d = Dir::new("broken");
+        std::fs::create_dir_all(&d.0).unwrap();
+        std::fs::write(d.0.join("history.json"), "{oops").unwrap();
+        assert!(Store::open(d.0.clone()).items.is_empty());
+        assert_eq!(std::fs::read_to_string(d.0.join("history.json.bad")).unwrap(), "{oops");
+    }
+
+    #[test]
+    fn names_and_tails() {
+        assert!(valid_name("rm-o-a-12ab"));
+        for n in ["", "../x", ".hidden", "a/b", "a b", "-f"] {
+            assert!(!valid_name(n), "{n}");
+        }
+        assert_eq!(tail("a\nb\nc\n", 2), "b\nc");
+        assert_eq!(tail("a\nb", 5), "a\nb");
+        assert_eq!(tail("", 3), "");
+    }
+}

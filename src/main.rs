@@ -10,6 +10,7 @@ mod capture;
 mod config;
 mod gh;
 mod gh_login;
+mod history;
 mod i18n;
 mod logs;
 #[cfg(feature = "gui")]
@@ -20,6 +21,7 @@ mod ops;
 mod pages;
 mod runners;
 mod autoscale;
+mod redact;
 mod server;
 mod sys;
 #[cfg(feature = "gui")]

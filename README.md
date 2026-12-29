@@ -53,8 +53,13 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   (`self-hosted` plus `linux`, the CPU architecture and your extra labels). Missing runners are started as
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
   for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
+  Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
 - **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
+- **Console and history** – each runner shows its state (starting, idle, busy, done, error), job, CPU and memory, and
+  its console output. An ended container stays visible for 20 seconds (3 minutes after an error), then it is removed
+  and listed in the history. Kept in `/data`: the newest 500 history entries (`history.json`) and the last 400 log
+  lines of the newest 60 runners (`logs/`). Tokens are masked in everything shown and saved.
 - **Settings per repository/organization** – each target can override maximum, idle timeout, labels and image, or be
   switched off (no new runners, idle ones still go). Empty = the global value; the global maximum always counts over
   all targets.
