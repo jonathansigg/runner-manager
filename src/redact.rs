@@ -5,7 +5,7 @@ const PREFIXES: [&str; 6] = ["ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat
 /// Options whose next word is a secret.
 const OPTIONS: [&str; 3] = ["--token", "--pat", "--jitconfig"];
 /// Variables whose value is a secret, as `NAME=value` or `NAME: value`.
-const VARIABLES: [&str; 5] = ["RUNNER_TOKEN", "ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "TUNNEL_TOKEN"];
+const VARIABLES: [&str; 7] = ["RUNNER_TOKEN", "ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "TUNNEL_TOKEN", "CLOUDFLARE_API_TOKEN", "CF_API_TOKEN"];
 /// The length of a runner registration/removal token: capital letters and digits.
 const REGISTRATION_LEN: usize = 29;
 const MASK: &str = "***";
@@ -65,7 +65,7 @@ fn redact_line(line: &str) -> String {
     let mut rest = line;
     while let Some(c) = rest.chars().next() {
         // (what stays readable, what is hidden)
-        let hit = option_value(rest).or_else(|| github_token(rest, prev)).or_else(|| registration_token(rest, prev));
+        let hit = option_value(rest).or_else(|| github_token(rest, prev)).or_else(|| registration_token(rest, prev)).or_else(|| json_token(rest, prev));
         if let Some((keep, secret)) = hit {
             out.push_str(&rest[..keep]);
             out.push_str(MASK);
@@ -117,6 +117,15 @@ fn registration_token(s: &str, prev: char) -> Option<(usize, usize)> {
     (n == REGISTRATION_LEN && shape).then_some((0, n))
 }
 
+/// The token of a tunnel, Cloudflare's certificate, a JWT: base64 of something that begins with `{"`.
+fn json_token(s: &str, prev: char) -> Option<(usize, usize)> {
+    if prev.is_ascii_alphanumeric() || !s.starts_with("eyJ") {
+        return None;
+    }
+    let n = run_len(s, |c| c.is_ascii_alphanumeric() || "_-.+/=".contains(c));
+    (n >= 40).then_some((0, n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +149,8 @@ mod tests {
         assert_eq!(c("\u{1b}[32mghp_abc\u{1b}[0m done"), "*** done");
         assert_eq!(c("--token \u{1b}[1mabc\u{1b}[0m"), "--token ***");
         assert_eq!(clean("x my-secret-value y\nabc", &["my-secret-value".into(), "abc".into()]), "x *** y\nabc");
+        assert_eq!(c(&format!("token eyJ{}== x eyJabc", "aB3_".repeat(15))), "token *** x eyJabc");
+        assert_eq!(c("CLOUDFLARE_API_TOKEN=abc"), "CLOUDFLARE_API_TOKEN=***");
         // twice is the same as once
         let once = c(&format!("--token abc RUNNER_TOKEN=q ghp_abc {REG}"));
         assert_eq!(c(&once), once);

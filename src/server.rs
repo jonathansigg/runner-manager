@@ -9,7 +9,7 @@ use crate::autoscale::{self, Config};
 use crate::gh;
 use crate::gh_login;
 use crate::history;
-use crate::{caches, cleanup, joblog, profile_import, profiles, tunnel};
+use crate::{caches, cleanup, cloudflare, joblog, profile_import, profiles, tunnel};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -357,7 +357,7 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     caches::clean_now();
                     json_reply(json!({ "ok": true }))
                 }
-                "/api/webhook/setup" => match tunnel::setup(body["token"].as_str().unwrap_or(""), body["public_url"].as_str().unwrap_or("")) {
+                "/api/webhook/setup" => match tunnel::setup_by_hand(body["token"].as_str().unwrap_or(""), body["public_url"].as_str().unwrap_or("")) {
                     Ok(()) => json_reply(json!({ "ok": true })),
                     Err(e) => error_reply(400, e),
                 },
@@ -365,6 +365,27 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
                     Ok(()) => json_reply(json!({ "ok": true })),
                     Err(e) => error_reply(400, e),
                 },
+                "/api/webhook/test" => match tunnel::start_test() {
+                    Ok(()) => json_reply(json!({ "ok": true })),
+                    Err(e) => error_reply(400, e),
+                },
+                "/api/cloudflare/login" | "/api/cloudflare/token" | "/api/cloudflare/setup" | "/api/cloudflare/check" | "/api/cloudflare/cancel" => {
+                    let text = |k: &str| body[k].as_str().unwrap_or("");
+                    let r = match path.rsplit('/').next().unwrap_or("") {
+                        "login" => cloudflare::login(text("host")),
+                        "token" => cloudflare::use_token(text("token"), text("host")),
+                        "setup" => cloudflare::choose(text("host")),
+                        "check" => cloudflare::check(),
+                        _ => {
+                            cloudflare::cancel();
+                            Ok(())
+                        }
+                    };
+                    match r {
+                        Ok(()) => json_reply(json!({ "ok": true })),
+                        Err(e) => error_reply(400, e),
+                    }
+                }
                 "/api/webhook/check" => {
                     tunnel::check();
                     json_reply(json!({ "ok": true }))

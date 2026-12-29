@@ -10,6 +10,8 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Keeps its images, volumes and containers in files under $S; every call goes into $S/calls.
@@ -33,15 +35,23 @@ case "$*" in
   "rm -f runner-manager-tunnel") rm tunnel ;;
   "logs --tail 1000 runner-manager-tunnel") cat tunnel-log >&2 ;;
   "pull cloudflare/"*) [ ! -e offline ] ;;
+  # the sign-in at Cloudflare: under way while there is no "signed"
+  "container inspect --format {{.Id}} runner-manager-login") [ -e login ] && echo id1 || { echo "Error: No such container: $last" >&2; exit 1; } ;;
+  "container inspect --format {{.State.Running}} runner-manager-login") [ -e signed ] && echo false || echo true ;;
+  "run -d --name runner-manager-login "*) touch login; echo id1 ;;
+  "logs --tail 200 runner-manager-login") printf 'Please open the following URL and log in with your Cloudflare account:\n\nhttps://dash.cloudflare.com/argotunnel?aud=&callback=https%%3A%%2F%%2Flogin.cloudflareaccess.org%%2Fabc\n\nLeave cloudflared running\n' >&2 ;;
+  "cp runner-manager-login:/home/nonroot/.cloudflared/cert.pem -") cat signed ;;
+  "rm -f runner-manager-login") rm login ;;
   "inspect --format {{.HostConfig.NetworkMode}} "*) echo bridge ;;
   "inspect --format {{with index "*) cat net-ip 2>/dev/null; true ;;
   "network inspect "*) [ -e net ] ;;
   "network create "*) touch net ;;
-  "network connect "*) echo 127.0.0.2 > net-ip ;;
+  "network connect "*) echo 127.0.0.2 runner-manager-hook > net-ip ;;
   "network disconnect "*) rm net-ip ;;
   "network rm "*) rm net ;;
   "image ls "*) cat images ;;
   "image inspect --format {{.Config.User}} "*) [ -e pulled ] || { echo "No such image" >&2; exit 1; }; echo runner ;;
+  "image inspect --format {{range .Config.Env}}"*) echo "A=b"; echo "PATH=/opt/cargo/bin:/usr/bin:/cache/cargo/bin" ;;
   "image inspect --format {{.Id}} "*) grep -q "^$last|" images && echo "sha256:1" ;;
   "image rm "*) grep -v "^$last|" images > i; mv i images ;;
   "pull ghcr.io/"*) [ -e prebuilt ] || { echo "denied" >&2; exit 1; }; echo "Pulling $last" ;;
@@ -66,7 +76,7 @@ case "$*" in
     exec 9> lock; flock 9
     echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|$profile|$setup|$slot" >> containers ;;
   "run --rm --pull never "*) printf '%s\t/c/0\n' "$(cat size)" ;;
-  "run --rm "*) echo 100 ;;
+  "run --rm "*) [[ "$*" == *'printf '*'rust/2 nx/2'* ]] && echo "gone rust/2"; echo 100 ;;
   # the processes of a container: a job runs in the ones named in "workers"
   "top "*) [ -e no-top ] && exit 1
     echo "PID COMMAND"; echo "10 ./bin/Runner.Listener run"
@@ -84,13 +94,15 @@ esac
 
 const GH: &str = r#"#!/bin/bash
 case "$*" in
+  # GitHub sends one ping after the other and says how each one went
+  *"/hooks/55/deliveries"*) i=0; echo '['; while read -r c; do i=$((i+1)); [ $i = 1 ] || echo ,; echo "{\"id\":$i,\"event\":\"ping\",\"status\":\"answer $c\",\"status_code\":$c}"; done < <(cat "$S/pings" 2>/dev/null); echo ']' ;;
   # one webhook of ours at most: the file "hook"
   *"/hooks"*) echo "$2 $3 $4" >> "$S/hook-calls"
     [ -e "$S/no-admin" ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     case "$3" in
       GET) echo "[$(cat "$S/hook" 2>/dev/null)]" ;;
       DELETE) rm "$S/hook" ;;
-      POST|PATCH) [[ "$4" == */pings ]] && exit 0
+      POST|PATCH) [[ "$4" == */pings ]] && { cat "$S/github" 2>/dev/null >> "$S/pings" || echo 202 >> "$S/pings"; exit 0; }
         body=$(cat); echo "{\"id\":55,\"last_response\":{\"code\":202,\"status\":\"active\"},${body:1}" | tee "$S/hook" ;;
     esac ;;
   *"/actions/runs?status=queued"*) if [ -e "$S/no-jobs" ]; then echo '{"workflow_runs":[]}'; elif [ -e "$S/runs" ]; then cat "$S/runs"; else echo '{"workflow_runs":[{"id":1,"created_at":"2026-12-29T10:00:00Z"}]}'; fi ;;
@@ -119,6 +131,8 @@ struct Server {
     dir: PathBuf,
     port: u16,
     hook_port: u16,
+    /// (the manager's own container, the address of the web UI, more for its environment)
+    how: (String, String, Vec<(String, String)>),
     child: Child,
 }
 
@@ -142,6 +156,10 @@ impl Server {
 
     /// `container` is what the server takes for its own container.
     fn start_as(container: &str, bind: &str, config: Value) -> Server {
+        Server::start_with(container, bind, config, &[])
+    }
+
+    fn start_with(container: &str, bind: &str, config: Value, env: &[(&str, &str)]) -> Server {
         let free = || TcpListener::bind("127.0.0.1:0").unwrap();
         let (one, two) = (free(), free());
         let (port, hook_port) = (one.local_addr().unwrap().port(), two.local_addr().unwrap().port());
@@ -157,13 +175,20 @@ impl Server {
         std::fs::write(dir.join("data/autoscale.json"), config.to_string()).unwrap();
         script(&dir.join("bin/docker"), DOCKER);
         script(&dir.join("bin/gh"), GH);
-        let child = Server::process(&dir, container, bind, port, hook_port);
-        let s = Server { dir, port, hook_port, child };
+        // no name servers and no Cloudflare: the public address is the listener itself
+        let mut all = vec![
+            ("RM_PROBE_URL".to_string(), format!("http://{}:{hook_port}", if container == "none" { "127.0.0.1" } else { "127.0.0.2" })),
+            ("RM_CLOUDFLARE_API".to_string(), "http://127.0.0.1:1".to_string()),
+        ];
+        all.extend(env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let how = (container.to_string(), bind.to_string(), all);
+        let child = Server::process(&dir, &how, port, hook_port);
+        let s = Server { dir, port, hook_port, how, child };
         s.until("the server answers", || TcpStream::connect(("127.0.0.1", port)).is_ok());
         s
     }
 
-    fn process(dir: &Path, container: &str, bind: &str, port: u16, hook_port: u16) -> Child {
+    fn process(dir: &Path, (container, bind, env): &(String, String, Vec<(String, String)>), port: u16, hook_port: u16) -> Child {
         let path = format!("{}:{}", dir.join("bin").display(), std::env::var("PATH").unwrap());
         Command::new(env!("CARGO_BIN_EXE_runner-manager"))
             .arg("--serve")
@@ -176,6 +201,7 @@ impl Server {
             .env("RM_HOST_WORK", dir.join("work"))
             .env_remove("RM_PASSWORD")
             .env_remove("GH_TOKEN")
+            .envs(env.iter().cloned())
             .stderr(Stdio::null())
             .spawn()
             .unwrap()
@@ -185,7 +211,7 @@ impl Server {
     fn restart(&mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
-        self.child = Server::process(&self.dir, "none", "127.0.0.1", self.port, self.hook_port);
+        self.child = Server::process(&self.dir, &self.how, self.port, self.hook_port);
         self.until("the server answers", || TcpStream::connect(("127.0.0.1", self.port)).is_ok());
     }
 
@@ -269,12 +295,76 @@ impl Server {
     }
 }
 
+/// A web server for the tests: (method, path, token, body) -> (status, body).
+fn web(answer: impl Fn(&str, &str, &str, &str) -> (u16, String) + Send + 'static) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            let (mut head, mut b) = (Vec::new(), [0u8]);
+            while !head.ends_with(b"\r\n\r\n") && c.read(&mut b).is_ok_and(|n| n == 1) {
+                head.push(b[0]);
+            }
+            let head = String::from_utf8(head).unwrap();
+            let field = |k: &str| head.lines().find_map(|l| l.split_once(": ").filter(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.to_string())).unwrap_or_default();
+            let mut body = vec![0u8; field("content-length").parse().unwrap_or(0)];
+            c.read_exact(&mut body).unwrap();
+            let mut first = head.split(' ');
+            let (method, path) = (first.next().unwrap(), first.next().unwrap());
+            let (status, text) = answer(method, path, field("authorization").trim_start_matches("Bearer "), std::str::from_utf8(&body).unwrap());
+            let _ = write!(c, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+        }
+    });
+    url
+}
+
 fn config(profile: &str) -> Value {
     json!({
         "scopes": [{ "kind": "repo", "path": "O/App" }],
         "scope_settings": { "O/App": { "profile": profile, "cache_max_gb": 1 } },
         "profiles": { "mine": { "label": "Mine", "apt": ["nope"], "env": { "PIP_CACHE_DIR": "/mine" } } },
     })
+}
+
+/// Two runners of a Rust project at once: each builds in folders of its own, and those of a place nobody has now
+/// may go while the other one works.
+#[test]
+fn rust_runners_build_apart_from_each_other() {
+    let mut s = Server::start(config("rust"));
+    s.write("no-jobs", "");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let old = json!({ "rm-cache-o.app": { "scope": "O/App", "last_used": now, "seen": now, "layout": 4, "size_mb": 1.0, "image": "i",
+        "slots": { "1": now - 90 * 86_400, "2": now - 60 } } });
+    std::fs::write(s.dir.join("data/caches.json"), old.to_string()).unwrap();
+    s.write("vol/rm-cache-o.app", "");
+    s.write("containers", "gh-runner-a|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 hour|rust|x|1\n");
+    s.runners(&[(1, "gh-runner-a", true, true)]);
+    s.restart();
+
+    s.write("size", "3145728");
+    s.post("/api/cache/clean", json!({}));
+    s.until("the free place is cleaned", || s.state()["caches"][0]["size_mb"] == 0.0);
+    let calls = s.file("calls");
+    let clean = calls.lines().filter(|l| l.contains(" printf '%s")).collect::<Vec<_>>();
+    assert!(clean.len() == 1 && clean[0].contains("rust/2 nx/2 |") && !clean[0].contains("rust/1"), "{calls}");
+    assert!(s.calls("volume rm").is_empty() && !calls.contains("ls -tr") && !calls.contains("rm -rf target"));
+    assert!(s.events().contains("freie Runner-Plätze / free runner places 2"), "{}", s.events());
+    let slots = || serde_json::from_str::<Value>(&std::fs::read_to_string(s.dir.join("data/caches.json")).unwrap()).unwrap()["rm-cache-o.app"]["slots"].clone();
+    // the one at work counts as used now, however long its job takes
+    assert!(slots()["1"].as_u64().unwrap() >= now && slots().get("2").is_none(), "{}", slots());
+
+    // the next runner gets the place and new folders there
+    std::fs::remove_file(s.dir.join("s/no-jobs")).unwrap();
+    s.post("/api/refresh", json!({}));
+    s.until("a second runner", || !s.calls("run -d").is_empty());
+    let run = s.calls("run -d").remove(0);
+    for part in ["-e CARGO_HOME=/cache/rust/2/home ", "-e CARGO_TARGET_DIR=/cache/rust/2/target ", "-e PATH=/opt/cargo/bin:/usr/bin:/cache/rust/2/home/bin "] {
+        assert!(run.contains(part), "{part}: {run}");
+    }
+    let calls = s.file("calls");
+    assert!(calls.find("mkdir -p \"/cache/rust/$1\"").unwrap() < calls.find("run -d ").unwrap());
+    assert!(slots()["2"].is_u64());
 }
 
 #[test]
@@ -311,7 +401,8 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
         "-v rm-cache-o.app:/cache ",
         "-e npm_config_cache=/cache/npm ",
         "-e npm_config_store_dir=/cache/pnpm-store ",
-        "-e CARGO_HOME=/cache/cargo ",
+        "-e CARGO_HOME=/cache/rust/1/home ",
+        "-e PATH=/opt/cargo/bin:/usr/bin:/cache/rust/1/home/bin ",
         "-e RUNNER_TOOL_CACHE=/cache/toolcache ",
         "-e NX_CACHE_DIRECTORY=/cache/nx/1/cache ",
         "-e NX_WORKSPACE_DATA_DIRECTORY=/cache/nx/1/data ",
@@ -669,6 +760,273 @@ fn a_named_tunnel_reaches_the_webhook_only() {
     assert_eq!(s.calls("network disconnect"), ["network disconnect zz-runner-manager-tunnel me"]);
     // from now on this address is one like any other
     assert_eq!(ask(s.port, "/"), Some("200".into()));
+}
+
+/// GitHub gets an address only once it works, and the test tells where it breaks off.
+#[test]
+fn an_address_has_to_work_before_github_gets_it() {
+    // Cloudflare's end: it answers by itself with "status", or, with 0, hands on to the listener
+    let (status, port) = (Arc::new(AtomicU16::new(530)), Arc::new(AtomicU16::new(0)));
+    let front = web({
+        let (status, port) = (status.clone(), port.clone());
+        move |method, path, _, body| match status.load(Ordering::SeqCst) {
+            0 => {
+                // the signature is of no use here: only a signed request has a body with the word
+                let mut s = TcpStream::connect(("127.0.0.1", port.load(Ordering::SeqCst))).unwrap();
+                write!(s, "{method} {path} HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+                let mut t = String::new();
+                s.read_to_string(&mut t).unwrap();
+                (t.split(' ').nth(1).unwrap().parse().unwrap(), String::new())
+            }
+            s => (s, String::new()),
+        }
+    });
+    let s = Server::start_with("none", "127.0.0.1", json!({}), &[("RM_PROBE_URL", &front)]);
+    port.store(s.hook_port, Ordering::SeqCst);
+    s.write("no-jobs", "");
+    assert_eq!(s.post("/api/webhook/test", json!({})).0, 400);
+    s.post("/api/config", config("base"));
+    s.post("/api/webhook/setup", json!({}));
+    s.until("it says why it waits", || s.webhook()["hint"]["code"] == "no_tunnel");
+    status.store(502, Ordering::SeqCst);
+    s.until("another reason", || s.webhook()["hint"]["code"] == "origin");
+    // a listener, but the signature is not taken: not ours
+    status.store(0, Ordering::SeqCst);
+    s.until("not our listener", || s.webhook()["hint"]["code"] == "secret");
+    assert_eq!((s.webhook()["state"].clone(), s.file("hook-calls")), (json!("starting"), String::new()));
+
+    // the test goes through all of it
+    s.post("/api/webhook/test", json!({}));
+    s.until("the test is over", || s.webhook()["test"]["running"] == false);
+    let steps = |s: &Server| s.webhook()["test"]["steps"].as_array().unwrap().iter().map(|t| format!("{} {} {}", t["id"].as_str().unwrap(), t["state"].as_str().unwrap(), t["code"].as_str().unwrap())).collect::<Vec<_>>();
+    assert_eq!(steps(&s), ["listener ok ok", "tunnel ok ok", "address ok ok", "ping bad secret", "github bad no_hooks"]);
+    status.store(502, Ordering::SeqCst);
+    s.write("tunnel-log", "INF Registered tunnel connection\nERR  error=\"Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp: lookup runner-manager-hook: no such host\" connIndex=0\n");
+    s.post("/api/webhook/test", json!({}));
+    s.until("the test is over", || s.webhook()["test"]["running"] == false);
+    assert_eq!(steps(&s)[2], "address bad origin");
+    assert_eq!(s.webhook()["test"]["steps"][2]["detail"], "HTTP 502 dial tcp: lookup runner-manager-hook: no such host");
+    // our own questions are no events
+    assert_eq!(s.webhook()["events"]["count"], 0);
+}
+
+/// The whole way of an event, and what is repaired when GitHub cannot deliver.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_test_repairs_the_way() {
+    let s = Server::start_as("me", "127.0.0.1", json!({}));
+    s.write("no-jobs", "");
+    s.post("/api/config", config("base"));
+    s.post("/api/webhook/setup", json!({}));
+    s.until("the webhook is there", || s.webhook()["targets"][0]["ok"] == true);
+    let test = || {
+        s.post("/api/webhook/test", json!({}));
+        s.until("the test is over", || s.webhook()["test"]["running"] == false);
+        s.webhook()["test"]["steps"].as_array().unwrap().clone()
+    };
+    let steps = test();
+    assert!(steps.len() == 5 && steps.iter().all(|t| t["state"] == "ok"), "{steps:?}");
+    assert_eq!(s.webhook()["events"]["count"], 0);
+    assert_eq!(s.calls("network connect").len(), 1);
+
+    // the manager was made anew by a program that copied the network without the name in it
+    s.write("net-ip", "127.0.0.2");
+    s.write("github", "502\n");
+    let steps = test();
+    assert_eq!((&steps[4]["code"], &steps[4]["detail"]), (&json!("delivery"), &json!("O/App: HTTP 502 answer 502")));
+    s.until("it joins the network anew", || s.calls("network connect").len() == 2);
+    assert_eq!(s.calls("network disconnect"), ["network disconnect zz-runner-manager-tunnel me"]);
+    s.until("ready again", || s.webhook()["state"] == "ready");
+}
+
+const ACCOUNT: &str = "699d98642c564d2e855e9661899b7252";
+const ZONE: &str = "023e105f4ecef8ad9ca31a8372d0c353";
+
+/// What is in the fake Cloudflare.
+#[derive(Default)]
+struct Cloud {
+    zones: Vec<Value>,
+    records: Vec<Value>,
+    /// The configuration of the one tunnel.
+    tunnel: Option<Value>,
+    calls: Vec<String>,
+}
+
+fn cloud(token: &'static str) -> (String, Arc<Mutex<Cloud>>) {
+    let c = Arc::new(Mutex::new(Cloud::default()));
+    let all = c.clone();
+    let url = web(move |method, path, auth, body| {
+        let mut c = all.lock().unwrap();
+        let body: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        if auth != token {
+            return (403, json!({ "success": false, "errors": [{ "code": 9109, "message": format!("Invalid access token {auth}") }] }).to_string());
+        }
+        if method != "GET" {
+            c.calls.push(format!("{method} {}", path.replace(ACCOUNT, "A").replace(ZONE, "Z")));
+        }
+        let r = match (method, path) {
+            ("GET", "/zones?per_page=50") => json!(c.zones),
+            ("POST", p) if p.ends_with("/cfd_tunnel") => {
+                c.tunnel = Some(Value::Null);
+                json!({ "id": "c1744f8b-faa1", "token": format!("eyJ{}", "tunnel".repeat(10)) })
+            }
+            ("GET", p) if p.ends_with("/c1744f8b-faa1/token") && c.tunnel.is_some() => json!(format!("eyJ{}", "tunnel".repeat(10))),
+            ("PUT", p) if p.ends_with("/configurations") => {
+                c.tunnel = Some(body["config"]["ingress"].clone());
+                Value::Null
+            }
+            ("DELETE", p) if p.ends_with("/connections") => Value::Null,
+            ("DELETE", p) if p.contains("/cfd_tunnel/") => {
+                c.tunnel = None;
+                Value::Null
+            }
+            ("GET", p) if p.contains("/dns_records?") => json!(c.records),
+            ("POST", p) if p.ends_with("/dns_records") => {
+                let mut r = body;
+                r["id"] = json!("372e67954025e0ba");
+                c.records.push(r.clone());
+                r
+            }
+            ("DELETE", p) if p.ends_with("/dns_records/372e67954025e0ba") => {
+                c.records.clear();
+                Value::Null
+            }
+            _ => return (404, json!({ "success": false, "errors": [{ "code": 1, "message": "not found" }] }).to_string()),
+        };
+        (200, json!({ "success": true, "errors": [], "result": r }).to_string())
+    });
+    (url, c)
+}
+
+/// Sign in, and the tunnel, its DNS record and the webhook are there; switch it off, and nothing is left.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sign_in_at_cloudflare_sets_up_everything() {
+    const TOKEN: &str = "v1.0-cloudflaretoken-abcdefghijklmnop";
+    let (api, cf) = cloud(TOKEN);
+    let mut s = Server::start_with("me", "127.0.0.1", json!({}), &[("RM_CLOUDFLARE_API", &api)]);
+    s.write("no-jobs", "");
+    s.post("/api/config", config("base"));
+    let now = |s: &Server| s.webhook()["cloudflare"].clone();
+    let calls = || std::mem::take(&mut cf.lock().unwrap().calls);
+    assert_eq!((now(&s)["phase"].clone(), now(&s)["made"].clone()), (json!("off"), json!(false)));
+    assert_eq!(s.post("/api/cloudflare/login", json!({ "host": "http://x/y" })).0, 400);
+    assert_eq!(s.post("/api/cloudflare/check", json!({})).0, 400);
+
+    assert_eq!(s.post("/api/cloudflare/login", json!({ "host": "Hooks.example.cloud" })).0, 200);
+    s.until("the link is there", || now(&s)["url"] == "https://dash.cloudflare.com/argotunnel?aud=&callback=https%3A%2F%2Flogin.cloudflareaccess.org%2Fabc");
+    let run = s.calls("run -d --name runner-manager-login").remove(0);
+    assert!(run.contains(" --cap-drop ALL ") && run.ends_with(" cloudflare/cloudflared:latest tunnel login"), "{run}");
+    // given up: nothing is left of it
+    s.post("/api/cloudflare/cancel", json!({}));
+    s.until("the container is gone", || !s.dir.join("s/login").exists());
+    assert_eq!((now(&s)["phase"].clone(), s.dir.join("data/cloudflare.json").exists()), (json!("off"), false));
+
+    // signed in, but the domain is not at Cloudflare yet
+    let body = base64(&json!({ "zoneID": ZONE, "accountID": ACCOUNT, "apiToken": TOKEN }).to_string());
+    s.write("signed", &format!("cert.pem\n-----BEGIN ARGO TUNNEL TOKEN-----\n{body}\n-----END ARGO TUNNEL TOKEN-----\n"));
+    let zone = |name: &str, status: &str| json!({ "id": ZONE, "name": name, "status": status, "account": { "id": ACCOUNT }, "name_servers": ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"] });
+    cf.lock().unwrap().zones = vec![zone("other.com", "active")];
+    s.post("/api/cloudflare/login", json!({ "host": "hooks.example.cloud" }));
+    s.until("the domain is missing", || now(&s)["code"] == "not_found");
+    let w = now(&s);
+    assert_eq!((&w["phase"], &w["signed_in"], &w["zones"][0]["name"], &w["host"]), (&json!("ask"), &json!(true), &json!("other.com"), &json!("hooks.example.cloud")));
+    let file = s.dir.join("data/cloudflare.json");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+
+    // added: its name servers are to be changed; an update of the manager does not forget the sign-in
+    cf.lock().unwrap().zones = vec![zone("example.cloud", "pending")];
+    s.restart();
+    s.until("the domain waits", || now(&s)["code"] == "pending");
+    assert_eq!(now(&s)["zones"][0]["name_servers"][1], "bob.ns.cloudflare.com");
+    assert!(calls().is_empty() && s.webhook()["state"] == "off");
+
+    // active: everything by itself
+    cf.lock().unwrap().zones = vec![zone("example.cloud", "active")];
+    assert_eq!(s.post("/api/cloudflare/check", json!({})).0, 200);
+    s.until("the webhook is there", || s.webhook()["targets"][0]["ok"] == true);
+    let w = s.webhook();
+    assert_eq!((&w["state"], &w["mode"], &w["url"], &w["cloudflare"]["phase"], &w["cloudflare"]["made"]), (&json!("ready"), &json!("named"), &json!("https://hooks.example.cloud"), &json!("done"), &json!(true)));
+    assert_eq!(calls(), ["POST /accounts/A/cfd_tunnel", "PUT /accounts/A/cfd_tunnel/c1744f8b-faa1/configurations", "POST /zones/Z/dns_records"]);
+    {
+        let c = cf.lock().unwrap();
+        let service = format!("http://runner-manager-hook:{}", s.hook_port);
+        assert_eq!(c.tunnel, Some(json!([{ "hostname": "hooks.example.cloud", "path": "^/hook$", "service": service, "originRequest": {} }, { "service": "http_status:404" }])));
+        assert_eq!((&c.records[0]["name"], &c.records[0]["content"], &c.records[0]["proxied"]), (&json!("hooks.example.cloud"), &json!("c1744f8b-faa1.cfargotunnel.com"), &json!(true)));
+    }
+    assert!(s.file("hook").contains("https://hooks.example.cloud/hook?rm="));
+    let tunnel = format!("eyJ{}", "tunnel".repeat(10));
+    assert_eq!(s.file("tunnel-token"), tunnel);
+    let nowhere = |s: &Server| {
+        let all = s.state().to_string() + &s.file("calls") + &s.file("hook-calls") + &std::fs::read_to_string(s.dir.join("data/autoscale.json")).unwrap();
+        assert!(!all.contains(TOKEN) && !all.contains(&tunnel) && !all.contains(&body));
+    };
+    nowhere(&s);
+
+    // after an update of the manager the same tunnel goes on
+    s.restart();
+    s.until("ready again", || s.webhook()["state"] == "ready");
+    assert_eq!((now(&s)["phase"].clone(), s.calls("run -d --name runner-manager-tunnel").len()), (json!("done"), 1));
+    assert!(calls().is_empty());
+
+    assert_eq!(s.post("/api/webhook/stop", json!({})).0, 200);
+    s.until("all is gone", || s.webhook()["state"] == "off");
+    assert_eq!(calls(), ["DELETE /zones/Z/dns_records/372e67954025e0ba", "DELETE /accounts/A/cfd_tunnel/c1744f8b-faa1/connections", "DELETE /accounts/A/cfd_tunnel/c1744f8b-faa1"]);
+    for f in ["data/cloudflare.json", "data/tunnel-token", "data/webhook.json", "s/tunnel", "s/hook", "s/net", "s/login"] {
+        assert!(!s.dir.join(f).exists(), "{f}");
+    }
+    nowhere(&s);
+}
+
+/// The same with an API token, and back to a quick tunnel.
+#[test]
+fn an_api_token_does_it_too() {
+    const TOKEN: &str = "cfut_abcdefghijklmnopqrstuvwxyz0123456789";
+    let (api, cf) = cloud(TOKEN);
+    let s = Server::start_with("none", "127.0.0.1", json!({}), &[("RM_CLOUDFLARE_API", &api)]);
+    s.write("no-jobs", "");
+    s.post("/api/config", config("base"));
+    let now = || s.webhook()["cloudflare"].clone();
+    assert_eq!(s.post("/api/cloudflare/token", json!({ "token": "x y" })).0, 400);
+    // one that Cloudflare does not take is neither kept nor shown
+    let wrong = "cfut_wrongwrongwrongwrongwrongwrong";
+    s.post("/api/cloudflare/token", json!({ "token": wrong }));
+    s.until("refused", || now()["phase"] == "error");
+    assert!(now()["error"].as_str().unwrap().contains("HTTP 403") && !s.state().to_string().contains(wrong) && !s.dir.join("data/cloudflare.json").exists());
+
+    s.post("/api/cloudflare/token", json!({ "token": TOKEN, "host": "" }));
+    s.until("no domain", || now()["code"] == "no_zone");
+    cf.lock().unwrap().zones = vec![json!({ "id": ZONE, "name": "example.com", "status": "active", "account": { "id": ACCOUNT } })];
+    s.post("/api/cloudflare/check", json!({}));
+    s.until("which name?", || now()["code"] == "choose");
+    // a name that is in use already is left alone
+    cf.lock().unwrap().records = vec![json!({ "id": "somebodyelse", "type": "A", "name": "www.example.com" })];
+    s.post("/api/cloudflare/setup", json!({ "host": "www.example.com" }));
+    s.until("in use", || now()["phase"] == "error");
+    assert!(now()["error"].as_str().unwrap().contains("already") && s.webhook()["state"] == "off");
+    assert_eq!(now()["steps"], json!([{ "id": "tunnel", "state": "ok" }, { "id": "dns", "state": "bad" }]));
+    s.post("/api/cloudflare/setup", json!({ "host": "hooks.example.com" }));
+    s.until("the webhook is there", || s.webhook()["targets"][0]["ok"] == true);
+    assert_eq!(s.webhook()["url"], "https://hooks.example.com");
+    assert!(!s.state().to_string().contains(TOKEN) && !s.file("calls").contains(TOKEN));
+
+    // a quick tunnel instead: what was made goes
+    assert_eq!(s.post("/api/webhook/setup", json!({})).0, 200);
+    s.until("the quick tunnel", || s.webhook()["url"].as_str().is_some_and(|u| u.ends_with(".trycloudflare.com")) && s.webhook()["state"] == "ready");
+    s.until("nothing is left", || !s.dir.join("data/cloudflare.json").exists());
+    let c = cf.lock().unwrap();
+    assert!(c.tunnel.is_none() && c.records.is_empty());
+}
+
+fn base64(s: &str) -> String {
+    const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    s.as_bytes()
+        .chunks(3)
+        .flat_map(|c| {
+            let n = c.iter().chain([0u8; 2].iter()).take(3).fold(0usize, |n, b| n << 8 | *b as usize);
+            (0..4).map(move |i| if i <= c.len() { ABC[n >> (18 - 6 * i) & 63] as char } else { '=' })
+        })
+        .collect()
 }
 
 /// `runs-on: self-hosted` and nothing else, a default profile with Docker, access to the host's Docker, and more

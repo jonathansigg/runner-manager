@@ -10,7 +10,7 @@ use crate::history::{store, write_atomic, Entry};
 use crate::sys;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -22,21 +22,54 @@ const MAX_GB: u64 = 10_000;
 const RETRY: Duration = Duration::from_secs(300);
 /// The folders in a volume; jobs may run as any user, so everybody may write there. Nx 24 refuses a folder
 /// others can replace, so the ones above its own are sticky.
+///
+/// `rust/<place>` belongs to one runner at a time, like `nx/<place>`: its build output and its CARGO_HOME.
+/// Cargo's locks keep two cargos apart, but not the actions that tidy up after a job: `Swatinem/rust-cache` deletes the
+/// unpacked sources in CARGO_HOME, and a cargo in another runner then fails with "could not execute process
+/// `rustc ...`: No such file or directory". What was downloaded is shared through links, with the locks of cargo
+/// that belong to it.
 const MAKE_DIRS: &str = "umask 0; cd /cache || exit 1
-for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache nx; do mkdir -p $d && chmod 0777 $d || exit 1; done
-chmod 1777 nx .";
+for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache nx rust; do mkdir -p $d && chmod 0777 $d || exit 1; done
+chmod 1777 nx rust .
+mkdir -p cargo/registry/cache cargo/registry/index cargo/git/db || exit 1
+: >> cargo/.package-cache; : >> cargo/.package-cache-mutate
+for r in rust/*; do
+[ -d \"$r\" ] || continue
+mkdir -p \"$r/target\" \"$r/home/registry\" \"$r/home/git\" || exit 1
+for f in registry/cache registry/index git/db .package-cache .package-cache-mutate; do
+[ -e \"$r/home/$f\" ] || [ -L \"$r/home/$f\" ] || ln -s \"/cache/cargo/$f\" \"$r/home/$f\"
+done
+done";
 /// Counts the changes of `MAKE_DIRS`: a volume of an earlier version gets the new folders.
-const LAYOUT: u32 = 3;
-/// Removes whole folders, the ones not changed for longest first, until at most $1 KiB are left; prints the
-/// rest. Whole folders, because a half emptied cargo registry breaks builds.
-const TRIM: &str = "cd /cache || exit 1
+pub const LAYOUT: u32 = 4;
+/// What the runners of an earlier version left: the build output they shared.
+const DROP_OLD: &str = "cd /cache || exit 1
+rm -rf target cargo/registry/src cargo/git/checkouts";
+/// Every folder of a volume, the ones not changed for longest first. Those of the places one by one.
+const ALL_FOLDERS: &str = "ls -tr -d -- * .[!.]* nx/* rust/* 2>/dev/null | grep -vx -e nx -e rust";
+
+/// Removes whole folders in the order `from` prints them, until at most $1 KiB are left; prints which. Whole
+/// folders, because a half emptied cargo registry breaks builds.
+fn trim_script(from: &str) -> String {
+    format!(
+        "cd /cache || exit 1
 t=$(du -sk . | cut -f1)
-ls -Atr | while IFS= read -r d; do
+{from} | while IFS= read -r d; do
 [ \"$t\" -le \"$1\" ] && break
+[ -e \"./$d\" ] || [ -L \"./$d\" ] || continue
 s=$(du -sk \"./$d\" | cut -f1)
 rm -rf \"./$d\"
+echo \"gone $d\"
 t=$((t-s))
-done";
+done"
+    )
+}
+
+/// The folders of these places, in this order.
+fn folders_of(slots: &[u32]) -> String {
+    let all: Vec<String> = slots.iter().map(|n| format!("rust/{n} nx/{n}")).collect();
+    format!("printf '%s\\n' {}", all.join(" "))
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -77,16 +110,21 @@ impl CacheConfig {
     }
 }
 
-/// The variables that lead the tools to /cache. `cargo_target`: also the compiled crates.
-pub fn env(cargo_target: bool) -> Vec<(&'static str, &'static str)> {
-    let mut v = vec![
+/// The variables that lead the tools to /cache. `cargo_target`: also the compiled crates. `slot`: the runner's place.
+///
+/// Two folders are not shared by the runners of a target; each has a place number of its own, and the next one with
+/// this number goes on with its folders:
+/// - `rust/<place>`, see `MAKE_DIRS`;
+/// - `nx/<place>`: since version 20 Nx finds results only through its index in the workspace data, and two jobs must
+///   not share that at the same time (it also holds the project graph of the branch).
+pub fn env(cargo_target: bool, slot: u32) -> Vec<(&'static str, String)> {
+    let mut v: Vec<(&'static str, String)> = [
         ("npm_config_cache", "/cache/npm"),
         ("npm_config_store_dir", "/cache/pnpm-store"),
         // pnpm 11 no longer reads npm_config_*
         ("pnpm_config_store_dir", "/cache/pnpm-store"),
         ("YARN_CACHE_FOLDER", "/cache/yarn"),
         ("COREPACK_HOME", "/cache/corepack"),
-        ("CARGO_HOME", "/cache/cargo"),
         ("PIP_CACHE_DIR", "/cache/pip"),
         ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
         // the runner image sets it, and some installers of the setup-* actions prefer it: both must agree
@@ -102,18 +140,25 @@ pub fn env(cargo_target: bool) -> Vec<(&'static str, &'static str)> {
         ("BUNDLE_USER_CACHE", "/cache/bundle"),
         ("PUB_CACHE", "/cache/pub"),
         ("CCACHE_DIR", "/cache/ccache"),
-    ];
+    ]
+    .map(|(k, v)| (k, v.to_string()))
+    .into();
+    v.push(("CARGO_HOME", format!("/cache/rust/{slot}/home")));
     if cargo_target {
-        v.push(("CARGO_TARGET_DIR", "/cache/target"));
+        v.push(("CARGO_TARGET_DIR", format!("/cache/rust/{slot}/target")));
     }
+    v.push(("NX_CACHE_DIRECTORY", format!("/cache/nx/{slot}/cache")));
+    v.push(("NX_WORKSPACE_DATA_DIRECTORY", format!("/cache/nx/{slot}/data")));
     v
 }
 
-/// Where Nx keeps results. Since version 20 it finds them only through its index in the workspace data, and
-/// two jobs must not share that at the same time (it also holds the project graph of the branch): each runner
-/// of a target has a place number of its own, and the next one with this number goes on with it.
-pub fn nx_env(slot: u32) -> [(&'static str, String); 2] {
-    [("NX_CACHE_DIRECTORY", format!("/cache/nx/{slot}/cache")), ("NX_WORKSPACE_DATA_DIRECTORY", format!("/cache/nx/{slot}/data"))]
+/// The PATH of an image whose profile has the programs of `cargo install` in it (`/cache/cargo/bin`), with the place's
+/// own folder instead. `None` = nothing to change, or the image is not here yet.
+pub fn path_for(image: &str, slot: u32) -> Option<String> {
+    let env = run(&["image", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", image]).ok()?;
+    let path = env.lines().find_map(|l| l.strip_prefix("PATH="))?;
+    let (old, own) = ("/cache/cargo/bin", format!("/cache/rust/{slot}/home/bin"));
+    path.split(':').any(|d| d == old).then(|| path.split(':').map(|d| if d == old { &own } else { d }).collect::<Vec<_>>().join(":"))
 }
 
 /// The volume of a target. GitHub's names have no case, and an owner's name has no dot: `.` for `/` keeps
@@ -138,6 +183,10 @@ struct Record {
     /// The `LAYOUT` its folders were made for; 0 = none yet.
     layout: u32,
     size_mb: f64,
+    /// The places a runner had, and when one last did.
+    slots: BTreeMap<u32, u64>,
+    /// There is still what runners of an earlier version shared (`DROP_OLD`).
+    old: bool,
     /// The image of the last runner: it is on this machine, so helpers can use it.
     image: String,
 }
@@ -187,27 +236,30 @@ fn in_volume(volume: &str, image: &str, script: &str, arg: &str) -> Result<Strin
     run(&["run", "--rm", "--user", "root", "--network", "none", "--entrypoint", "sh", "-v", &format!("{volume}:/cache"), image, "-c", script, "sh", arg])
 }
 
-/// Makes the target's volume ready for a runner with this image. Call with `mounting()` held.
-pub fn prepare(scope: &str, image: &str) -> Result<String, String> {
+/// Makes the target's volume ready for a runner with this image at this place. Call with `mounting()` held.
+pub fn prepare(scope: &str, image: &str, slot: u32) -> Result<String, String> {
     let volume = volume_name(scope);
-    let ready = records().get(&volume).is_some_and(|r| r.layout == LAYOUT);
+    let ready = records().get(&volume).is_some_and(|r| r.layout == LAYOUT && r.slots.contains_key(&slot));
     if ready && run(&["volume", "inspect", &volume]).is_ok() {
         return Ok(volume);
     }
     run(&["volume", "create", "--label", "runner-manager=1", "--label", &format!("runner-manager.scope={scope}"), &volume])?;
-    in_volume(&volume, image, MAKE_DIRS, "")?;
+    in_volume(&volume, image, &format!("umask 0; mkdir -p \"/cache/rust/$1\" || exit 1\n{MAKE_DIRS}"), &slot.to_string())?;
     update(|m| {
         let r = m.entry(volume.clone()).or_insert_with(|| Record { seen: now(), ..Default::default() });
+        r.old |= (1..4).contains(&r.layout);
         (r.scope, r.image, r.layout) = (scope.into(), image.into(), LAYOUT);
+        r.slots.insert(slot, now());
     });
     Ok(volume)
 }
 
-/// A runner with this volume has started.
-pub fn used(volume: &str, image: &str) {
+/// A runner with this volume has started at this place.
+pub fn used(volume: &str, image: &str, slot: u32) {
     update(|m| {
         if let Some(r) = m.get_mut(volume) {
             r.last_used = Some(now());
+            r.slots.insert(slot, now());
             r.image = image.into();
         }
     });
@@ -256,9 +308,19 @@ fn judge(c: &CacheConfig, r: &Record, limit_mb: u64, in_use: bool, now: u64) -> 
     }
 }
 
-/// The volumes that runners use right now.
-fn volumes_in_use() -> Result<HashSet<String>, String> {
-    Ok(list_containers()?.iter().filter(|f| f.running).map(|f| volume_name(&f.scope)).collect())
+/// The volumes that runners use right now, with the places they have.
+fn volumes_in_use() -> Result<BTreeMap<String, BTreeSet<u32>>, String> {
+    let mut m: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+    list_containers()?.iter().filter(|f| f.running).for_each(|f| _ = m.entry(volume_name(&f.scope)).or_default().insert(f.slot));
+    Ok(m)
+}
+
+/// The places no runner has right now, the one unused for longest first. With `days`: only those unused for longer.
+fn free_places(r: &Record, taken: &BTreeSet<u32>, days: Option<u64>, now: u64) -> Vec<u32> {
+    let old = |t: u64| days.is_none_or(|d| now.saturating_sub(t) > d * 86_400);
+    let mut v: Vec<(u64, u32)> = r.slots.iter().filter(|(n, t)| !taken.contains(n) && old(**t)).map(|(n, t)| (*t, *n)).collect();
+    v.sort();
+    v.into_iter().map(|(_, n)| n).collect()
 }
 
 /// `du -sk /c/*`: KiB per mount number.
@@ -317,22 +379,43 @@ fn remove(volume: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Makes room until at most `limit_mb` are left.
-fn trim(cfg: &Config, volume: &str, r: &Record, limit_mb: i64) -> Result<(), String> {
-    let script = format!("{TRIM}\n{MAKE_DIRS}\ndu -sk . | cut -f1");
+/// Runs a script that removes something, makes the folders again and notes the new size. Ok(false) = no image for a
+/// helper is here.
+fn tidy(cfg: &Config, volume: &str, r: &Record, script: &str, arg: &str) -> bool {
+    let script = format!("{script}\n{MAKE_DIRS}\ndu -sk . | cut -f1");
     for image in helper_images(cfg, Some(&r.image)) {
-        if let Ok(o) = in_volume(volume, &image, &script, &(limit_mb * 1024).to_string()) {
+        if let Ok(o) = in_volume(volume, &image, &script, arg) {
             let kb: f64 = o.lines().last().and_then(|l| l.trim().parse().ok()).unwrap_or(0.0);
+            let gone: Vec<u32> = o.lines().filter_map(|l| l.strip_prefix("gone rust/")?.parse().ok()).collect();
             update(|m| {
                 if let Some(r) = m.get_mut(volume) {
                     r.size_mb = (kb / 1024.0).round();
+                    // the next runner there makes it again
+                    r.slots.retain(|n, _| !gone.contains(n));
                 }
             });
-            return Ok(());
+            return true;
         }
     }
-    // no image for a helper here
+    false
+}
+
+/// Makes room until at most `limit_mb` are left. Only while no runner uses the volume.
+fn trim(cfg: &Config, volume: &str, r: &Record, limit_mb: i64) -> Result<(), String> {
+    // the date of a folder does not say when somebody last used what is deeper in it
+    let dates: String = r.slots.iter().map(|(n, t)| format!("touch -c -d @{t} rust/{n} nx/{n}\n")).collect();
+    let script = format!("cd /cache || exit 1\n{dates}{}", trim_script(ALL_FOLDERS));
+    if tidy(cfg, volume, r, &script, &(limit_mb * 1024).to_string()) {
+        return Ok(());
+    }
     remove(volume)
+}
+
+/// Removes the folders of these places until at most `limit_mb` are left: nobody else uses them, so also while
+/// runners at other places work. With `mounting()` held no new one comes in between.
+fn trim_places(cfg: &Config, volume: &str, r: &Record, places: &[u32], limit_mb: i64) -> Result<(), String> {
+    let done = tidy(cfg, volume, r, &trim_script(&folders_of(places)), &(limit_mb * 1024).to_string());
+    done.then_some(()).ok_or_else(|| "kein Image für das Aufräumen da / no image here to clean with".to_string())
 }
 
 fn gb(mb: f64) -> String {
@@ -375,19 +458,40 @@ fn check(forced: bool) -> Result<bool, String> {
     if !cfg.cache.auto_clean && !forced {
         return Ok(false);
     }
+    let days = Some(cfg.cache.unused_days);
     for (v, r) in known.iter().filter(|(v, _)| found.contains_key(*v)) {
         let limit = cfg.cache_limit_mb(&r.scope);
-        if judge(&cfg.cache, r, limit, false, now()) == Verdict::Keep {
+        if judge(&cfg.cache, r, limit, false, now()) == Verdict::Keep && !r.old && free_places(r, &BTreeSet::new(), days, now()).is_empty() {
             continue;
         }
         let _lock = mounting();
         // a runner may have started, or somebody emptied it, since it was measured
         let Some(r) = records().get(v).cloned() else { continue };
         let started = now();
-        let (done, detail) = match judge(&cfg.cache, &r, limit, volumes_in_use()?.contains(v), started) {
+        let mut in_use = volumes_in_use()?;
+        let taken = in_use.remove(v);
+        let list = |p: &[u32]| p.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        let (done, detail) = match judge(&cfg.cache, &r, limit, taken.is_some(), started) {
             Verdict::Keep => {
-                again |= r.size_mb > limit as f64;
-                continue;
+                let (idle, taken) = (taken.is_none(), taken.unwrap_or_default());
+                // a runner may work for longer than that
+                update(|m| m.get_mut(v).map(|r| r.slots.iter_mut().filter(|(n, _)| taken.contains(n)).for_each(|(_, t)| *t = started)));
+                let too_big = r.size_mb > limit as f64;
+                let (stale, free) = (free_places(&r, &taken, days, started), free_places(&r, &taken, None, started));
+                if idle && r.old {
+                    let done = tidy(&cfg, v, &r, DROP_OLD, "");
+                    update(|m| m.get_mut(v).map(|r| r.old = !done));
+                    (Ok(()), "gemeinsamer Rust-Build-Ordner von früher / Rust build folder shared by earlier versions".to_string())
+                } else if !stale.is_empty() {
+                    (trim_places(&cfg, v, &r, &stale, -1), format!("Runner-Plätze / runner places {}, > {} Tage unbenutzt / days unused", list(&stale), cfg.cache.unused_days))
+                } else if too_big && !free.is_empty() {
+                    again = true;
+                    let detail = format!("{} > {}, freie Runner-Plätze / free runner places {}", gb(r.size_mb), gb(limit as f64), list(&free));
+                    (trim_places(&cfg, v, &r, &free, limit as i64), detail)
+                } else {
+                    again |= too_big;
+                    continue;
+                }
             }
             Verdict::Remove => (remove(v), format!("{}, > {} Tage unbenutzt / days unused", gb(r.size_mb), cfg.cache.unused_days)),
             Verdict::Trim => (trim(&cfg, v, &r, limit as i64), format!("{} > {}, Limit / over the limit", gb(r.size_mb), gb(limit as f64))),
@@ -419,7 +523,7 @@ pub fn clear(target: &str) -> Result<(), String> {
             }
             continue;
         };
-        if volumes_in_use()?.contains(&v) {
+        if volumes_in_use()?.contains_key(&v) {
             refused.push(r.scope);
             continue;
         }
@@ -500,24 +604,25 @@ mod tests {
 
     #[test]
     fn tools_are_led_to_the_cache() {
-        let e: BTreeMap<_, _> = env(false).into_iter().collect();
+        let e: BTreeMap<_, _> = env(false, 2).into_iter().collect();
         for (k, v) in [
             ("npm_config_cache", "/cache/npm"),
             ("npm_config_store_dir", "/cache/pnpm-store"),
             ("YARN_CACHE_FOLDER", "/cache/yarn"),
-            ("CARGO_HOME", "/cache/cargo"),
+            ("CARGO_HOME", "/cache/rust/2/home"),
+            ("NX_CACHE_DIRECTORY", "/cache/nx/2/cache"),
             ("PIP_CACHE_DIR", "/cache/pip"),
             ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
             ("GOMODCACHE", "/cache/go-mod"),
             ("COMPOSER_CACHE_DIR", "/cache/composer"),
         ] {
-            assert_eq!(e.get(k), Some(&v), "{k}");
+            assert_eq!(e.get(k).map(String::as_str), Some(v), "{k}");
         }
         assert!(!e.contains_key("CARGO_TARGET_DIR"));
-        assert!(env(true).contains(&("CARGO_TARGET_DIR", "/cache/target")));
+        assert!(env(true, 3).contains(&("CARGO_TARGET_DIR", "/cache/rust/3/target".into())));
         // every folder is made beforehand
-        for (_, v) in env(true) {
-            let dir = v.split_once("/cache/").unwrap().1;
+        for (_, v) in env(true, 1) {
+            let dir = v.split_once("/cache/").unwrap().1.split('/').next().unwrap();
             assert!(MAKE_DIRS.split([' ', ';']).any(|w| w == dir), "{dir}");
         }
     }
@@ -531,13 +636,84 @@ mod tests {
         assert_eq!((v["rm-cache-a"].round(), v["b"]), (1431.0, 0.0));
     }
 
-    /// The script on a real folder in place of /cache.
+    #[test]
+    fn free_places_are_the_ones_without_a_runner() {
+        const DAY: u64 = 86_400;
+        let now = 1000 * DAY;
+        let r = Record { slots: [(1, now), (2, now - 3 * DAY), (3, now - 20 * DAY), (4, now - 30 * DAY)].into(), ..Default::default() };
+        let free = |taken: &[u32], days| free_places(&r, &taken.iter().copied().collect(), days, now);
+        assert_eq!(free(&[], None), [4, 3, 2, 1]);
+        assert_eq!(free(&[4, 2], None), [3, 1]);
+        assert_eq!((free(&[], Some(14)), free(&[4], Some(14)), free(&[3, 4], Some(14))), (vec![4, 3], vec![3], vec![]));
+    }
+
+    /// A script on a real folder in place of /cache.
+    #[cfg(target_os = "linux")]
+    fn run_in(d: &std::path::Path, script: &str, arg: &str) -> String {
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", &script.replace("cd /cache ", &format!("cd {} ", d.display())).replace("/cache/", &format!("{}/", d.display())), "sh", arg]);
+        let o = sys::run(c, None).unwrap();
+        assert!(o.ok, "{}", o.text());
+        o.stdout
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_place_has_its_own_cargo_home_and_shares_the_downloads() {
+        let d = std::env::temp_dir().join(format!("rm-places-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let make = |slot: &str| run_in(&d, &format!("mkdir -p \"/cache/rust/$1\"\n{MAKE_DIRS}"), slot);
+        make("1");
+        make("2");
+        let write = |f: &str| {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), vec![1u8; 100 * 1024]).unwrap();
+        };
+        let there = |f: &str| d.join(f).exists();
+        for n in ["1", "2"] {
+            write(&format!("rust/{n}/home/registry/src/i/a-1.0/lib.rs"));
+            write(&format!("rust/{n}/home/bin/tool"));
+            write(&format!("rust/{n}/target/debug/x"));
+        }
+        write("rust/1/home/registry/cache/i/a-1.0.crate");
+        assert!(there("rust/2/home/registry/cache/i/a-1.0.crate") && there("cargo/registry/cache/i/a-1.0.crate"));
+        for f in [".package-cache", ".package-cache-mutate"] {
+            assert_eq!(std::fs::canonicalize(d.join("rust/1/home").join(f)).unwrap(), std::fs::canonicalize(d.join("rust/2/home").join(f)).unwrap());
+        }
+        // what rust-cache does after a job at place 2
+        std::fs::remove_dir_all(d.join("rust/2/home/registry/src/i")).unwrap();
+        std::fs::remove_file(d.join("rust/2/home/bin/tool")).unwrap();
+        assert!(there("rust/1/home/registry/src/i/a-1.0/lib.rs") && there("rust/1/home/bin/tool"));
+
+        // making room at place 2 while place 1 works
+        write("nx/2/x");
+        let out = run_in(&d, &format!("{}\n{MAKE_DIRS}", trim_script(&folders_of(&[2, 7]))), "0");
+        assert_eq!(out.lines().collect::<Vec<_>>(), ["gone rust/2", "gone nx/2"]);
+        assert!(there("rust/1/target/debug/x") && there("cargo/registry/cache/i/a-1.0.crate") && !there("rust/2"));
+        // enough is left: nothing goes
+        assert_eq!(run_in(&d, &trim_script(&folders_of(&[1])), "999999"), "");
+
+        // the downloads went with a big clean: the links that are left lead somewhere again
+        std::fs::remove_dir_all(d.join("cargo")).unwrap();
+        run_in(&d, MAKE_DIRS, "");
+        write("rust/1/home/registry/cache/i/b.crate");
+        assert!(there("cargo/registry/cache/i/b.crate"));
+
+        // what earlier versions shared
+        write("target/debug/y");
+        write("cargo/registry/src/i/z");
+        run_in(&d, &format!("{DROP_OLD}\n{MAKE_DIRS}"), "");
+        assert!(!there("target/debug") && !there("cargo/registry/src") && there("target") && there("cargo/registry/cache/i/b.crate"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn trims_the_oldest_folders_first() {
         let d = std::env::temp_dir().join(format!("rm-trim-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for (n, age) in [("npm", 300), ("cargo", 200), ("my dir", 100)] {
+        for (n, age) in [("npm", 300), ("rust/2", 250), ("cargo", 200), ("my dir", 100), ("rust/1", 50)] {
             let p = d.join(n);
             std::fs::create_dir_all(&p).unwrap();
             std::fs::write(p.join("f"), vec![1u8; 400 * 1024]).unwrap();
@@ -545,19 +721,16 @@ mod tests {
             std::fs::File::open(&p).unwrap().set_modified(t).unwrap();
         }
         let sh = |limit: &str| {
-            let mut c = std::process::Command::new("sh");
-            let script = format!("{TRIM}\n{MAKE_DIRS}\ndu -sk . | cut -f1").replace("/cache", d.to_str().unwrap());
-            c.args(["-c", &script, "sh", limit]);
-            let o = sys::run(c, None).unwrap();
-            assert!(o.ok, "{}", o.text());
-            o.stdout.lines().last().unwrap().trim().parse::<u64>().unwrap()
+            let o = run_in(&d, &format!("{}\n{MAKE_DIRS}\ndu -sk . | cut -f1", trim_script(ALL_FOLDERS)), limit);
+            o.lines().last().unwrap().trim().parse::<u64>().unwrap()
         };
         let left = |n: &str| d.join(n).join("f").exists();
-        assert!(sh("1000") < 1000);
-        assert_eq!((left("npm"), left("cargo"), left("my dir")), (false, true, true));
+        // one place goes, the other one stays
+        assert!(sh("1400") < 1400);
+        assert_eq!((left("npm"), left("rust/2"), left("cargo"), left("my dir"), left("rust/1")), (false, false, true, true, true));
         assert!(d.join("npm").is_dir());
-        assert!(sh("-1") < 100);
-        assert!(!left("cargo") && !d.join("my dir").exists() && d.join("cargo").is_dir());
+        assert!(sh("-1") < 200);
+        assert!(!left("cargo") && !d.join("rust/1").exists() && !d.join("my dir").exists() && d.join("cargo").is_dir());
         let _ = std::fs::remove_dir_all(&d);
     }
 

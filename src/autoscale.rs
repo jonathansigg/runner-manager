@@ -30,7 +30,7 @@ const LABEL_SCOPE: &str = "runner-manager.scope";
 const LABEL_PROFILE: &str = "runner-manager.profile";
 /// What the container was started with (`Config::setup_of`): another value today = it is out of date.
 const LABEL_SETUP: &str = "runner-manager.setup";
-/// The runner's place in its target's cache (`caches::nx_env`).
+/// The runner's place in its target's cache (`caches::env`).
 const LABEL_SLOT: &str = "runner-manager.slot";
 /// The labels every GitHub runner may have by itself.
 const BUILT_IN_LABELS: [&str; 8] = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
@@ -347,7 +347,9 @@ impl Config {
         let (image, labels) = (self.image_of(scope, profile), self.runner_labels(scope, profile).join(","));
         // with the host's Docker there is more to it: the network and the work folder (`spawn`)
         let docker = if self.docker_sock_for(scope) { format!("host {}", work::root().unwrap_or(std::path::Path::new("")).display()) } else { String::new() };
-        let all = format!("{image}\n{labels}\n{docker}\n{}", self.cache_enabled_for(scope));
+        // runners of a version with other folders in the cache go, too: they would share what must not be shared
+        let cache = if self.cache_enabled_for(scope) { caches::LAYOUT } else { 0 };
+        let all = format!("{image}\n{labels}\n{docker}\n{cache}");
         Some(Sha256::digest(all).iter().take(6).map(|b| format!("{b:02x}")).collect())
     }
 
@@ -391,8 +393,8 @@ impl Config {
 
     /// The variables that lead the tools of a profile's jobs to the cache; a variable set by an own profile wins.
     fn cache_env(&self, profile: &str, slot: u32) -> Vec<(&'static str, String)> {
-        let env = caches::env(profiles::cargo_target(&self.profiles, profile));
-        env.into_iter().map(|(k, v)| (k, v.to_string())).chain(caches::nx_env(slot)).filter(|(k, _)| !profiles::sets(&self.profiles, profile, k)).collect()
+        let env = caches::env(profiles::cargo_target(&self.profiles, profile), slot);
+        env.into_iter().filter(|(k, _)| !profiles::sets(&self.profiles, profile, k)).collect()
     }
 
     /// An update can bring a preset with the id of somebody's own profile: that one gets a new id, with
@@ -1087,7 +1089,7 @@ pub(crate) struct Found {
     /// `LABEL_SETUP`; "" = started by an earlier version.
     setup: String,
     /// `LABEL_SLOT`; 0 = none.
-    slot: u32,
+    pub slot: u32,
     created: Option<u64>,
     exit: Option<i32>,
     /// Never started: `docker run` failed, or is still at it.
@@ -1437,7 +1439,7 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
     let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
     let cache = _lock.as_ref().and_then(|_| {
         // better a slow job than none
-        caches::prepare(&scope.path, &image).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
+        caches::prepare(&scope.path, &image, slot).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
     });
     let token = gh::runner_token(scope, "registration-token")?;
     let name = container_name(scope);
@@ -1451,6 +1453,9 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         c.arg("--label").arg(format!("{LABEL_SLOT}={slot}"));
         for (k, v) in cfg.cache_env(profile, slot) {
             c.arg("-e").arg(format!("{k}={v}"));
+        }
+        if let Some(p) = caches::path_for(&image, slot) {
+            c.arg("-e").arg(format!("PATH={p}"));
         }
     }
     if cfg.docker_sock_for(&scope.path) {
@@ -1481,7 +1486,7 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
     let o = sys::run(c, None)?;
     if o.ok {
         if let Some(v) = &cache {
-            caches::used(v, &image);
+            caches::used(v, &image, slot);
         }
         Ok(name)
     } else {

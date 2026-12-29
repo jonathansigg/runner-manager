@@ -102,7 +102,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   set *Approval for running fork pull request workflows from contributors* to *Require approval for all external contributors*, and leave
   Docker access off.
 - **Webhook & Tunnel: jobs start at once** – instead of finding a waiting job at its next look, the manager can be told by
-  GitHub. *Webhook* → *Set up* does everything: it starts a [`cloudflared`](https://github.com/cloudflare/cloudflared) container, which
+  GitHub. *Webhook* → *Sign in with Cloudflare* (with a domain) or *Set up* (without) does everything: it starts a [`cloudflared`](https://github.com/cloudflare/cloudflared) container, which
   gives the webhook an address on the internet without an open port in your router, and creates the webhook (event
   `workflow_job` only) at every active target. See [Webhook and tunnel](#webhook-and-tunnel).
 - **Nothing waits in silence** – a target shows why a job gets no runner: a profile that is not built, labels nobody has, a
@@ -135,11 +135,20 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   `setup-*` actions. (Not Gradle: its cache cannot be shared by containers that run at the same time.) The cleaner looks every hour: over
   the limit (10 GB, adjustable, also per target) it removes the folders not changed for longest, after 14 days without a runner the
   whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
-  cache: switch it off for targets that run code of strangers. With `rust` and `node-rust` the build output is in
-  `/cache/target` (`$CARGO_TARGET_DIR`), not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
+  cache: switch it off for targets that run code of strangers. With `rust`, `node-rust` and `tauri` the build output is in
+  `$CARGO_TARGET_DIR`, not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
   pnpm's store is `/cache/pnpm-store`; a workflow that uses `$RUNNER_TOOL_CACHE/pnpm-store` is in the same volume. Nx keeps an
   index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
   (`/cache/nx/1`, `/cache/nx/2`, ...) and the next one with that number goes on with it.
+- **Rust: a build folder per parallel runner** – the runners of a target have such a place number for Rust, too: `/cache/rust/1`,
+  `/cache/rust/2`, ... with `target` and `home` (`$CARGO_HOME`: unpacked sources, `cargo install`). Only what cargo downloads is shared,
+  under cargo's own lock. (Before, all of it was shared, and one job tidying up broke another one: `could not execute process rustc ...
+  No such file or directory`.) **The cache therefore grows with the number of runners at once**: a `target` often has several GB, so raise
+  the target's limit (default 10 GB) to about that size times its maximum of runners, or lower the maximum. Each place starts cold once. Over the limit the
+  cleaner also empties places no runner has at the moment while others work; places unused for 14 days go by themselves.
+  [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) is mostly redundant here: it uploads and downloads what is on the disk already, looks
+  for the build output in `./target` only, and deletes the unpacked sources after each job. Leave it out on these runners
+  (`if: runner.environment == 'github-hosted'`).
 - **Sign in without a token** – open the web UI → **Sign in with GitHub** → enter the shown code at
   <https://github.com/login/device>. The GitHub CLI in the container does the sign-in (scopes `repo`, `read:org`,
   `admin:org`, `admin:org_hook`; the last one is for the webhooks of organizations: sign in again if you did before it was added) and keeps it in `/data/gh`, so it survives restarts and updates.
@@ -148,7 +157,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   proxy: Basic auth is not encrypted on plain HTTP. The GitHub sign-in is stored unencrypted
   in the data volume (`/data/gh`, readable only for the container's user) and never shown; signing out removes it. As a fallback the web UI also takes a
   token (kept in `/data/token`, mode 600), and `GH_TOKEN` in the environment wins over both. Registration tokens go to the containers through their environment,
-  never through a command line or a log; so does the token of a tunnel (`/data/tunnel-token`, mode 600). The manager needs the Docker socket (it is root on the host);
+  never through a command line or a log; so does the token of a tunnel (`/data/tunnel-token`, mode 600). The sign-in at Cloudflare is in `/data/cloudflare.json` (mode 600). The manager needs the Docker socket (it is root on the host);
   runner jobs get it only if you switch on *Docker access* for their target.
 - **GitHub's rate limit** (5000 questions an hour) – the manager keeps what it knows about queued runs and looks at runs in progress
   only as often as the limit allows. When it is used up anyway (other programs of the account count too), the target says so.
@@ -189,19 +198,30 @@ It never takes running runners, runners with other names, or caches.
 
 ### Webhook and tunnel
 
-There are two kinds of tunnel:
-
-| | Quick tunnel (default) | Your own tunnel |
+| | Your own domain | Quick tunnel |
 |---|---|---|
-| Needs | nothing | a Cloudflare account with a domain |
-| Address | `https://<random>.trycloudflare.com`, new at every start | yours, fixed |
-| Meant for | trying it out: Cloudflare promises no availability | permanent use |
+| Needs | a domain in your Cloudflare account (the free plan is enough) | nothing |
+| Address | `https://hooks.<your domain>`, fixed | `https://<random>.trycloudflare.com`, new at every start |
+| Meant for | permanent use | trying it out: Cloudflare promises no availability |
 
-After every change of the address the manager updates the webhooks by itself. For a tunnel of your own, create one in Cloudflare
-Zero Trust (*Networks → Tunnels*, type Cloudflared), enter `http://runner-manager-hook:8081` as the service of the public host name
-(the window shows the address), and paste its token and the host name under *Use your own tunnel*. **Enter only that service:** for a
-named tunnel, Cloudflare's settings decide what it leads to.
-
+- **Sign in with Cloudflare** – enter the host name, open the link, choose the domain and confirm. The manager then creates the tunnel
+  (its only way in is `POST /hook` at that name), the DNS record and the webhooks, and keeps the tunnel running across restarts and updates.
+  A DNS record that exists already is never changed. If the domain is not in the account yet, the window says so: add it at Cloudflare
+  (*Add a site*), enter the two name servers at your registrar, *Check again*. While the name servers are not active, the manager looks
+  every 5 minutes and goes on by itself.
+- **An API token instead** – *Use an API token instead*, with the permissions *Account: Cloudflare Tunnel: Edit* and *Zone: DNS: Edit*.
+  This is the narrower one: the sign-in is `cloudflared tunnel login`, and Cloudflare decides what its certificate may do.
+- **What is kept** – the certificate's token or yours in `/data/cloudflare.json`, the tunnel's token in `/data/tunnel-token`, both mode 600, never
+  shown or logged and never in a command line. **Remove tunnel + DNS** deletes the tunnel, the DNS record, the webhooks and these files. The
+  sign-in's token itself stays valid at Cloudflare; delete it there (*My Profile → API Tokens*) if you do not need it any more.
+- **Quick tunnel** – one click. The manager updates the webhooks after every change of the address.
+- **Create the tunnel yourself** – in Cloudflare Zero Trust (*Networks → Tunnels*, type Cloudflared): enter
+  `http://runner-manager-hook:8081` as the service of the public host name (the window shows the address), and paste the tunnel's token and the host
+  name. **Enter only that service:** for such a tunnel, Cloudflare's settings decide what it leads to.
+- **Test tunnel** – goes the whole way of an event and shows where it breaks off: the listener, `cloudflared`, the public address (looked up at
+  a public name server, 1.1.1.1 or 8.8.8.8), a signed message through it, and a ping from GitHub for every webhook. GitHub gets an address only after
+  the signed message has arrived through it (or after 2 minutes, should the manager not be able to ask from where it is): a
+  name GitHub asks for too early can stay unknown to it for a while, and every delivery fails.
 - **What is exposed** – only a listener of its own (port 8081, `RM_HOOK_PORT`), never the web UI. It answers `POST /hook` and gives a 404
   for everything else. The body may have 1 MB, too many requests are refused, and only requests with GitHub's HMAC-SHA256
   signature count, made with a random secret (`/data/webhook.json`, mode 600; never shown or logged). An event can only make the
@@ -217,7 +237,7 @@ named tunnel, Cloudflare's settings decide what it leads to.
   combined, to spare GitHub's rate limit.
 - **Rights** – the account must be an admin of the repository (owner of the organization). A fine-grained token needs *Webhooks: read
   and write*, a classic one for organizations `admin:org_hook`. What is missing is shown at the target.
-- **Stop and remove** deletes the webhooks at GitHub, the container, the network, the token and the secret. Do that before you
+- **Stop and remove** (*Remove tunnel + DNS* with your own domain) deletes the webhooks at GitHub, the container, the network, the token and the secret. Do that before you
   uninstall the manager.
 
 ### Sharing a profile

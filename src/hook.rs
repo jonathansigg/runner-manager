@@ -12,7 +12,7 @@ use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use std::collections::{HashSet, VecDeque};
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -61,6 +61,8 @@ struct Inbox {
     /// Requests without a valid signature.
     refused: u64,
     last_refused: Option<u64>,
+    /// The words of our own pings that came in through the tunnel (probe.rs).
+    probes: VecDeque<String>,
 }
 
 static INBOX: Mutex<Option<Inbox>> = Mutex::new(None);
@@ -72,6 +74,11 @@ fn inbox<T>(f: impl FnOnce(&mut Inbox) -> T) -> T {
 impl Inbox {
     /// A signed event. Returns whether the autoscaler should look now.
     fn event(&mut self, name: &str, v: &Value) -> bool {
+        if let Some(word) = v["rm_probe"].as_str() {
+            self.probes.push_front(word.to_string());
+            self.probes.truncate(20);
+            return false;
+        }
         self.count += 1;
         let action = v["action"].as_str().unwrap_or("");
         self.last = Some((now(), if action.is_empty() { name.to_string() } else { format!("{name} {action}") }));
@@ -136,6 +143,19 @@ pub fn job_of(runner: &str) -> Option<crate::history::Job> {
     inbox(|i| i.taken.iter().find(|(r, _)| r == runner).map(|(_, j)| j.clone()))
 }
 
+/// Whether our own ping with this word has come in.
+pub fn probe_arrived(word: &str) -> bool {
+    inbox(|i| i.probes.iter().any(|w| w == word))
+}
+
+/// So many of the refused requests were our own test.
+pub fn forgive(n: u64) {
+    inbox(|i| {
+        i.refused = i.refused.saturating_sub(n);
+        i.last_refused = i.last_refused.filter(|_| i.refused > 0);
+    });
+}
+
 /// For the web UI.
 pub fn snapshot() -> Value {
     inbox(|i| {
@@ -155,6 +175,13 @@ pub fn forget() {
 }
 
 // ---- one request -------------------------------------------------------------------------
+
+/// `X-Hub-Signature-256` for a body.
+pub fn sign(secret: &str, body: &[u8]) -> String {
+    let mut m = HmacSha256::new_from_slice(secret.as_bytes()).expect("any length");
+    m.update(body);
+    m.finalize().into_bytes().iter().fold("sha256=".into(), |s, b| format!("{s}{b:02x}"))
+}
 
 /// GitHub's `X-Hub-Signature-256` for this body: "sha256=" and the HMAC in hex. The comparison takes the
 /// same time wherever the difference is.
@@ -246,7 +273,11 @@ fn handle(mut stream: TcpStream, secret: &str, bucket: &Mutex<Bucket>) -> std::i
         });
     }
     respond(&mut stream, status, "text/plain", b"", &[])?;
-    stream.flush()
+    // closed with something unread, the connection breaks off, and cloudflared makes a 502 of our answer
+    stream.shutdown(std::net::Shutdown::Write)?;
+    let mut rest = r.into_inner();
+    rest.until = Instant::now() + Duration::from_secs(2);
+    std::io::copy(&mut rest.take(MAX_BODY as u64), &mut std::io::sink()).map(|_| ())
 }
 
 // ---- the listener ------------------------------------------------------------------------
@@ -301,17 +332,12 @@ impl Drop for Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::cell::RefCell;
 
     const SECRET: &str = "It's a Secret to Everybody";
     /// The example of GitHub's documentation.
     const SIGNATURE: &str = "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
-
-    fn sign(secret: &str, body: &[u8]) -> String {
-        let mut m = HmacSha256::new_from_slice(secret.as_bytes()).unwrap();
-        m.update(body);
-        m.finalize().into_bytes().iter().fold("sha256=".into(), |s, b| format!("{s}{b:02x}"))
-    }
 
     #[test]
     fn only_githubs_signature_counts() {

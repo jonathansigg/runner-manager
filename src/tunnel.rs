@@ -8,11 +8,15 @@
 //! `cloudflared`, the listener opens its port on the address it has there, and the web UI answers nothing
 //! that comes in at that address. A loop looks after it all: what is missing is made, what changed is
 //! brought up to date, and what the user switched off is taken away again, at GitHub too.
+//!
+//! GitHub learns an address only after it has proved to lead here (probe.rs): a name that is asked for before it
+//! exists stays unknown to a name server for a while, and then every delivery fails.
 
 use crate::autoscale::{self, config, data_dir, docker, event, write_private, Config};
 use crate::gh::{self, Scope};
 use crate::hook::{self, Listener};
-use crate::{redact, sys};
+use crate::probe::{self, Outside, Reach};
+use crate::{cloudflare, redact, sys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const IMAGE: &str = "cloudflare/cloudflared:latest";
+pub(crate) const IMAGE: &str = "cloudflare/cloudflared:latest";
 const CONTAINER: &str = "runner-manager-tunnel";
 /// Docker leaves a container's published ports and its default route with the network whose name sorts first:
 /// that must stay the one of the web UI.
@@ -30,7 +34,7 @@ const NETWORK: &str = "zz-runner-manager-tunnel";
 /// The manager's name in that network. It stays when the manager's container is made anew by an update, so
 /// the tunnel and its address stay too.
 const ALIAS: &str = "runner-manager-hook";
-const LABEL_ROLE: &str = "runner-manager.role";
+pub(crate) const LABEL_ROLE: &str = "runner-manager.role";
 const LABEL_SETUP: &str = "runner-manager.tunnel";
 const DEFAULT_PORT: u16 = 8081;
 /// Between two looks: while something is on its way, and when all is well.
@@ -44,6 +48,12 @@ const SYNC_SOON: Duration = Duration::from_secs(20);
 const SYNC_ERROR: Duration = Duration::from_secs(300);
 const SYNC: Duration = Duration::from_secs(900);
 const PINGS: u32 = 5;
+/// A new address needs a moment: the first question for its name comes after this time.
+const SETTLE: Duration = Duration::from_secs(5);
+/// It has not proved to work until then: GitHub gets it all the same, perhaps only we cannot ask.
+const PROBE_TIME: Duration = Duration::from_secs(120);
+/// And until then: another quick tunnel.
+const PROBE_LIMIT: Duration = Duration::from_secs(300);
 const PULL_AGAIN: Duration = Duration::from_secs(86_400);
 
 /// The part of the settings.
@@ -65,7 +75,7 @@ impl WebhookConfig {
 }
 
 /// "hooks.example.com" or "https://hooks.example.com/" as "https://hooks.example.com".
-fn public_url(s: &str) -> Result<String, String> {
+pub(crate) fn public_url(s: &str) -> Result<String, String> {
     let host = s.trim().trim_end_matches('/').to_lowercase();
     let host = host.strip_prefix("https://").unwrap_or(&host);
     let host = host.strip_suffix(hook::PATH).unwrap_or(host);
@@ -114,7 +124,7 @@ fn token_path() -> PathBuf {
     data_dir().join("tunnel-token")
 }
 
-fn random_hex(bytes: usize) -> Result<String, String> {
+pub(crate) fn random_hex(bytes: usize) -> Result<String, String> {
     let mut b = vec![0u8; bytes];
     getrandom::getrandom(&mut b).map_err(|e| e.to_string())?;
     Ok(b.iter().map(|b| format!("{b:02x}")).collect())
@@ -152,6 +162,14 @@ struct Target {
     error: String,
     /// How the last delivery went.
     delivery: Delivery,
+    /// What GitHub says about it, in its own words.
+    answer: String,
+}
+
+/// GitHub's words for the last delivery; its "502" may also mean that it did not find the host.
+fn answer_of(last_response: &Value) -> String {
+    let word = |k: &str| last_response[k].as_str().map(str::trim).filter(|s| !s.is_empty() && *s != "active");
+    word("message").or(word("status")).unwrap_or("").chars().filter(|c| !c.is_control()).take(160).collect()
 }
 
 /// What GitHub says about the last delivery of a webhook.
@@ -184,6 +202,10 @@ struct View {
     error: String,
     /// What a named tunnel must lead to.
     service: String,
+    /// Where our own listener is.
+    listen: Option<SocketAddr>,
+    /// Why the address does not work yet: `Reach::code`, and more about it.
+    hint: Option<(&'static str, String)>,
     targets: Vec<Target>,
 }
 
@@ -192,6 +214,8 @@ static VIEW: Mutex<Option<View>> = Mutex::new(None);
 static TUNNEL_SIDE: Mutex<Option<IpAddr>> = Mutex::new(None);
 static WAKE: AtomicBool = AtomicBool::new(false);
 static CHECK: AtomicBool = AtomicBool::new(false);
+/// The test found the way broken: look at all of it again.
+static BROKEN: AtomicBool = AtomicBool::new(false);
 
 fn view<T>(f: impl FnOnce(&mut View) -> T) -> T {
     f(VIEW.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| View { state: "off", ..Default::default() }))
@@ -212,6 +236,9 @@ pub fn snapshot(cfg: &Config) -> Value {
             "service": if v.service.is_empty() { format!("http://{ALIAS}:{}", port()) } else { v.service.clone() },
             "has_token": token_path().exists(),
             "targets": v.targets,
+            "hint": v.hint.as_ref().map(|(code, detail)| json!({ "code": code, "detail": detail })),
+            "test": *test(),
+            "cloudflare": cloudflare::snapshot(),
             "events": hook::snapshot(),
         })
     })
@@ -233,7 +260,14 @@ pub fn check() {
     wake();
 }
 
-/// Switches it on. A token or an address = a named tunnel, else a quick one.
+/// Switches it on by hand. A token or an address = a named tunnel, else a quick one. What we made at Cloudflare for
+/// another one goes.
+pub fn setup_by_hand(token: &str, address: &str) -> Result<(), String> {
+    cloudflare::halt();
+    setup(token, address)?;
+    cloudflare::drop_it()
+}
+
 pub fn setup(token: &str, address: &str) -> Result<(), String> {
     let mut c = config();
     c.webhook = WebhookConfig { enabled: true, public_url: String::new() };
@@ -258,16 +292,194 @@ pub fn setup(token: &str, address: &str) -> Result<(), String> {
 
 /// Switches it off; the loop takes everything away.
 pub fn stop() -> Result<(), String> {
+    // first, so that a setup under way does not switch it on again
+    cloudflare::drop_it()?;
     let mut c = config();
     c.webhook = WebhookConfig::default();
     autoscale::set_config(c)?;
     let _ = std::fs::remove_file(token_path());
+    *test() = None;
     Ok(())
+}
+
+// ---- the test of the whole way -----------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Step {
+    /// "listener" | "tunnel" | "address" | "ping" | "github"
+    id: &'static str,
+    /// "run" | "ok" | "bad" | "skip"
+    state: &'static str,
+    /// The reason; the web UI has the words for it.
+    code: &'static str,
+    detail: String,
+}
+
+/// The last test, for the web UI.
+#[derive(Debug, Serialize)]
+struct Test {
+    running: bool,
+    at: u64,
+    steps: Vec<Step>,
+}
+
+static TEST: Mutex<Option<Test>> = Mutex::new(None);
+
+fn test() -> std::sync::MutexGuard<'static, Option<Test>> {
+    TEST.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const STEPS: [&str; 5] = ["listener", "tunnel", "address", "ping", "github"];
+
+/// Tries the way of an event, one part after the other, in the background.
+pub fn start_test() -> Result<(), String> {
+    if !config().webhook.enabled {
+        return Err("Der Webhook ist aus / the webhook is off".into());
+    }
+    {
+        let mut t = test();
+        if t.as_ref().is_some_and(|t| t.running) {
+            return Ok(());
+        }
+        let steps = STEPS.iter().map(|id| Step { id, state: "run", code: "", detail: String::new() }).collect();
+        *t = Some(Test { running: true, at: autoscale::now(), steps });
+    }
+    std::thread::spawn(|| {
+        let failed = run_test(|id, r| {
+            let mut t = test();
+            let Some(s) = t.as_mut().and_then(|t| t.steps.iter_mut().find(|s| s.id == id)) else { return };
+            (s.state, s.code, s.detail) = match r {
+                Ok(d) => ("ok", "ok", d),
+                Err((c, d)) => ("bad", c, d),
+            };
+        });
+        if let Some(t) = test().as_mut() {
+            t.running = false;
+            t.steps.iter_mut().filter(|s| s.state == "run").for_each(|s| s.state = "skip");
+        }
+        if failed {
+            // what can be repaired is repaired with the next look
+            BROKEN.store(true, Ordering::SeqCst);
+        }
+        // and the list of the webhooks gets what GitHub says now
+        check();
+    });
+    Ok(())
+}
+
+type Told = Result<String, (&'static str, String)>;
+
+/// Every part tells how it went. True = one failed.
+fn run_test(mut tell: impl FnMut(&'static str, Told)) -> bool {
+    let (listen, public) = view(|v| (v.listen, v.url.clone()));
+    let Some(saved) = Saved::load() else {
+        tell("listener", Err(("off", String::new())));
+        return true;
+    };
+    let one = match listen.map(|a| (a, probe::listener(a))) {
+        Some((a, Ok(401))) => Ok(a.to_string()),
+        Some((a, Ok(s))) => Err(("status", format!("{a}: HTTP {s}"))),
+        Some((a, Err(e))) => Err(("closed", format!("{a}: {e}"))),
+        None => Err(("off", String::new())),
+    };
+    hook::forgive(matches!(one, Ok(_)) as u64);
+    let failed = one.is_err();
+    tell("listener", one);
+    if failed {
+        return true;
+    }
+
+    let secrets: Vec<String> = std::iter::once(saved.secret.clone()).chain(load_token()).collect();
+    let log = container_log(&secrets).unwrap_or_default();
+    let two = match find_container() {
+        Ok(Some(c)) if c.running => match health(&log) {
+            Health::Connected => Ok(String::new()),
+            Health::Starting => Err(("starting", last_error(&log))),
+            Health::Refused => Err(("refused", last_error(&log))),
+        },
+        Ok(_) => Err(("stopped", String::new())),
+        Err(e) => Err(("docker", redact::clean(&e, &secrets))),
+    };
+    let two = two.and_then(|_| if public.is_empty() { Err(("starting", String::new())) } else { Ok(String::new()) });
+    let failed = two.is_err();
+    tell("tunnel", two);
+    if failed {
+        return true;
+    }
+
+    let told = |r: Reach| (r.code(), [r.detail(), if r.code() == "origin" { origin_error(&log) } else { String::new() }].join(" ").trim().to_string());
+    let found = Outside::find(&public).and_then(|o| {
+        match (o.status("GET", hook::PATH, None, ""), o.status("POST", hook::PATH, None, "{}")) {
+            (Ok(404), Ok(401)) => {
+                hook::forgive(1);
+                Ok(o)
+            }
+            (Ok(404), Ok(s)) | (Ok(s), _) => Err(Reach::Status(s)),
+            (Err(e), _) => Err(Reach::NoAnswer(e)),
+        }
+    });
+    let mut bad = false;
+    match found {
+        Ok(o) => {
+            tell("address", Ok(public.clone()));
+            let ping = match o.ping(&saved.secret) {
+                Reach::Ok => Ok(String::new()),
+                r => Err(told(r)),
+            };
+            bad |= ping.is_err();
+            tell("ping", ping);
+        }
+        Err(e) => {
+            bad = true;
+            tell("address", Err(told(e)));
+        }
+    }
+
+    // GitHub, too, when the address does not work from here: it may see more than we do
+    let four = ask_github(&gh::api, &saved, Duration::from_secs(20));
+    bad |= four.is_err();
+    tell("github", four);
+    bad
+}
+
+/// Has GitHub send a ping for every webhook and waits for how that went.
+fn ask_github(api: Api, saved: &Saved, limit: Duration) -> Told {
+    if saved.hooks.is_empty() {
+        return Err(("no_hooks", String::new()));
+    }
+    let path = |h: &Hook| format!("{}/hooks/{}", h.scope.api(), h.id);
+    let pings = |h: &Hook| -> Result<Vec<Value>, String> {
+        let all = api("GET", &format!("{}/deliveries?per_page=10", path(h)), None)?;
+        Ok(all.as_array().into_iter().flatten().filter(|d| d["event"] == "ping").cloned().collect())
+    };
+    let mut open: Vec<(&Hook, Vec<Value>)> = Vec::new();
+    let mut bad: Vec<String> = Vec::new();
+    for h in &saved.hooks {
+        match pings(h).and_then(|old| api("POST", &format!("{}/pings", path(h)), None).map(|_| old)) {
+            Ok(old) => open.push((h, old.iter().map(|d| d["id"].clone()).collect())),
+            Err(e) => bad.push(format!("{}: {}", h.scope.path, e.lines().next().unwrap_or(""))),
+        }
+    }
+    let end = Instant::now() + limit;
+    let mut good = 0;
+    while !open.is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1500).min(limit / 4));
+        open.retain(|(h, old)| {
+            let Some(d) = pings(h).ok().and_then(|p| p.into_iter().find(|d| !old.contains(&d["id"]))) else { return true };
+            match d["status_code"].as_u64() {
+                Some(200..=299) => good += 1,
+                s => bad.push(format!("{}: HTTP {} {}", h.scope.path, s.unwrap_or(0), d["status"].as_str().unwrap_or("").chars().take(120).collect::<String>())),
+            }
+            false
+        });
+    }
+    bad.extend(open.iter().map(|(h, _)| format!("{}: ?", h.scope.path)));
+    if bad.is_empty() { Ok(format!("{good}/{good}")) } else { Err(("delivery", bad.join("\n"))) }
 }
 
 // ---- docker ------------------------------------------------------------------------------
 
-fn run_docker(args: &[&str], env: Option<(&str, &str)>) -> Result<String, String> {
+pub(crate) fn run_docker(args: &[&str], env: Option<(&str, &str)>) -> Result<String, String> {
     let mut c = docker();
     c.args(args);
     if let Some((k, v)) = env {
@@ -315,8 +527,22 @@ struct Place {
     network: Option<&'static str>,
 }
 
-/// Finds the place; in a container it makes the network and joins it.
-fn find_place() -> Result<Place, String> {
+/// The address `cloudflared` has to use for the listener.
+pub(crate) fn service() -> Result<String, String> {
+    find_place(false).map(|p| p.service)
+}
+
+/// The manager's address in the network and whether it can be found there by its name, from docker's answer
+/// "address name name ...".
+fn joined(answer: &str) -> (Option<IpAddr>, bool) {
+    let mut words = answer.split_whitespace();
+    (words.next().and_then(|a| a.parse().ok()), words.any(|a| a == ALIAS))
+}
+
+/// Finds the place; in a container it makes the network and joins it. `again`: leaves it first.
+fn find_place(again: bool) -> Result<Place, String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let port = port();
     let local = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let me = match own_container() {
@@ -328,14 +554,20 @@ fn find_place() -> Result<Place, String> {
     if run_docker(&["network", "inspect", "--format", "{{.Id}}", NETWORK], None).is_err() {
         run_docker(&["network", "create", "--label", &format!("{LABEL_ROLE}=tunnel"), NETWORK], None)?;
     }
-    let format = format!("{{{{with index .NetworkSettings.Networks \"{NETWORK}\"}}}}{{{{.IPAddress}}}}{{{{end}}}}");
-    let address = || run_docker(&["inspect", "--format", &format, &me], None);
-    let mut ip = address()?;
-    if ip.is_empty() {
-        run_docker(&["network", "connect", "--alias", ALIAS, NETWORK, &me], None)?;
-        ip = address()?;
+    let format = format!("{{{{with index .NetworkSettings.Networks \"{NETWORK}\"}}}}{{{{.IPAddress}}}}{{{{range .Aliases}}}} {{{{.}}}}{{{{end}}}}{{{{end}}}}");
+    let address = || run_docker(&["inspect", "--format", &format, &me], None).map(|a| joined(&a));
+    let (mut ip, named) = address()?;
+    if ip.is_some() && (again || !named) {
+        // somebody else joined it (a program that makes containers anew copies the networks, not always the
+        // names in them): cloudflared would not find us
+        run_docker(&["network", "disconnect", NETWORK, &me], None)?;
+        ip = None;
     }
-    let ip: IpAddr = ip.parse().map_err(|_| format!("Keine Adresse im Netz {NETWORK} / no address in this network"))?;
+    if ip.is_none() {
+        run_docker(&["network", "connect", "--alias", ALIAS, NETWORK, &me], None)?;
+        ip = address()?.0;
+    }
+    let ip = ip.ok_or_else(|| format!("Keine Adresse im Netz {NETWORK} / no address in this network"))?;
     Ok(Place { listen: SocketAddr::new(ip, port), service: format!("http://{ALIAS}:{port}"), network: Some(NETWORK) })
 }
 
@@ -414,6 +646,14 @@ fn health(log: &str) -> Health {
     }
 }
 
+/// The last reason `cloudflared` gives for not reaching the listener: "dial tcp: lookup runner-manager-hook ...".
+fn origin_error(log: &str) -> String {
+    let line = log.lines().rev().find(|l| l.contains("Unable to reach the origin service"));
+    let why = line.and_then(|l| l.split_once("origin service")).map_or("", |(_, r)| r.trim_start_matches(['.', ' ']));
+    let why = why.strip_prefix("The service may be down or it may not be responding to traffic from cloudflared: ").unwrap_or(why);
+    why.split("\" ").next().unwrap_or("").trim_matches('"').chars().take(200).collect()
+}
+
 /// The line that says best why it ended.
 fn last_error(log: &str) -> String {
     let lines: Vec<&str> = log.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -455,7 +695,7 @@ fn hook_error(scope: &Scope, e: &str) -> String {
 
 /// Makes the scope have exactly one webhook of ours, as it should be; asks GitHub for changes only where one
 /// is needed. Returns it and how its last delivery went.
-fn sync_hook(api: Api, scope: &Scope, known: Option<u64>, saved: &Saved, public: &str) -> Result<(Hook, Delivery), String> {
+fn sync_hook(api: Api, scope: &Scope, known: Option<u64>, saved: &Saved, public: &str) -> Result<(Hook, Delivery, String), String> {
     let base = format!("{}/hooks", scope.api());
     let (url, mark) = (hook_url(public, &saved.id), format!("{}?rm={}", hook::PATH, saved.id));
     let body = json!({
@@ -475,7 +715,7 @@ fn sync_hook(api: Api, scope: &Scope, known: Option<u64>, saved: &Saved, public:
         new["name"] = json!("web");
         let made = api("POST", &base, Some(&new))?;
         let id = made["id"].as_u64().ok_or("GitHub: webhook without id")?;
-        return Ok((Hook { scope: scope.clone(), id }, Delivery::None));
+        return Ok((Hook { scope: scope.clone(), id }, Delivery::None, String::new()));
     };
     let id = one["id"].as_u64().unwrap_or_default();
     for h in ours.iter().filter(|h| h["id"] != one["id"]) {
@@ -493,7 +733,8 @@ fn sync_hook(api: Api, scope: &Scope, known: Option<u64>, saved: &Saved, public:
     }
     // the one to the old address says nothing
     let delivery = if same { Delivery::of(&one["last_response"]) } else { Delivery::None };
-    Ok((Hook { scope: scope.clone(), id }, delivery))
+    let answer = if matches!(delivery, Delivery::Failed(_)) { answer_of(&one["last_response"]) } else { String::new() };
+    Ok((Hook { scope: scope.clone(), id }, delivery, answer))
 }
 
 /// `Ok` = it is gone, or it is out of our reach (which is said).
@@ -516,10 +757,10 @@ fn sync_all(api: Api, wanted: &[Scope], saved: &mut Saved, public: &str) -> Vec<
     for s in wanted {
         let known = saved.hooks.iter().find(|h| &h.scope == s).map(|h| h.id);
         targets.push(match sync_hook(api, s, known, saved, public) {
-            Ok((h, delivery)) => {
+            Ok((h, delivery, answer)) => {
                 saved.hooks.retain(|o| &o.scope != s);
                 saved.hooks.push(h);
-                Target { scope: s.path.clone(), ok: true, delivery, ..Default::default() }
+                Target { scope: s.path.clone(), ok: true, delivery, answer, ..Default::default() }
             }
             Err(e) => Target { scope: s.path.clone(), error: hook_error(s, &e), ..Default::default() },
         });
@@ -551,16 +792,33 @@ struct Worker {
     synced: Option<(String, Vec<Scope>, Instant, Duration)>,
     /// Pings sent again because the first one failed.
     pings: u32,
+    /// Whether the address leads here.
+    way: Option<Way>,
+    /// Leave and join the network with the next look at the place.
+    join_again: bool,
     /// While switched off: the next try to delete the webhooks that are left.
     cleaned: Option<Instant>,
     /// The error said last in the events.
     said: String,
 }
 
+/// What is known about the way to an address from outside.
+struct Way {
+    /// The address and the container it leads to.
+    of: (String, String),
+    since: Instant,
+    next: Instant,
+    tries: u32,
+    works: bool,
+    /// GitHub got it before it worked.
+    given: bool,
+}
+
 impl Worker {
     /// Brings everything to where it should be, one step at a time. Returns when to look again.
     fn step(&mut self) -> Duration {
         let cfg = config();
+        cloudflare::tick();
         if !cfg.webhook.enabled {
             return self.take_away();
         }
@@ -594,12 +852,16 @@ impl Worker {
         let token = if named { Some(load_token().ok_or("Tunnel-Token fehlt / tunnel token missing")?) } else { None };
         let secrets: Vec<String> = std::iter::once(saved.secret.clone()).chain(token.clone()).collect();
 
+        if BROKEN.swap(false, Ordering::SeqCst) {
+            (self.place, self.way) = (None, None);
+        }
         let place = match &self.place {
             Some(p) => p.clone(),
             None => {
-                let p = find_place()?;
+                let p = find_place(std::mem::take(&mut self.join_again))?;
                 *TUNNEL_SIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.listen.ip()).filter(|_| p.network == Some(NETWORK));
-                view(|v| v.service = p.service.clone());
+                view(|v| (v.service, v.listen) = (p.service.clone(), Some(p.listen)));
+                cloudflare::lead_to(&p.service);
                 self.place.insert(p).clone()
             }
         };
@@ -669,8 +931,18 @@ impl Worker {
             return Ok(LOOK_SOON);
         }
         self.started.get_or_insert_with(Instant::now);
+        // of an earlier tunnel: the new one works without that
+        let _ = cloudflare::remove_dropped();
         (self.fails, self.next_start) = (0, None);
         self.said.clear();
+        if !self.reachable(&public, &c.id, &saved, &log, named)? {
+            view(|v| {
+                v.state = "starting";
+                v.url = public;
+                v.error.clear();
+            });
+            return Ok(LOOK_SOON);
+        }
         view(|v| {
             v.state = "ready";
             v.url = public.clone();
@@ -678,6 +950,49 @@ impl Worker {
         });
         self.look_at_hooks(cfg, &mut saved, &public)?;
         Ok(LOOK)
+    }
+
+    /// Whether GitHub may get the address: it has proved to lead here, or we have tried for long enough.
+    fn reachable(&mut self, public: &str, container: &str, saved: &Saved, log: &str, named: bool) -> Result<bool, String> {
+        let of = (public.to_string(), container.to_string());
+        if self.way.as_ref().is_none_or(|w| w.of != of) {
+            let settle = if std::env::var("RM_PROBE_URL").is_ok() { Duration::ZERO } else { SETTLE };
+            view(|v| v.hint = None);
+            self.way = Some(Way { of, since: Instant::now(), next: Instant::now() + settle, tries: 0, works: false, given: false });
+        }
+        let Some(w) = self.way.as_mut() else { return Ok(false) };
+        if w.works || Instant::now() < w.next {
+            return Ok(w.works || w.given);
+        }
+        let r = probe::reach(public, &saved.secret);
+        if r == Reach::Ok {
+            w.works = true;
+            view(|v| v.hint = None);
+            event("info", format!("Tunnel: {public} ist erreichbar / can be reached"));
+            if w.given {
+                // GitHub's deliveries so far have failed
+                CHECK.store(true, Ordering::SeqCst);
+            }
+            return Ok(true);
+        }
+        w.tries += 1;
+        w.next = Instant::now() + Duration::from_secs((3 * w.tries as u64).min(30));
+        let why = [r.detail(), if r.code() == "origin" { origin_error(log) } else { String::new() }].join(" ").trim().to_string();
+        view(|v| v.hint = Some((r.code(), why.clone())));
+        if r.code() == "origin" && w.tries % 4 == 2 {
+            // cloudflared does not find us: join its network anew, with a new address and the name
+            (self.place, self.join_again) = (None, true);
+        }
+        let blind = matches!(r, Reach::Blind(_));
+        if !w.given && (blind || w.since.elapsed() > PROBE_TIME) {
+            w.given = true;
+            event("warn", format!("Tunnel: {public} ist von hier aus nicht erreichbar, der Webhook wird trotzdem eingerichtet / cannot be reached from here, the webhook is set up all the same ({} {why})", r.code()));
+        }
+        if !named && !blind && w.since.elapsed() > PROBE_LIMIT {
+            let _ = run_docker(&["rm", "-f", CONTAINER], None);
+            return Err(self.failed(format!("{public} ist nicht erreichbar, neuer Quick Tunnel / cannot be reached, another quick tunnel ({} {why})", r.code())));
+        }
+        Ok(self.way.as_ref().is_some_and(|w| w.given))
     }
 
     /// The next start waits longer every time. Gives the text back.
@@ -703,15 +1018,16 @@ impl Worker {
         }
         // a new address takes a moment until the whole internet knows it: GitHub's first ping may fail
         let failed = |h: &Hook| targets.iter().any(|t| t.scope == h.scope.path && matches!(t.delivery, Delivery::Failed(_)));
-        let retry = !new && self.pings < PINGS && saved.hooks.iter().any(failed);
-        self.pings = if new || ping { 0 } else { self.pings + retry as u32 };
+        let retry = !new && saved.hooks.iter().any(failed);
+        self.pings = if new || ping { 0 } else { self.pings.saturating_add(retry as u32) };
         for h in saved.hooks.iter().filter(|h| before.hooks.contains(h) && (ping || retry && failed(h))) {
             let _ = gh::api("POST", &format!("{}/hooks/{}/pings", h.scope.api(), h.id), None);
         }
         if new {
             event("info", format!("Webhook: {public}, {} von/of {}", targets.iter().filter(|t| t.ok).count(), targets.len()));
         }
-        let wait = if targets.iter().any(|t| !t.ok) {
+        // GitHub may take half an hour to notice that a name exists now: fewer tries then, but no end of them
+        let wait = if targets.iter().any(|t| !t.ok) || retry && self.pings > PINGS {
             SYNC_ERROR
         } else if new || ping || retry || saved.hooks != before.hooks {
             SYNC_SOON
@@ -732,8 +1048,10 @@ impl Worker {
     fn take_away(&mut self) -> Duration {
         self.listener = None;
         (self.place, self.synced, self.started, self.fails, self.next_start) = (None, None, None, 0, None);
+        (self.way, self.join_again) = (None, false);
         let Some(mut saved) = Saved::load() else {
-            view(|v| *v = View { state: "off", ..Default::default() });
+            let error = cloudflare::remove_dropped().err().unwrap_or_default();
+            view(|v| *v = View { state: if error.is_empty() { "off" } else { "error" }, error, ..Default::default() });
             return LOOK;
         };
         let again = CHECK.swap(false, Ordering::SeqCst);
@@ -742,6 +1060,10 @@ impl Worker {
         }
         view(|v| (v.state, v.url) = ("stopping", String::new()));
         let mut error = self.remove_docker().err().unwrap_or_default();
+        if error.is_empty() {
+            // the tunnel's container is gone: Cloudflare lets go of the tunnel
+            error = cloudflare::remove_dropped().err().unwrap_or_default();
+        }
         let targets = sync_all(&gh::api, &[], &mut saved, "");
         if error.is_empty() && targets.is_empty() {
             let _ = std::fs::remove_file(saved_path());
@@ -790,6 +1112,7 @@ pub fn clean_up() -> Result<bool, String> {
 /// Starts the background loop.
 pub fn start() {
     std::thread::spawn(|| {
+        cloudflare::clear_login();
         let mut w = Worker::default();
         loop {
             let (wait, t) = (w.step(), Instant::now());
@@ -992,6 +1315,25 @@ mod tests {
         assert_eq!((d(json!({ "code": 202, "status": "active" })), d(json!({ "code": 530, "status": "failed" }))), (Delivery::Ok, Delivery::Failed(530)));
         assert_eq!((d(json!({ "code": null, "status": "timeout" })), d(json!({ "code": 0, "status": "failed" }))), (Delivery::Failed(0), Delivery::Failed(0)));
         assert_eq!(json!([Delivery::None, Delivery::Ok, Delivery::Failed(530)]), json!(["none", "ok", { "failed": 530 }]));
+    }
+
+    #[test]
+    fn gives_githubs_own_words() {
+        assert_eq!(answer_of(&json!({ "code": 502, "status": "failed to connect to host", "message": null })), "failed to connect to host");
+        assert_eq!(answer_of(&json!({ "code": 502, "status": "active", "message": "Bad\nGateway" })), "BadGateway");
+        assert_eq!(answer_of(&Value::Null), "");
+    }
+
+    #[test]
+    fn sees_whether_cloudflared_can_find_it() {
+        let ip = |s: &str| Some(s.parse::<IpAddr>().unwrap());
+        assert_eq!(joined("172.20.0.2 runner-manager-hook 1f2e3d4c5b6a"), (ip("172.20.0.2"), true));
+        assert_eq!(joined("172.20.0.2 1f2e3d4c5b6a"), (ip("172.20.0.2"), false));
+        assert_eq!((joined(""), joined("172.20.0.2")), ((None, false), (ip("172.20.0.2"), false)));
+
+        let log = "INF Registered tunnel connection\n2026-12-29T10:00:00Z ERR  error=\"Unable to reach the origin service. The service may be down or it may not be responding to traffic from cloudflared: dial tcp 172.20.0.2:8081: connect: connection refused\" connIndex=1 event=1\n";
+        assert_eq!(origin_error(log), "dial tcp 172.20.0.2:8081: connect: connection refused");
+        assert_eq!(origin_error("INF Registered tunnel connection\n"), "");
     }
 
     #[test]

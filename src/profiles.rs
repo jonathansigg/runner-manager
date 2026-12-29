@@ -127,7 +127,7 @@ export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
 curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable --component clippy --component rustfmt
 chmod -R a+rwX /opt/rustup /opt/cargo";
 const RUST_VERIFY: &str = "cargo --version && rustc --version && cargo clippy --version && cargo fmt --version";
-/// `cargo install` in a job puts programs into the cached CARGO_HOME.
+/// `cargo install` in a job puts programs into the cached CARGO_HOME (`caches::path_for` sets the runner's own).
 const RUST_ENV: &[(&str, &str)] =
     &[("RUSTUP_HOME", "/opt/rustup"), ("CARGO_HOME", "/opt/cargo"), ("PATH", "/opt/cargo/bin:$PATH:/cache/cargo/bin")];
 
@@ -438,7 +438,7 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
 impl Preset {
     /// To copy and change. Without the variables the cache sets anyway: in a profile they would win over it.
     fn as_profile(&self) -> Profile {
-        let cached = caches::env(false);
+        let cached = caches::env(false, 1);
         Profile {
             label: self.label.into(),
             description: self.description.into(),
