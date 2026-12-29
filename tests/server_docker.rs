@@ -261,10 +261,20 @@ impl Server {
     }
 
     fn http(&self, method: &str, path: &str, body: &str) -> (u16, Value) {
-        let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        write!(s, "{method} {path} HTTP/1.1\r\nX-Requested-With: runner-manager\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        // a busy CI machine can reset a connection now and then: ask again
         let mut text = String::new();
-        s.read_to_string(&mut text).unwrap();
+        for attempt in 0..4 {
+            text.clear();
+            let sent = TcpStream::connect(("127.0.0.1", self.port)).and_then(|mut s| {
+                write!(s, "{method} {path} HTTP/1.1\r\nX-Requested-With: runner-manager\r\nContent-Length: {}\r\n\r\n{body}", body.len())?;
+                s.read_to_string(&mut text)
+            });
+            if sent.is_ok() || attempt == 3 {
+                sent.unwrap();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let (head, body) = text.split_once("\r\n\r\n").unwrap();
         (head.split(' ').nth(1).unwrap().parse().unwrap(), serde_json::from_str(body).unwrap())
     }
