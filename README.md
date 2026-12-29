@@ -69,8 +69,9 @@ cp .env.example .env     # GH_TOKEN, RM_PASSWORD, RM_SCOPES=owner/repo, RM_MAX_R
 docker compose up -d     # then open http://<host>:8080
 ```
 
-On a UGREEN NAS: Docker app → Project → Create → upload `docker-compose.yml` and the `.env` values (or use
-SSH and the commands above). `cargo build --release --no-default-features` builds the server binary
+On a UGREEN NAS enable SSH (Control Panel → Terminal) and run `./install-nas.sh` (or the `curl … | bash` line in its
+header): it asks for token, password and targets, writes `.env`, builds and starts the container; `--update` pulls
+new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window; the default build has both, `--serve` picks the server.
 
 ## Build
