@@ -2151,7 +2151,7 @@ function wayList(box, rows) {
   }));
 }
 /** The sign-in at Cloudflare: one thing at a time. The default host name is only an example to be changed. */
-const CF_HOST = "hooks.siggfamilie.cloud";
+const CF_HOST = "hooks.example.com";
 function renderCloudflare(h, f, on) {
   const busy = f.phase === "login" || f.phase === "work", ask = f.phase === "ask", bad = f.phase === "error", named = f.zones.filter(z => z.name), host = $("cf_host");
   // the rest of the way is the tunnel's: it shows until the webhooks are there
