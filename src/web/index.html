@@ -75,7 +75,7 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}}
 .scroll{overflow:auto;overscroll-behavior:contain}
 
-main{max-width:1760px;margin:0 auto;padding:18px max(18px,env(safe-area-inset-left)) 48px;display:grid;gap:22px}
+main{max-width:1860px;margin:0 auto;padding:0 max(18px,env(safe-area-inset-left)) 18px;display:grid;gap:18px;--top:80px}
 
 /* glass and depth */
 .panel{position:relative;background:linear-gradient(160deg,var(--glass2),transparent 46%),var(--glass);border:1px solid var(--edge);border-radius:24px;
@@ -124,13 +124,26 @@ input:disabled{opacity:.55;cursor:default}
 .msg{font-size:14px;color:var(--c);overflow-wrap:anywhere}.msg:empty{display:none}
 
 /* top bar */
-.top{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:2px 4px}
-.brand{display:flex;align-items:center;gap:12px;margin-right:auto;font:650 19px/1 var(--display);letter-spacing:-.01em}
-.brand img{width:42px;height:42px;filter:drop-shadow(0 6px 8px var(--shade))}
+.top{min-width:0;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:0 -18px -10px;padding:12px 22px;transition:background .2s,box-shadow .2s}
+.top.stuck{background:color-mix(in srgb,var(--base) 78%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);box-shadow:0 1px 0 var(--line),0 14px 24px -18px var(--shade)}
+/* the menu: what used to stand below the racks opens from here */
+.menu{display:flex;gap:2px;padding:4px;border-radius:15px;background:var(--glass);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 8px 14px -10px var(--shade);overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;max-width:100%}.menu::-webkit-scrollbar{display:none}
+.menu button{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border:0;border-radius:11px;background:none;color:var(--dim);font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+.menu button:hover{background:var(--glass2);color:var(--fg)}.menu button:active{background:var(--well)}
+.menu .n{display:flex;gap:3px}.menu .n:empty{display:none}
+.menu em{min-width:20px;height:20px;padding:0 6px;display:grid;place-items:center;border-radius:99px;font:650 11.5px/1 var(--text);font-variant-numeric:tabular-nums;color:var(--c);background:color-mix(in srgb,var(--c) 19%,transparent)}
+.top>.menu{order:1;min-width:0}.top>.pills{order:2}.top>#b_logout{order:3;width:40px;padding:0;margin-left:-6px}
+@media(max-width:1640px) and (min-width:1400px){.top{column-gap:10px}.top .brand{font-size:17px;gap:9px}.menu button{padding:0 8px;gap:6px;font-size:13.5px}.top .pills{gap:5px}.top .pill{padding:0 9px;font-size:12.5px}}
+@media(max-width:1399px){.top>.menu{order:4;width:100%}.menu button{flex:1 0 auto;justify-content:center}}
+@media(max-width:960px) and (min-width:701px){.menu button{padding:0 8px}.menu svg{display:none}}
+.brand{display:flex;align-items:center;gap:12px;margin-right:auto;white-space:nowrap;font:650 19px/1 var(--display);letter-spacing:-.01em}
+.brand img{width:40px;height:40px;filter:drop-shadow(0 6px 8px var(--shade))}
 .pills{display:flex;gap:8px;flex-wrap:wrap}
 
 /* ---- stage: the rack in its room, status and waiting list beside it ---- */
-.hero{--sh:clamp(700px,calc(100svh - 124px),980px);display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,20vw,340px);grid-template-areas:"room say" "room line";grid-template-rows:auto minmax(0,1fr);height:var(--sh);gap:18px 22px}
+.hero{--rise:0px;--rows:4;--sh:clamp(620px + var(--rise),calc(100svh - var(--top) - 28px),1180px);
+  /* what name plates, feet and margins leave, shared by the bays of the tallest rack */
+  --uh:clamp(46px,calc((var(--sh) - 215px - var(--rise))/var(--rows) - 4px),104px);display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,20vw,340px);grid-template-areas:"room say" "room line";grid-template-rows:auto minmax(0,1fr);height:var(--sh);gap:18px 22px}
 .out .hero{grid-template-columns:minmax(0,1fr) 440px;grid-template-areas:"room say";grid-template-rows:minmax(0,1fr)}
 .say{grid-area:say;padding:12px 4px 0}
 .say h1{font-size:clamp(27px,2.5vw,34px);font-weight:680;letter-spacing:-.024em;line-height:1.12}
@@ -157,95 +170,121 @@ input:disabled{opacity:.55;cursor:default}
   background:radial-gradient(44% 60% at 42% 46%,var(--glow2),transparent),repeating-linear-gradient(90deg,transparent 0 158px,var(--line) 158px 160px),linear-gradient(180deg,transparent 33%,var(--line) 33% calc(33% + 2px),transparent calc(33% + 2px) 70%,var(--line) 70% calc(70% + 2px),transparent calc(70% + 2px));right:-400px}
 .rail{position:absolute;z-index:-1;left:-20px;right:calc(var(--side) - 6px);bottom:112px;height:16px;border-radius:0 5px 5px 0;background:linear-gradient(180deg,var(--shell1),var(--shell2) 50%,var(--shell3));box-shadow:inset 0 1px 0 var(--rim),0 5px 8px -2px var(--shade)}
 .rail i{position:absolute;inset:7px 10px 7px 0;border-radius:9px;background:#4fd6a0;box-shadow:0 0 9px #4fd6a0;transition:background .3s,box-shadow .3s}
-.hud{position:absolute;z-index:3;left:22px;right:calc(var(--side) + 4px);top:16px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
-.hud .dim{margin-left:auto}
-.lcd{padding:0 13px;height:34px;display:flex;align-items:center;gap:10px;border-radius:8px;font:600 14px/1 var(--mono);letter-spacing:-.02em;white-space:nowrap;color:#8fe9e2;background:#06131b;box-shadow:inset 0 1px 5px #000,0 1px 0 var(--rim);text-shadow:0 0 8px rgba(90,220,215,.6);transition:color .3s,text-shadow .3s}
+.hud{position:absolute;z-index:6;left:22px;right:22px;top:16px;display:flex;align-items:center;gap:8px}
+.hud .quiet{width:34px;min-height:34px;padding:0;margin-right:6px;flex:none}
+.lcd{flex:none;padding:0 13px;height:34px;display:flex;align-items:center;gap:10px;border-radius:8px;font:600 14px/1 var(--mono);letter-spacing:-.02em;white-space:nowrap;color:#8fe9e2;background:#06131b;box-shadow:inset 0 1px 5px #000,0 1px 0 var(--rim);text-shadow:0 0 8px rgba(90,220,215,.6);transition:color .3s,text-shadow .3s}
 .lcd.full{color:#ffc46b;text-shadow:0 0 8px rgba(255,170,60,.6)}
 .lamp{flex:none;width:8px;height:8px;border-radius:50%;background:#4fd6a0;box-shadow:0 0 10px #4fd6a0,inset 0 1px 1px rgba(255,255,255,.6);transition:background .3s,box-shadow .3s}
-.racks{position:absolute;inset:0 var(--side) 0 0;display:flex;align-items:flex-end;gap:26px;padding:64px 26px 46px 34px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:34px;
+.racks{position:absolute;inset:0 var(--side) 0 0;display:flex;align-items:flex-end;gap:20px;padding:0 18px 46px 26px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:26px;
   --l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent)}
-.racks.more-l{--l:44px}.racks.more-r{--r:44px}
+:is(.racks,.rtabs).more-l{--l:44px}:is(.racks,.rtabs).more-r{--r:44px}
 .racks>:first-child{margin-left:auto}.racks>:last-child{margin-right:auto}
-.step{position:absolute;z-index:3;bottom:9px;width:44px;height:36px;min-height:0;padding:0;border-radius:50%}
-#go_l{left:14px}#go_r{right:calc(var(--side) + 8px)}#go_l svg{rotate:90deg}#go_r svg{rotate:-90deg}
 
-/* one rack per target: back panel, frame with name plate, four bays, foot */
-.rack{--uh:clamp(106px,calc((var(--sh) - 264px)/4),158px);position:relative;isolation:isolate;flex:1 0 252px;max-width:410px;scroll-snap-align:start;animation:rise .5s ease-out backwards}
-.rack:has(.arrive,.out){z-index:2}
+/* one tab per target: its light, its name, runners of bays */
+.rtabs{position:relative;display:flex;gap:6px;min-width:0;flex:1;--l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);overflow-x:auto;scrollbar-width:none;padding:4px;margin:-4px 0;overscroll-behavior-x:contain}.rtabs::-webkit-scrollbar{display:none}
+.rtab{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 11px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--dim);font-size:13.5px;font-weight:600;cursor:pointer;max-width:230px;--led:#6d8390;transition:background .2s,color .2s,border-color .2s,box-shadow .2s}
+.rtab.busy{--led:#ff9d2e}.rtab.idle{--led:#3ddf9b}.rtab.error{--led:#ff5b54}
+.rtab i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--led)}
+.rtab:is(.busy,.idle,.error) i{box-shadow:0 0 9px 1px var(--led)}.rtab.busy i{animation:pulse 1.5s ease-in-out infinite}
+.rtab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rtab small{flex:none;min-width:30px;padding:0 6px;height:22px;display:grid;place-items:center;border-radius:7px;font:600 11.5px/1 var(--mono);background:var(--well);color:inherit}
+.rtab.live{color:var(--fg);border-color:color-mix(in srgb,var(--led) 55%,transparent);background:color-mix(in srgb,var(--led) 13%,var(--glass))}
+.rtab:hover{color:var(--fg);background:var(--glass2)}
+.rtab[aria-current=true]{color:#fff;border-color:transparent;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 5px 10px -5px var(--shade)}
+.rtab[aria-current=true] small{background:rgba(0,18,32,.34)}
+
+.off .rtabs{--fg:#eaf4f7;--dim:#9db4bf;--line:rgba(190,226,240,.16);--glass:rgba(190,226,240,.07);--glass2:rgba(190,226,240,.14);--well:rgba(0,0,0,.42)}
+
+/* a target is a stack: its racks stand behind each other. --d is the depth, the values after it follow from it */
+.stack{position:relative;flex:1 0 calc(246px + var(--wide,0px));max-width:calc(400px + var(--wide,0px));padding-right:var(--wide,0px);display:grid;align-items:end;scroll-snap-align:start}
+.stack.fresh{animation:rise .5s ease-out backwards}
+.stack.moving{z-index:5}.stack:has(.arrive,.out){z-index:4}
 @keyframes rise{from{opacity:0;transform:translateY(26px)}}
-.rack::before{content:"";position:absolute;z-index:-1;inset:3px 3px 12px;border-radius:10px;background:linear-gradient(180deg,var(--shell2),var(--shell3));box-shadow:inset 0 0 0 1px var(--rim);translate:calc(var(--px)*-11px) calc(var(--py)*-7px - 5px)}
-.rack::after{content:"";position:absolute;z-index:-2;left:-7%;right:-7%;bottom:-20px;height:48px;border-radius:50%;background:radial-gradient(closest-side,var(--shade),transparent);translate:calc(var(--px)*-15px) 0}
+.rack{--d:0;--dx:0px;--dy:0px;--ds:1;grid-area:1/1;min-width:0;position:relative;z-index:calc(9 - var(--d));isolation:isolate;transform-origin:100% 0;transform:translate(var(--dx),var(--dy)) scale(var(--ds));translate:calc(var(--px)*var(--d)*-6px) calc(var(--py)*var(--d)*-4px);transition:transform .6s cubic-bezier(.3,.8,.3,1),filter .6s,opacity .3s}
+.rack.back{filter:blur(.6px)}.rack.far{visibility:hidden;opacity:0}
+.raise{position:absolute;z-index:6;inset:0 0 9px;border:0;padding:0;border-radius:9px;background:#040d14;opacity:0;pointer-events:none;transition:opacity .5s;cursor:pointer}
+.back .raise{opacity:calc(.3 + var(--d)*.13);pointer-events:auto}
+.back:hover{filter:none}.back .raise:hover,.back .raise:focus-visible{opacity:.16}
+.rack::before{content:"";position:absolute;z-index:-1;inset:3px 3px 12px;border-radius:10px;background:linear-gradient(180deg,var(--shell2),var(--shell3));box-shadow:inset 0 0 0 1px var(--rim);translate:calc(var(--px)*-9px) calc(var(--py)*-6px - 5px)}
+.rack::after{content:"";position:absolute;z-index:-2;left:-2%;right:-2%;bottom:-20px;height:48px;border-radius:50%;background:radial-gradient(closest-side,var(--shade),transparent);translate:calc(var(--px)*-9px) 0}
 .frame{position:relative;border-radius:9px;padding:0 14px;background:linear-gradient(180deg,var(--shell1),var(--shell2));box-shadow:inset 0 0 0 1px var(--rim),inset 0 2px 0 var(--rim),0 18px 30px -14px var(--shade)}
-.frame::before,.frame::after{content:"";position:absolute;top:58px;bottom:36px;width:6px;background:repeating-linear-gradient(180deg,rgba(0,12,20,.62) 0 6px,transparent 6px 13px)}
+.frame::before,.frame::after{content:"";position:absolute;top:50px;bottom:30px;width:6px;background:repeating-linear-gradient(180deg,rgba(0,12,20,.62) 0 6px,transparent 6px 13px)}
 .frame::before{left:4px}.frame::after{right:4px}
-.sign{display:flex;align-items:center;gap:10px;width:100%;height:52px;padding:0 4px;border:0;background:none;color:inherit;cursor:pointer;text-align:left;min-width:0}
-.sign>span{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:36px;padding:0 11px;border-radius:6px;color:#eaf4f7;background:linear-gradient(180deg,#2b3a44,#1a262e);box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.2),0 2px 5px var(--shade);translate:calc(var(--px)*2.5px) calc(var(--py)*2px);transition:background .2s}
+.ping0 .rack:not(.back) .frame{animation:ping 1.4s ease-out}
+.sign{display:flex;align-items:center;gap:10px;width:100%;height:46px;padding:0 2px;border:0;background:none;color:inherit;cursor:pointer;text-align:left;min-width:0}
+.sign>span{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:34px;padding:0 11px;border-radius:6px;color:#eaf4f7;background:linear-gradient(180deg,#2b3a44,#1a262e);box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.2),0 2px 5px var(--shade);translate:calc(var(--px)*2.5px) calc(var(--py)*1.5px);transition:background .2s}
 .sign:hover>span{background:linear-gradient(180deg,#36505f,#223542)}
 .sign:disabled{cursor:default}
 .sign svg{width:17px;height:17px;color:#7fd3dc}
 .sign b{flex:1;min-width:0;font:650 15.5px/1.2 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sign small{flex:none;font:600 12px/1 var(--mono);color:#a9c3ce}
-.bay{position:relative;display:grid;grid-auto-rows:var(--uh);gap:6px;padding:7px;border-radius:4px;background:var(--bay);box-shadow:inset 0 5px 16px rgba(0,0,0,.75),inset 0 0 0 1px rgba(0,0,0,.5)}
+.bay{position:relative;display:grid;grid-auto-rows:var(--uh);gap:4px;padding:5px;border-radius:4px;background:var(--bay);box-shadow:inset 0 5px 16px rgba(0,0,0,.75),inset 0 0 0 1px rgba(0,0,0,.5)}
 /* a free bay: a dark hole with rails, and the back wall deeper inside */
-.slot{position:relative;overflow:hidden;border-radius:3px;display:grid;place-items:center;align-content:center;gap:7px;color:rgba(190,226,240,.46);background:linear-gradient(180deg,rgba(0,5,10,.9),rgba(0,8,14,.55));box-shadow:inset 0 9px 14px -3px rgba(0,0,0,.8),inset 0 -1px 0 rgba(170,215,232,.13)}
-.slot::before{content:"";position:absolute;inset:14% 9%;border-radius:3px;background:radial-gradient(circle,rgba(150,200,220,.15) 0 1.3px,transparent 1.8px) 50% 50%/9px 9px,rgba(130,180,200,.035);box-shadow:0 0 0 1px rgba(150,200,220,.07);translate:calc(var(--px)*-8px) calc(var(--py)*-6px)}
+.slot{position:relative;overflow:hidden;border-radius:3px;display:grid;place-items:center;align-content:center;color:rgba(190,226,240,.46);background:linear-gradient(180deg,rgba(0,5,10,.9),rgba(0,8,14,.55));box-shadow:inset 0 7px 11px -3px rgba(0,0,0,.8),inset 0 -1px 0 rgba(170,215,232,.13)}
+.slot::before{content:"";position:absolute;inset:15% 8%;border-radius:3px;background:radial-gradient(circle,rgba(150,200,220,.15) 0 1.2px,transparent 1.7px) 50% 50%/8px 8px,rgba(130,180,200,.035);box-shadow:0 0 0 1px rgba(150,200,220,.07);translate:calc(var(--px)*-7px) calc(var(--py)*-4px)}
 .slot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(190,226,240,.16) 0 2px,transparent 2px calc(100% - 2px),rgba(190,226,240,.16) calc(100% - 2px))}
-.slot b{position:relative;font:500 13px/1 var(--mono)}
+.slot b{position:relative;font:500 12.5px/1 var(--mono)}
 .slot span{position:relative;display:none;align-items:center;gap:6px;font-size:12px;font-weight:550}.slot svg{width:14px;height:14px}
 .slot.lock{background:repeating-linear-gradient(135deg,rgba(255,196,107,.055) 0 8px,transparent 8px 18px),linear-gradient(180deg,rgba(0,5,10,.92),rgba(0,8,14,.7))}
 .slot.lock::before{opacity:0}.slot.lock b{display:none}.slot.lock span{display:flex;color:rgba(255,212,150,.72)}
-.foot{height:34px;display:flex;align-items:center;gap:11px;padding:0 5px;font:600 12px/1 var(--mono);color:var(--foot)}
-.vents{flex:1;height:10px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(0,20,32,.34) 0 3px,transparent 3px 8px)}
+/* a cover plate where the last rack of a target has no bay */
+.blank{border-radius:3px;background:repeating-linear-gradient(90deg,rgba(0,0,0,.42) 0 3px,transparent 3px 9px) 50% 50%/46% 34% no-repeat,linear-gradient(180deg,#38434a,#232c32 14%,#171d22);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(0,0,0,.5)}
+.foot{height:28px;display:flex;align-items:center;gap:11px;padding:0 5px;font:600 12px/1 var(--mono);color:var(--foot)}
+.vents{flex:1;height:9px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(0,20,32,.34) 0 3px,transparent 3px 8px)}
 .legs{display:flex;justify-content:space-between;padding:0 24px;height:9px}.legs i{width:34px;height:9px;border-radius:0 0 4px 4px;background:linear-gradient(180deg,#0b1319,#27343c)}
 
-/* a unit is a graphite 2U server box. --led is its state: orange works, green is fine, red failed */
-.unit{position:absolute;z-index:1;left:7px;right:7px;top:calc(7px + var(--r)*(var(--uh) + 6px));height:var(--uh);--lag:0s;cursor:pointer;color:#dfe8ec;translate:calc(var(--px)*2.5px) calc(var(--py)*2px);transition:--led .3s var(--lag),--gl .45s var(--lag)}
-.unit.starting,.unit.busy{--led:#ff9d2e;--gl:28px}.unit.starting{--gl:12px}
-.unit.idle,.unit.done{--led:#3ddf9b;--gl:20px}.unit.done{--gl:8px}
-.unit.error{--led:#ff5b54;--gl:28px}
+/* a unit is a graphite 1U server box. --led is its state: orange works, green is fine, red failed.
+   How much its display shows depends on the height that is left for it. */
+.unit{position:absolute;z-index:1;left:5px;right:5px;top:calc(5px + var(--r)*(var(--uh) + 4px));height:var(--uh);container-type:size;--lag:0s;cursor:pointer;color:#dfe8ec;translate:calc(var(--px)*2px) calc(var(--py)*1.5px);transition:--led .3s var(--lag),--gl .45s var(--lag)}
+.unit.starting,.unit.busy{--led:#ff9d2e;--gl:22px}.unit.starting{--gl:10px}
+.unit.idle,.unit.done{--led:#3ddf9b;--gl:16px}.unit.done{--gl:7px}
+.unit.error{--led:#ff5b54;--gl:22px}
 .unit.exited{--led:#8fa3ad;--gl:0px}
 .powering .unit{--lag:calc(var(--n)*95ms)}
-.box{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;padding:7px 13px 9px;border-radius:5px;
-  background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px),linear-gradient(180deg,#59646c 0,#39434a 3px,#2a3238 9%,#1d2328 60%,#13181c);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -1px 0 #05080a,inset 0 0 0 1px rgba(255,255,255,.07),0 3px 5px rgba(0,0,0,.6),0 0 var(--gl) -3px var(--led);transition:filter .45s var(--lag),scale .2s ease-out}
+.box{position:absolute;inset:0;display:flex;align-items:stretch;gap:7px;padding:5px 15px 8px;border-radius:4px;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px),linear-gradient(180deg,#59646c 0,#39434a 2px,#2a3238 9%,#1d2328 60%,#13181c);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -1px 0 #05080a,inset 0 0 0 1px rgba(255,255,255,.07),0 2px 4px rgba(0,0,0,.6),0 0 var(--gl) -3px var(--led);transition:filter .45s var(--lag),scale .2s ease-out}
 /* screws on the mounting ears */
-.box::before,.box::after{content:"";position:absolute;top:0;bottom:0;width:11px;background:radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% 5px/11px 11px no-repeat,radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% calc(100% - 7px)/11px 11px no-repeat}
+.box::before,.box::after{content:"";position:absolute;top:0;bottom:0;width:11px;background:radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% 4px/11px 11px no-repeat,radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% calc(100% - 5px)/11px 11px no-repeat}
 .box::before{left:1px;border-right:1px solid rgba(0,0,0,.5)}.box::after{right:1px;border-left:1px solid rgba(0,0,0,.5)}
 @media(hover:hover){.unit:hover .box{scale:1.018;filter:brightness(1.14)}}
-.hit{position:absolute;inset:0;z-index:2;padding:0;border:0;border-radius:5px;background:none;cursor:pointer}
+.hit{position:absolute;inset:0;z-index:2;padding:0;border:0;border-radius:4px;background:none;cursor:pointer}
 .hit:focus-visible{outline:2.5px solid #fff;outline-offset:1px}
-/* bezel: drive bays, vent grille, activity lights */
-.bezel{flex:1 1 20px;min-height:16px;max-height:32px;display:flex;align-items:stretch;gap:7px;padding:0 2px}
-.bezel u{flex:0 0 19px;border-radius:2px;background:linear-gradient(180deg,#3d474e,#20272c 30%,#14191d);box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22);display:grid;place-items:end center;padding-bottom:3px}
-.bezel u+u{margin-left:-4px}
-.bezel u::before{content:"";width:4px;height:3px;border-radius:1px;background:var(--led);box-shadow:0 0 4px var(--led)}
-.grille{flex:1;border-radius:3px;background:radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 0 0/6px 6px,radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 3px 3px/6px 6px,#262e34;box-shadow:inset 0 1px 3px rgba(0,0,0,.7)}
-.leds{align-self:center;display:flex;gap:5px}
-.leds i{width:7px;height:7px;border-radius:50%;background:var(--led);box-shadow:0 0 8px var(--led)}
+/* two drive bays, a vent grille where there is room for it */
+.bezel{flex:none;display:flex;gap:3px;margin-left:2px}
+.bezel u{width:12px;border-radius:2px;background:linear-gradient(180deg,#3d474e,#20272c 30%,#14191d);box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22);display:grid;place-items:end center;padding-bottom:4px}
+.bezel u::before{content:"";width:4px;height:4px;border-radius:1px;background:var(--led);box-shadow:0 0 4px var(--led)}
+.grille{flex:0 1 44px;display:none;border-radius:3px;background:radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 0 0/6px 6px,radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 3px 3px/6px 6px,#262e34;box-shadow:inset 0 1px 3px rgba(0,0,0,.7)}
+.sidebar{flex:none;width:28px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly}
+.leds{display:flex;gap:4px}
+.leds i{width:6px;height:6px;border-radius:50%;background:var(--led);box-shadow:0 0 7px var(--led)}
 .starting .leds i{animation:pulse 1.5s ease-in-out infinite}
 .starting .leds i+i{animation-delay:.2s}
-.busy .leds i,.busy .bezel u::before{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i,.busy .bezel u:nth-child(2n)::before{animation-delay:-.37s;animation-duration:.61s}.busy .bezel u:nth-child(3)::before{animation-delay:-.5s;animation-duration:.43s}
+.busy .leds i,.busy .bezel u::before{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i,.busy .bezel u:nth-child(2n)::before{animation-delay:-.37s;animation-duration:.61s}
 .error .leds i{animation:blink 1.2s steps(2,jump-none) infinite}
 @keyframes blink{50%{opacity:.2}}
 @keyframes pulse{50%{opacity:.22;box-shadow:0 0 0 var(--led)}}
 /* the display */
-.front{flex:1 0 auto;display:flex;align-items:center;gap:9px}
-.disp{flex:1;min-width:0;align-self:stretch;padding:6px 8px 7px;border-radius:5px;display:grid;align-content:space-evenly;gap:1px;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 34%),color-mix(in srgb,var(--led) 13%,#05090c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--led) 34%,#05090c),inset 0 2px 6px rgba(0,0,0,.7);transition:background .3s,box-shadow .3s}
-.disp>*{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;line-height:1.35}
+.disp{flex:1;min-width:0;padding:1px 7px;border-radius:4px;display:grid;align-content:space-evenly;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 34%),color-mix(in srgb,var(--led) 13%,#05090c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--led) 34%,#05090c),inset 0 2px 6px rgba(0,0,0,.7);transition:background .3s,box-shadow .3s}
+.disp>*{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;line-height:15px}
 .disp b,.disp small{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.disp b{flex:1;font:650 14px/1.3 var(--text);color:color-mix(in srgb,var(--led) 76%,#fff)}
-.disp time{font:550 12.5px/1 var(--text);font-variant-numeric:tabular-nums;color:#cfdce2}
-.disp small{display:block}
-.disp .job{font-size:12.5px;font-weight:550}.disp .job:empty{display:none}
-.disp .id{font:500 11px/1.35 var(--mono);color:#9fb3bc;letter-spacing:-.02em}
-.gauge{font-size:11.5px;font-variant-numeric:tabular-nums;color:#b9c9d0}
-.gauge s{flex:1;max-width:110px;height:5px;border-radius:9px;background:rgba(255,255,255,.13);overflow:hidden}
+.disp b{flex:1;font:650 13.5px/16px var(--text);color:color-mix(in srgb,var(--led) 76%,#fff)}
+.disp time{font:550 12px/1 var(--text);font-variant-numeric:tabular-nums;color:#cfdce2}
+.disp .job{flex:1;font-size:12px;font-weight:550}.disp .job:empty,.disp .job:not(:empty)+.id{display:none}
+.disp .id{flex:1;font:500 11px/15px var(--mono);color:#9fb3bc;letter-spacing:-.02em}
+.disp .pct,.gauge{font-size:11.5px;font-variant-numeric:tabular-nums;color:#b9c9d0}
+.disp .gauge{display:none}
+.gauge s{flex:1;height:5px;border-radius:9px;background:rgba(255,255,255,.13);overflow:hidden}
 .gauge s::before{content:"";display:block;height:100%;border-radius:9px;background:var(--led);transform:translateX(calc(var(--load,0)*1% - 100%));transition:transform .9s ease-out}
-.gauge .mem{margin-left:auto}
-.pwr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--led);background:radial-gradient(circle at 40% 30%,#424c53,#1a2025 72%);box-shadow:0 0 0 2px #0a0e11,0 0 0 3.5px color-mix(in srgb,var(--led) 70%,#0a0e11),0 0 12px 1px color-mix(in srgb,var(--led) 45%,transparent)}
-.pwr svg{width:17px;height:17px;stroke-width:2.4}
+.pwr{flex:none;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;color:var(--led);background:radial-gradient(circle at 40% 30%,#424c53,#1a2025 72%);box-shadow:0 0 0 1.5px #0a0e11,0 0 0 2.5px color-mix(in srgb,var(--led) 70%,#0a0e11),0 0 9px 1px color-mix(in srgb,var(--led) 40%,transparent)}
+.pwr svg{width:11px;height:11px;stroke-width:2.8}
+@container (min-height:60px){.disp .gauge{display:flex}.pwr{width:23px;height:23px}.pwr svg{width:13px;height:13px}}
+@container (min-height:80px){.box{padding-top:7px;padding-bottom:10px}.sidebar{width:32px}.pwr{width:29px;height:29px}.pwr svg{width:16px;height:16px}}
+@container (min-height:80px) and (min-width:240px){.disp b{font-size:14.5px;line-height:18px}.disp time,.disp .job{font-size:12.5px}}
+@container (min-width:310px){.grille{display:block}.bezel u{width:15px}.disp .job:not(:empty)+.id{display:block;flex:none}}
+@container (max-width:226px){.bezel u+u{display:none}}
 /* light bar along the lower edge */
-.flow{position:absolute;left:13px;right:13px;bottom:3px;height:2.5px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--led) 78%,transparent)}
+.flow{position:absolute;left:15px;right:15px;bottom:3px;height:2px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--led) 78%,transparent)}
 .busy .flow::before{content:"";display:block;width:38%;height:100%;background:linear-gradient(90deg,transparent,#fff,transparent);animation:flow 1.6s linear infinite}
 @keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
 /* in, out, and the quiet version for units that were already there when the page opened */
@@ -259,7 +298,7 @@ input:disabled{opacity:.55;cursor:default}
   82%{transform:scale(1.014)}}
 @keyframes glow{0%,45%{box-shadow:inset 0 0 0 1.5px #fff,0 0 0 1px var(--led),0 0 60px 14px var(--led)}}
 @keyframes enter{from{transform:scale(1.07);opacity:0}}
-@keyframes popout{45%{transform:translateY(6px) scale(1.14);opacity:1}100%{transform:translateY(74px) scale(1.22);opacity:0}}
+@keyframes popout{45%{transform:translateY(6px) scale(1.14);opacity:1}100%{transform:translateY(60px) scale(1.18);opacity:0}}
 
 /* power: wall socket, plug and the switch */
 .supply{position:absolute;z-index:0;right:0;top:0;bottom:0;width:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none;text-align:center;padding-bottom:56px}
@@ -280,13 +319,13 @@ input:disabled{opacity:.55;cursor:default}
 .off .wall{--glow2:transparent}
 .off .lamp,.off .led-w,.off .rail i{background:#26343c;box-shadow:none;fill:#26343c;filter:none}
 .off .lcd{color:#7f9aa6;text-shadow:none}
-.off .sign>span{filter:brightness(.62)}
+.off .sign>span,.off .blank{filter:brightness(.62)}
 .off .unit:not(.busy,.starting){--led:#33434c;--gl:0px}
 .off .unit:not(.busy,.starting) .box{filter:brightness(.6)}
 .off .unit:not(.busy,.starting) .disp :is(b,small,time,span){color:#8fa3ad}
 .off .unit:not(.busy,.starting) i{animation:none;box-shadow:none}
 .off .power{--pc:#f0a63c;color:#a35c00}
-.off .busy .disp div{gap:4px}.off .busy .disp b{font-size:11.5px;letter-spacing:-.01em}.off .busy .disp b span{padding:2px 6px;border-radius:99px;background:var(--led);color:#1d1000}
+.off .busy .disp div{gap:4px}.off .busy .disp b{font-size:11.5px;letter-spacing:-.01em}.off .busy .disp b span{padding:1px 6px;border-radius:99px;background:var(--led);color:#1d1000}
 .powering:not(.off) .leds i{animation:boot .16s steps(2,jump-none) calc(var(--n)*95ms) 4}
 @keyframes boot{50%{opacity:.1}}
 
@@ -345,7 +384,7 @@ summary:hover{color:var(--fg)}
 .open>.fold{grid-template-rows:1fr;visibility:visible}
 .fold>div{overflow:hidden;min-height:0}
 .settings{margin:16px -10px 0 -14px;padding:14px 14px 10px;border-top:1px solid var(--line);max-height:440px}
-.fields{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.fields{display:grid;align-items:end;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .tile .fields{grid-template-columns:1fr}
 .field label,.lab{display:block;font-size:14px;font-weight:550}
 .top-l{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:28px;margin-bottom:4px}
@@ -356,17 +395,14 @@ summary:hover{color:var(--fg)}
 .savebar .btn.prime,.savebar .btn.prime:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 3px 0 var(--flow),0 8px 10px -6px var(--shade)}
 .tile .savebar .msg{margin:0}
 
-.duo.hist{grid-template-columns:minmax(0,2.1fr) minmax(0,1fr)}
-/* lower half */
-.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:22px;align-items:stretch}
-.tablebox{max-height:340px;margin:0 -10px -6px 0;padding-right:8px}
+/* lists and tables in the windows */
 table{width:100%;border-collapse:separate;border-spacing:0}
 th{position:sticky;top:0;z-index:1;text-align:left;font-weight:550;font-size:13px;color:var(--dim);padding:4px 10px 9px 0;transition:background .2s}
 .scrolled th{background:var(--solid)}
 td{padding:9px 10px 9px 0;border-top:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 td:first-child{font-weight:600}td:last-child{text-align:right;padding-right:0}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
-.log{list-style:none;margin:0 -10px -6px 0;padding:0 10px 0 0;max-height:340px;font-size:14px}
+.log{list-style:none;font-size:14px}
 .log li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;padding:8px 0 8px 12px;border-left:3px solid var(--line);margin-bottom:5px}
 .log time{color:var(--dim);font-size:13px;line-height:21px;font-variant-numeric:tabular-nums}
 .log span{overflow-wrap:anywhere}
@@ -379,13 +415,18 @@ td:first-child{font-weight:600}td:last-child{text-align:right;padding-right:0}
 .wide{margin-top:18px}
 
 dialog{border:1px solid var(--edge);border-radius:22px;padding:24px;max-width:min(430px,calc(100vw - 32px));color:var(--fg);background:var(--solid);box-shadow:inset 0 1px 0 var(--lip),0 50px 90px -10px rgba(0,10,20,.6)}
-dialog[open]{animation:pop .26s var(--spring)}
-dialog::backdrop{background:rgba(4,16,26,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+/* open and close both move: the closed state is what it starts from and goes back to */
+dialog{opacity:0;translate:0 18px;scale:.965;transition:opacity .2s,translate .3s var(--spring),scale .3s var(--spring),overlay .3s allow-discrete,display .3s allow-discrete}
+dialog[open]{opacity:1;translate:0 0;scale:1}
+@starting-style{dialog[open]{opacity:0;translate:0 -14px;scale:.965}}
+dialog::backdrop{background:rgba(4,16,26,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);opacity:0;transition:opacity .25s,overlay .3s allow-discrete,display .3s allow-discrete}
+dialog[open]::backdrop{opacity:1}
+@starting-style{dialog[open]::backdrop{opacity:0}}
 dialog p{margin-top:8px;color:var(--dim)}
 dialog .acts{justify-content:flex-end}
 
-/* targets on the main page */
-.over{list-style:none;margin:0 -10px -6px -8px;padding:0 8px 0 0;max-height:340px}
+/* targets */
+.over{list-style:none}
 .over li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:9px 8px;border-radius:12px;cursor:pointer}
 .over li+li{margin-top:2px}.over li:hover{background:var(--glass2)}
 .over .badge{width:34px;height:34px;border-radius:10px}.over .badge svg{width:18px;height:18px}
@@ -393,14 +434,12 @@ dialog .acts{justify-content:flex-end}
 .over .owner{margin-top:2px;gap:2px 8px}.over .pills{justify-content:flex-end;gap:6px}
 .over .msg{grid-column:2/5;font-size:13px}
 .over li.off0 .badge,.over li.off0 .tname{opacity:.55}
-#overview[hidden]+section{grid-column:1/-1}
-.panel>header .go{margin-left:auto;align-self:center}
 
 /* floating windows */
-dialog.win{padding:0;overflow:hidden;max-width:none}
-dialog.win[open]{display:flex;flex-direction:column}
+dialog.win{padding:0;overflow:hidden;max-width:none;flex-direction:column}
+dialog.win[open]{display:flex}
 .win>header{display:flex;align-items:center;gap:14px;padding:14px 12px 14px 22px;border-bottom:1px solid var(--line)}
-#settings{width:min(1040px,calc(100vw - 40px));height:min(860px,calc(100dvh - 48px))}
+#settings{--w:1040px;--h:860px;height:min(var(--h),calc(100dvh - 48px))}
 #settings>header h2{margin-right:auto}
 .tabs{display:flex;gap:4px;padding:4px;border-radius:13px;background:var(--well);box-shadow:inset 0 2px 5px -1px var(--shade)}
 .tabs button{border:0;border-radius:9px;min-height:36px;padding:0 15px;background:none;color:var(--dim);font-size:14px;font-weight:600;cursor:pointer}
@@ -415,14 +454,13 @@ dialog.win[open]{display:flex;flex-direction:column}
 @keyframes ping{0%,40%{outline:3px solid var(--teal);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:9px}}
 
 /* history */
-.seek{position:relative;width:250px;margin-left:auto}
+.tools{display:flex;align-items:flex-start;gap:10px 16px;flex-wrap:wrap}.tools .chips{flex:1 1 420px}
+.seek{position:relative;width:250px;margin:0 0 12px}
 .seek svg{position:absolute;left:12px;top:12px;color:var(--dim);pointer-events:none}.seek input{padding-left:38px}
-#history>header{align-items:center;margin-bottom:12px}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
 .chip{min-height:33px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--glass2);color:var(--dim);font-size:13.5px;font-weight:550;cursor:pointer;transition:background .15s,color .15s}
 .chip:hover{color:var(--fg)}
 .chip[aria-pressed=true]{color:#fff;border-color:transparent;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
-.histbox{max-height:430px;margin:0 -10px -6px -8px;padding-right:8px}
 .ht td:last-child{text-align:left}.ht th:first-child,.ht td:first-child{padding-left:8px}
 .ht td:first-child{font-weight:400;color:var(--dim)}.ht td:nth-child(2){font-weight:600}
 .ht tr.has{cursor:pointer}.ht tr.has:hover td{background:var(--glass2)}
@@ -430,12 +468,52 @@ dialog.win[open]{display:flex;flex-direction:column}
 .link{display:inline-flex;align-items:center;gap:7px;border:0;background:none;padding:2px 0;border-radius:6px;font-size:14px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
 .link svg{width:16px;height:16px;color:var(--teal)}.has:hover .link,.link:hover{text-decoration:underline}
 .ht a,#con a{color:var(--blue);text-decoration:none}.ht a:hover,#con a:hover{text-decoration:underline}
-#events{max-height:488px}
+
+/* menu windows */
+dialog.win{--w:860px;--h:760px;width:min(var(--w),calc(100vw - 40px));max-height:min(var(--h),calc(100dvh - 48px))}
+#w_history{--w:1120px;height:min(var(--h),calc(100dvh - 48px))}#w_events{--w:760px}#w_profiles{--w:900px}#w_caches{--w:940px}#w_runners{--w:920px}#w_targets{--w:760px}
+.win>header{min-height:64px;flex:none}.win>header h2+.dim{margin-right:auto}.win>header [data-close]{margin-left:auto}.win>header .go+[data-close]{margin-left:0}
+.body{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:16px 22px 20px}#w_history .body{flex:1}
+.body>.scroll{flex:0 1 auto;min-height:0;max-height:none;margin:0 -12px 0 -8px;padding:0 10px 0 8px}
+.body>p.dim{margin:6px 0 4px}
+.sheet{display:block;overflow:auto;overscroll-behavior:contain}
+.sheet h3{font-size:16px;font-weight:650}.sheet p{margin:0}
+.sheet .row,.pinfo .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+select{appearance:none;-webkit-appearance:none;width:100%;font:inherit;color:inherit;min-height:42px;padding:9px 38px 9px 12px;border-radius:12px;border:1px solid var(--wellline);cursor:pointer;text-overflow:ellipsis;background:linear-gradient(45deg,transparent 50%,var(--dim) 50%) calc(100% - 19px) 19px/6px 6px no-repeat,linear-gradient(-45deg,transparent 50%,var(--dim) 50%) calc(100% - 13px) 19px/6px 6px no-repeat,var(--well);box-shadow:inset 0 2px 5px -1px var(--shade)}
+select:focus{outline:2.5px solid var(--teal);outline-offset:0;border-color:transparent}
+select option,select optgroup{background:var(--solid);color:var(--fg)}
+.area{min-height:64px;resize:vertical}
+/* profile: what it holds, how its image is doing, and the log of the build */
+.pinfo{display:grid;gap:9px;min-width:0}
+.pinfo .building{--c:var(--amber)}.pill.building::before{animation:pulse 1.2s ease-in-out infinite}.pinfo .ready{--c:var(--green)}
+.pinfo .quiet{min-height:30px;font-size:13px;padding:0 9px}
+.blog{margin:0;border:0;padding:0}.blog summary{font-size:13px}
+.blog pre{margin:8px 0 0;max-height:220px;padding:11px 13px;border-radius:11px;background:#050e14;color:#c9dde4;font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62)}
+.tip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:12px;font-size:13.5px;background:color-mix(in srgb,var(--amber) 11%,transparent);border:1px solid color-mix(in srgb,var(--amber) 34%,transparent)}
+.tip .chip{color:var(--fg);background:var(--key);min-height:31px}
+.sect{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:12px}
+.sect>h4{margin:0;font:650 15px/1.3 var(--display)}
+.duo2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px 22px;align-items:start}
+.tile.open{grid-column:1/-1}.tile.open .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.cards{display:grid;gap:12px;margin:12px 0 24px}
+.card{padding:14px 16px;border-radius:16px;background:var(--glass2);border:1px solid var(--line);display:grid;gap:9px;min-width:0}
+.card .name{font-weight:650;font-size:15.5px;overflow-wrap:anywhere}.card code{font:500 12.5px var(--mono);color:var(--dim)}
+.card .right{margin-left:auto;display:flex;gap:2px}.card .right .quiet{min-height:32px;padding:0 9px}
+.card.edit{gap:16px;background:var(--glass);border-color:color-mix(in srgb,var(--teal) 45%,transparent)}
+.card .savebar{margin-top:0;padding-bottom:0}
+/* cache: how full */
+.fill{display:grid;gap:5px;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
+.fill s{display:block;height:9px;border-radius:9px;overflow:hidden;background:var(--well);box-shadow:inset 0 1px 3px var(--shade),0 0 0 1px var(--line)}
+.fill s::before{content:"";display:block;height:100%;width:calc(var(--full,0)*1%);border-radius:9px;background:linear-gradient(90deg,#1c8f9b,#24a679);transition:width .6s}
+.fill.over0 s::before{background:linear-gradient(90deg,#d98a24,#c83c3c)}
+.ct td{vertical-align:middle}.ct .fill{min-width:130px;max-width:240px}
+.switchrow{display:flex;align-items:center;gap:12px;min-height:42px}.switchrow label{font-weight:550;font-size:14px;cursor:pointer}
+.ht td .small{overflow-wrap:anywhere}
 
 /* console: a terminal, dark in both themes */
 #con{color-scheme:dark;--fg:#dcebf0;--dim:#8fabb7;--solid:#0b1922;--glass2:rgba(120,176,200,.14);--line:rgba(170,210,226,.14);--edge:rgba(190,228,242,.2);--lip:rgba(225,246,255,.16);--key:#1d3a4b;--keylow:#071620;--shade:rgba(0,6,12,.6);
   --blue:#8db5ff;--teal:#45c6d2;--green:#4fd6a0;--amber:#f5bd5c;--red:#ff8f88;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62);
-  width:min(1040px,calc(100vw - 40px));height:min(720px,calc(100dvh - 48px))}
+  --w:1040px;height:min(720px,calc(100dvh - 48px))}
 #con header{background:linear-gradient(180deg,rgba(120,176,200,.10),transparent)}
 #con .id{flex:1;min-width:0}#con h2{font:600 16px/1.3 var(--mono);overflow-wrap:anywhere}
 #con p{margin:2px 0 0;overflow-wrap:anywhere}
@@ -456,26 +534,22 @@ dialog.win[open]{display:flex;flex-direction:column}
 @media(max-width:1180px){
   .hero,.out .hero{height:auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "room" "line";grid-template-rows:none}
   .out .hero{grid-template-areas:"say" "room"}
-  .room{height:var(--sh)}.queue{max-height:300px}
-  .duo,.duo.hist{grid-template-columns:minmax(0,1fr)}
+  .hero{--sh:clamp(620px + var(--rise),calc(100svh - var(--top) - 60px),980px)}.room{height:var(--sh)}.queue{max-height:300px}
   .login{max-width:none}
 }
-/* low windows: a unit with a job shows the job and leaves the id to the tooltip and the console */
-@media(max-height:880px) and (min-width:701px){.disp .job:not(:empty)+.id{display:none}}
-@media(max-width:900px){
-  #b_logout{width:44px;padding:0}#b_logout span{display:none}
-}
 @media(max-width:700px){
-  main{padding:14px 14px 36px;gap:18px}
+  main{padding:0 14px 30px;gap:16px}
   .panel{padding:17px;border-radius:20px}
-  .top .pills{order:3;width:100%}.top .btn,.top .quiet{width:44px;min-height:44px;padding:0}.top button span{display:none}
+  /* only the menu row stays when the page is scrolled */
+  .top{top:calc(-1*var(--lift,0px));margin:0 -14px -8px;padding:12px 14px 8px}.top>.pills{order:3;width:100%;gap:6px}.top>#b_logout{order:0}.top .pill{font-size:12.5px}
+  .top>.menu{gap:0;padding:3px}.menu button{position:relative;flex:1 0 auto;min-width:40px;flex-direction:column;gap:3px;min-height:50px;padding:5px 1px 4px;font-size:clamp(9px,2.7vw,11px);letter-spacing:-.01em;line-height:1.1}.menu svg{width:20px;height:20px}
+  .menu em:not(:last-child){display:none}.menu .n{position:absolute;top:1px;left:calc(50% + 5px);gap:1px}.menu em{min-width:16px;height:16px;padding:0 4px;font-size:10px;color:#fff;background:var(--badge,#33515f)}.menu .warn{--badge:#b86a00}.menu .bad{--badge:#c23a3a}.menu .ok{--badge:#14805a}
   /* phone: the racks on top, side by side to swipe; socket and switch below them */
-  .room{--side:0px;height:auto;border-radius:22px;background:linear-gradient(180deg,var(--wall1),var(--wall2))}
+  .room{--side:0px;height:auto;display:flex;flex-direction:column;border-radius:22px;background:linear-gradient(180deg,var(--wall1),var(--wall2))}
   .wall{bottom:0}
-  .hud{position:relative;inset:auto;padding:14px 14px 0}.hud .dim{display:none}
-  .racks{position:relative;inset:auto;padding:22px 22px 30px;gap:24px;scroll-snap-type:x mandatory;scroll-padding:22px}
-  .rack{--uh:126px;flex:0 0 min(292px,100%)}
-  .step{display:none}
+  .hud{position:relative;order:-1;inset:auto;padding:14px 14px 0;flex-wrap:wrap}.hud .quiet{margin:0}.rtabs{flex:0 0 calc(100% + 14px)}
+  .racks{position:relative;inset:auto;padding:calc(20px + var(--rise)) 22px 30px;gap:24px;scroll-snap-type:x mandatory;scroll-padding:22px}
+  .hero{--uh:62px}.stack{flex:0 0 min(292px + var(--wide,0px),100%)}
   .rail{right:22px;bottom:auto;top:var(--rail,400px)}
   .supply{position:relative;width:auto;display:grid;grid-template-columns:172px minmax(0,1fr);gap:0 6px;padding:0 16px 24px 0;justify-items:center;align-items:center}
   #plugs{width:172px;height:203px;grid-row:1/5}.supply p{max-width:none}
@@ -483,6 +557,7 @@ dialog.win[open]{display:flex;flex-direction:column}
   .keys{gap:5px}.keys span{width:calc((100% - 57px)/8);height:46px;font-size:21px;border-radius:9px}.keys span.dash{width:12px}
   .over li{grid-template-columns:auto minmax(0,1fr) auto}.over .pills{grid-row:2;grid-column:2/4;justify-content:flex-start}.over .switch{grid-row:1;grid-column:3}.over .msg{grid-column:1/4}
   .seek{width:100%}
+  .body{padding:12px 14px max(16px,env(safe-area-inset-bottom))}.win>header{min-height:56px}.card{padding:12px 13px}.card .right{margin-left:-9px;width:100%}
   dialog.win{width:100vw!important;height:100dvh!important;max-height:none;border:0;border-radius:0}
   .win>header{padding:10px 8px 10px 14px;gap:10px}#settings>header{flex-wrap:wrap}#settings .tabs{order:3;width:100%}#settings .tabs button{flex:1}
   .pane{padding:16px 14px}.tile{padding:14px}
@@ -500,8 +575,8 @@ dialog.win[open]{display:flex;flex-direction:column}
   .ht td:nth-child(1){grid-row:3;font-size:13px}.ht td:nth-child(2){grid-row:1}.ht td:nth-child(3){grid-row:2;grid-column:1/3}
   .ht td:nth-child(4){grid-row:3;grid-column:2;color:var(--dim);font-size:13px;text-align:right}.ht td:nth-child(5){grid-row:1;grid-column:2}
   .ht td:nth-child(6){grid-row:4;grid-column:1/3}.ht td:nth-child(6):empty{display:none}
-  .histbox{max-height:520px}
-  .field input,.find input,.seek input,textarea{font-size:16px}
+  .ct td:nth-child(1){grid-column:1}.ct td:nth-child(2){grid-row:2;grid-column:1/3}.ct .fill{max-width:none}.ct td:nth-child(3){grid-row:3;color:var(--dim);font-size:13px}.ct td:nth-child(4){grid-row:1;grid-column:2;text-align:right}.ct td:nth-child(5){grid-row:3;grid-column:2}
+  .field input,.find input,.seek input,textarea,select,.card input{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -524,18 +599,24 @@ dialog.win[open]{display:flex;flex-direction:column}
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.500v8M7.200 6.700a7.300 7.300 0 1 0 9.600 0"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.200"/><path d="M12 2.500V6M12 18v3.500M2.500 12H6M18 12h3.500"/></symbol>
+  <symbol id="i-rack" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.800"/><rect x="4" y="13" width="16" height="7" rx="1.800"/><path d="M7.500 7.500h.01M7.500 16.500h.01M11.500 7.500H17M11.500 16.500H17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.300l3.500 2.200"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3.500 20 7.700v8.600l-8 4.200-8-4.200V7.700zM4.200 7.800 12 12l7.800-4.200M12 12v8.300"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7.500" ry="2.800"/><path d="M4.500 6v12c0 1.600 3.400 2.800 7.500 2.800s7.500-1.200 7.500-2.800V6M4.500 12c0 1.600 3.400 2.800 7.500 2.800s7.500-1.200 7.500-2.800"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></symbol>
 </svg>
 
 <main id="app" hidden>
-  <div class="top">
+  <div class="top" id="top">
     <div class="brand"><img src="/icon-192.png" alt=""><span data-t="title"></span></div>
     <div class="pills"><span class="pill" id="p_gh"></span><span class="pill" id="p_docker"></span><span class="pill" id="p_state"></span></div>
-    <button class="btn" id="b_settings" type="button" data-l="settings"><svg class="i"><use href="#i-tune"/></svg><span data-t="settings"></span></button>
-    <button class="quiet" id="b_logout" type="button" data-l="logout" hidden><svg class="i"><use href="#i-out"/></svg><span data-t="logout"></span></button>
+    <nav class="menu" id="menu" data-l="menu"><button type="button" data-win="w_targets"><svg class="i"><use href="#i-target"/></svg><span data-t="targets"></span><span class="n" id="n_targets"></span></button><button type="button" data-win="w_runners"><svg class="i"><use href="#i-rack"/></svg><span data-t="runners"></span><span class="n" id="n_runners"></span></button><button type="button" data-win="w_history"><svg class="i"><use href="#i-clock"/></svg><span data-t="history"></span></button><button type="button" data-win="w_events"><svg class="i"><use href="#i-bell"/></svg><span data-t="events"></span><span class="n" id="n_events"></span></button><button type="button" data-win="w_profiles"><svg class="i"><use href="#i-box"/></svg><span data-t="profiles"></span><span class="n" id="n_profiles"></span></button><button type="button" data-win="w_caches"><svg class="i"><use href="#i-disk"/></svg><span data-t="caches"></span></button><button id="b_settings" type="button"><svg class="i"><use href="#i-tune"/></svg><span data-t="settings"></span></button></nav>
+    <button class="quiet" id="b_logout" type="button" data-l="logout" hidden><svg class="i"><use href="#i-out"/></svg></button>
   </div>
 
-  <section class="hero">
+  <section class="hero" id="hero">
     <div class="say" id="say">
       <h1 id="headline"></h1>
       <p class="dim" id="checked"></p>
@@ -569,8 +650,7 @@ dialog.win[open]{display:flex;flex-direction:column}
     <div class="room" id="room">
       <div class="wall"></div><div class="rail" id="rail"><i></i></div>
       <div class="racks" id="racks" role="group" tabindex="0" data-l="racks"></div>
-      <button class="btn step" id="go_l" type="button" data-l="goL" hidden><svg class="i"><use href="#i-down"/></svg></button><button class="btn step" id="go_r" type="button" data-l="goR" hidden><svg class="i"><use href="#i-down"/></svg></button>
-      <div class="hud"><span class="lcd" id="lcd"><i class="lamp"></i><span></span></span><button class="reset" id="b_slots" type="button" data-t="slotsEdit"></button><span class="dim small" id="rack_hint"></span></div>
+      <div class="hud"><span class="lcd" id="lcd"><i class="lamp"></i><span></span></span><button class="quiet" id="b_slots" type="button" data-l="slotsEdit"><svg class="i"><use href="#i-tune"/></svg></button><div class="rtabs" id="rtabs" role="group" data-l="targets" hidden></div></div>
       <div class="supply">
         <svg id="plugs" viewBox="0 0 212 250" aria-hidden="true">
           <defs><linearGradient id="g1" x2="0" y2="1"><stop stop-color="#fdfefe"/><stop offset="1" stop-color="#b9ccd6"/></linearGradient><linearGradient id="g2" x2="0" y2="1"><stop stop-color="#4b6371"/><stop offset=".45" stop-color="#2a3e4a"/><stop offset="1" stop-color="#101c24"/></linearGradient><linearGradient id="g3" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#8b9ba4"/></linearGradient></defs>
@@ -591,33 +671,57 @@ dialog.win[open]{display:flex;flex-direction:column}
       <p class="dim small" id="no_line" data-t="lineNone"></p>
     </div>
   </section>
+</main>
 
-  <div class="duo">
-    <section class="panel" id="overview"><header><h2 data-t="targets"></h2><span class="dim small" id="over_count"></span><button class="quiet go" id="b_add" type="button"><svg class="i"><use href="#i-plus"/></svg><span data-t="add"></span></button></header>
-      <ul class="over scroll" id="over"></ul>
-      <p class="dim" id="no_over" data-t="noOver"></p>
-    </section>
-    <section class="panel"><header><h2 data-t="runners"></h2></header>
-      <div class="tablebox scroll" id="tablebox" tabindex="0" data-l="runners"><table class="rt"><thead><tr><th data-t="name"></th><th data-t="target"></th><th data-t="state"></th><th data-t="idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table></div>
-      <p class="dim" id="no_runners" data-t="noRunners"></p>
-    </section>
-  </div>
+<dialog class="win" id="w_targets" aria-labelledby="h_targets">
+  <header><h2 id="h_targets" data-t="targets"></h2><span class="dim small" id="over_count"></span><button class="quiet go" id="b_add" type="button"><svg class="i"><use href="#i-plus"/></svg><span data-t="add"></span></button><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body"><ul class="over scroll" id="over"></ul><p class="dim" id="no_over" data-t="noOver"></p></div>
+</dialog>
 
-  <div class="duo hist">
-    <section class="panel" id="history">
-      <header><h2 data-t="history"></h2><span class="dim small" id="hist_count"></span>
-        <div class="seek"><svg class="i"><use href="#i-search"/></svg><input id="f_hist" type="search" autocomplete="off" spellcheck="false" data-l="histPh"></div></header>
-      <div class="chips" id="hist_chips" role="group" data-l="histFilter"></div>
+<dialog class="win" id="w_runners" aria-labelledby="h_runners">
+  <header><h2 id="h_runners" data-t="runners"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body"><div class="tablebox scroll" id="tablebox" tabindex="0" data-l="runners"><table class="rt"><thead><tr><th data-t="name"></th><th data-t="target"></th><th data-t="state"></th><th data-t="idle"></th><th></th></tr></thead><tbody id="runners"></tbody></table></div><p class="dim" id="no_runners" data-t="noRunners"></p></div>
+</dialog>
+
+<dialog class="win" id="w_history" aria-labelledby="h_history">
+  <header><h2 id="h_history" data-t="history"></h2><span class="dim small" id="hist_count"></span><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body"><div class="tools"><div class="chips" id="hist_chips" role="group" data-l="histFilter"></div><div class="seek"><svg class="i"><use href="#i-search"/></svg><input id="f_hist" type="search" autocomplete="off" spellcheck="false" data-l="histPh"></div></div>
       <p class="msg bad" id="hist_err" role="alert"></p>
       <div class="histbox scroll" id="histbox" tabindex="0" data-l="history" hidden><table class="ht"><thead><tr><th data-t="ended"></th><th data-t="target"></th><th data-t="container"></th><th data-t="duration"></th><th data-t="result"></th><th data-t="job"></th></tr></thead><tbody id="hist"></tbody></table></div>
-      <p class="dim" id="hist_empty"></p>
-    </section>
-    <section class="panel"><header><h2 data-t="events"></h2></header>
-      <ul class="log scroll" id="events" tabindex="0" data-l="events"></ul>
-      <p class="dim" id="no_events" data-t="noEvents"></p>
-    </section>
-  </div>
-</main>
+      <p class="dim" id="hist_empty"></p></div>
+</dialog>
+
+<dialog class="win" id="w_events" aria-labelledby="h_events">
+  <header><h2 id="h_events" data-t="events"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body"><ul class="log scroll" id="events" tabindex="0" data-l="events"></ul><p class="dim" id="no_events" data-t="noEvents"></p></div>
+</dialog>
+
+<dialog class="win" id="w_profiles" aria-labelledby="h_profiles">
+  <header><h2 id="h_profiles" data-t="profiles"></h2><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body sheet"><p class="dim" data-t="profilesHelp"></p>
+    <div class="row" style="margin-top:18px"><h3 data-t="customs"></h3><button class="btn" id="pf_new" type="button" style="margin-left:auto"><svg class="i"><use href="#i-plus"/></svg><span data-t="newProfile"></span></button></div>
+    <form class="card edit" id="pf_form" novalidate hidden style="margin-top:12px"><h3 id="pf_title"></h3>
+      <div class="duo2"><div class="field"><label for="pf_label" data-t="name"></label><input id="pf_label" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="pf_id" data-t="pfId"></label><input id="pf_id" maxlength="40" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+        <div class="field"><label for="pf_base" data-t="pfBase"></label><input id="pf_base" spellcheck="false" autocapitalize="off" autocomplete="off"></div></div>
+      <div class="field"><label for="pf_apt" data-t="pfApt"></label><textarea class="scroll area" id="pf_apt" spellcheck="false" autocapitalize="off" placeholder="libssl-dev, cmake"></textarea></div>
+      <div class="field"><label for="pf_setup" data-t="pfSetup"></label><textarea class="scroll" id="pf_setup" spellcheck="false" autocapitalize="off" placeholder="curl -fsSL https://bun.sh/install | bash"></textarea></div>
+      <div class="field"><label for="pf_env" data-t="pfEnv"></label><textarea class="scroll area" id="pf_env" spellcheck="false" autocapitalize="off" placeholder="PATH=/root/.bun/bin:$PATH"></textarea></div>
+      <div class="savebar"><button class="btn prime" id="pf_save" data-t="save"></button><button class="quiet" id="pf_cancel" type="button" data-t="cancel"></button><span class="msg" id="pf_msg" role="status"></span></div></form>
+    <div class="cards" id="pf_own"></div><p class="dim" id="pf_none" data-t="noCustoms" style="margin-bottom:22px"></p>
+    <h3 data-t="presets"></h3><div class="cards" id="pf_presets"></div></div>
+</dialog>
+
+<dialog class="win" id="w_caches" aria-labelledby="h_caches">
+  <header><h2 id="h_caches" data-t="caches"></h2><span class="dim small" id="cc_count"></span><button class="quiet" type="button" data-close data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+  <div class="body sheet"><p class="dim" data-t="cachesHelp"></p>
+    <div class="row" style="margin:14px 0 8px"><button class="btn" id="cc_now" type="button"><svg class="i"><use href="#i-refresh"/></svg><span data-t="cleanNow"></span></button><button class="btn" id="cc_all" type="button"><svg class="i"><use href="#i-trash"/></svg><span data-t="clearAll"></span></button></div>
+    <div id="cachebox"><table class="ct"><thead><tr><th data-t="target"></th><th data-t="size"></th><th data-t="lastUsed"></th><th data-t="state"></th><th></th></tr></thead><tbody id="caches"></tbody></table></div><p class="dim" id="no_caches" data-t="noCaches"></p>
+    <form class="sect" id="cc_form" novalidate><h3 data-t="defaults"></h3>
+      <div class="duo2"><div class="switchrow"><input class="switch" id="cc_enabled" type="checkbox" role="switch"><label for="cc_enabled" data-t="cOn"></label></div><div class="switchrow"><input class="switch" id="cc_auto_clean" type="checkbox" role="switch"><label for="cc_auto_clean" data-t="cAuto"></label></div></div>
+      <div class="duo2"><div class="field"><label for="cc_max_gb" data-t="cMax"></label><input id="cc_max_gb" type="number" min="1" max="10000" step="1" required></div><div class="field"><label for="cc_unused_days" data-t="cDays"></label><input id="cc_unused_days" type="number" min="1" max="3650" step="1" required></div><div class="field"><label for="cc_check_minutes" data-t="cCheck"></label><input id="cc_check_minutes" type="number" min="5" max="10080" step="1" required></div></div>
+      <div class="savebar"><button class="btn prime" id="cc_save" data-t="save"></button><span class="msg" id="cc_msg" role="status"></span></div></form></div>
+</dialog>
 
 <dialog class="win" id="settings" aria-labelledby="set_title">
   <header><h2 id="set_title" data-t="settings"></h2>
@@ -693,7 +797,7 @@ const T = {
     sock:"Docker-Socket in die Runner einhängen",sockHelp:"Jobs können dann Images bauen. Achtung: Jeder, der einen Workflow pushen kann, bekommt damit Root-Rechte auf dem Host. Nur für Repositories, denen du vertraust.",
     offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",done:"fertig",error:"Fehler",exited:"beendet"},
     hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Zieht den Stecker: keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Steckt den Stecker wieder ein, wartende Jobs bekommen Runner.",
-    lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),rackHint:"Klick auf einen Runner öffnet seine Konsole.",rackEmpty:"Runner erscheinen hier, sobald sie starten.",slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",goL:"Racks weiter links",goR:"Racks weiter rechts",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
+    lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
     line:"Warteschlange",lineCount:n => n === 1 ? "1 Job" : n + " Jobs, ältester zuerst",lineNone:"Kein Job wartet. Sind alle Slots belegt, reihen sich neue Jobs hier ein.",lineSince:"Wartezeit",
     add:"Hinzufügen",noOver:"Noch kein Ziel ausgewählt. Füge ein Repository oder eine Organisation hinzu.",overOn:(a,n) => a === n ? "" : `${a} von ${n} eingeschaltet`,openTarget:p => "Einstellungen öffnen: " + p,unsaved:"Noch nicht gespeichert.",
     upFor:t => "läuft seit " + t,
@@ -703,7 +807,17 @@ const T = {
     history:"Verlauf",histPh:"Verlauf durchsuchen",histFilter:"Nach Ergebnis filtern",all:"Alle",ended:"Ende",container:"Container",duration:"Dauer",result:"Ergebnis",job:"Job",
     histNone:"Noch kein Verlauf. Beendete Runner stehen später hier, mit ihrem Protokoll.",histNoHit:"Kein Eintrag passt zu Suche und Filter.",histFail:e => "Der Verlauf konnte nicht geladen werden: " + e,
     histCount:(n,t) => t > n ? `${n} von ${t}` : t === 1 ? "1 Eintrag" : t + " Einträge",openLog:n => "Protokoll öffnen: " + n,
-    r:{finished:"Job erledigt",idle:"Leerlauf",never_registered:"Nie angemeldet",manual:"Von Hand entfernt",error:"Fehler"}},
+    r:{finished:"Job erledigt",idle:"Leerlauf",never_registered:"Nie angemeldet",manual:"Von Hand entfernt",error:"Fehler",cache_cleaned:"Cache geleert"},
+    menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
+    profiles:"Profile",profile:"Profil",profileLabel:"Was in den Runnern installiert ist",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welches Profil ein Ziel nutzt, stellst du beim Ziel ein.",
+    presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt.",
+    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm"},
+    st:{none:"noch nicht gebaut",building:"wird gebaut",ready:"bereit",error:"Fehler"},builtAt:t => "gebaut vor " + t,rebuild:"Neu bauen",buildNow:"Jetzt bauen",buildLog:"Build-Protokoll",usedBy:n => n === 1 ? "von 1 Ziel genutzt" : `von ${n} Zielen genutzt`,
+    apt:"Pakete",basedOn:i => "basiert auf " + i,hasSetup:"eigene Befehle",envN:n => n === 1 ? "1 Variable" : n + " Variablen",nothingMore:"Nichts zusätzlich",baseHint:"Kein Node, Rust oder Python vorinstalliert.",takeNode:"Node + pnpm wählen",ownImage:"Das eigene Runner-Image dieses Ziels ist die Grundlage für das Profil.",
+    pfId:"ID",pfBase:"Basis-Image (optional)",pfApt:"Pakete (apt), mit Komma oder je Zeile",pfSetup:"Befehle beim Bauen, laufen als root",pfEnv:"Umgebungsvariablen, NAME=Wert je Zeile",badId:"ID: nur a-z, 0-9 und Bindestriche, nicht am Anfang oder Ende.",takenId:i => `Die ID ${i} ist schon vergeben.`,badEnv:l => "Keine gültige Zeile NAME=Wert: " + l,
+    caches:"Caches",cache:"Cache",cachesHelp:"Jedes Ziel hat einen eigenen Cache für npm, pnpm, cargo, pip und Tools. So muss ein Job nicht alles neu herunterladen.",size:"Größe",lastUsed:"Zuletzt benutzt",neverUsed:"noch nie",inUse:"in Benutzung",free:"frei",inUseInfo:"Ein Runner läuft damit, leeren geht danach",
+    noCaches:"Noch kein Cache. Er entsteht mit dem ersten Runner eines Ziels.",noCache:"Noch kein Cache angelegt. Er entsteht mit dem ersten Runner.",clear:"Leeren",clearCache:"Cache leeren",clearAll:"Alle freien leeren",cleanNow:"Jetzt aufräumen",clearQ:p => `Cache von ${p} leeren?`,clearAllQ:"Alle freien Caches leeren?",clearText:"Der nächste Job lädt wieder alles herunter.",clearYes:"Leeren",cleared:"Cache geleert.",cleanStarted:"Aufräumen läuft im Hintergrund.",
+    cacheSum:(n,t) => (n === 1 ? "1 Cache" : n + " Caches") + ", " + t,sizeOf:(a,b) => `${a} von ${b}`,cacheUse:"Cache nutzen",cacheMax:"Maximale Größe (GB)",useDef:on => "Standard " + (on ? "(an)" : "(aus)"),cOn:"Caches verwenden",cAuto:"Automatisch aufräumen",cMax:"Maximale Größe je Ziel (GB)",cDays:"Löschen, wenn ungenutzt seit (Tagen)",cCheck:"Prüfen alle (Minuten)"},
   en: {title:"Runner Manager",logout:"Sign out",refresh:"Check now",pause:"Pause",resume:"Resume",cancel:"Cancel",close:"Close",save:"Save",saving:"Saving …",saved:"Saved.",
     ghMiss:"GitHub CLI missing",ghNo:"Not signed in",dockerOk:"Docker ok",dockerBad:"Docker unreachable",active:"Active",paused:"Paused",
     signinGh:"Sign in with GitHub",loginTitle:"Connect your GitHub account",loginText:"Then pick repositories, and runners start by themselves as soon as jobs are waiting there.",
@@ -732,7 +846,7 @@ const T = {
     sock:"Mount the Docker socket into runners",sockHelp:"Jobs can then build images. Warning: everyone who can push a workflow gets root on the host. Only for repositories you trust.",
     offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",done:"done",error:"error",exited:"finished"},
     hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"Pulls the plug: no new runners. Running jobs finish.",resumeInfo:"Plugs it back in, waiting jobs get runners.",
-    lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),rackHint:"Click a runner to open its console.",rackEmpty:"Runners show up here as soon as they start.",slotsEdit:"Change the global maximum",racks:"Server racks",goL:"Racks to the left",goR:"Racks to the right",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
+    lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),slotsEdit:"Change the global maximum",racks:"Server racks",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
     line:"Waiting list",lineCount:n => n === 1 ? "1 job" : n + " jobs, oldest first",lineNone:"No job is waiting. When all slots are taken, new jobs line up here.",lineSince:"Waiting time",
     add:"Add",noOver:"No target selected yet. Add a repository or an organization.",overOn:(a,n) => a === n ? "" : `${a} of ${n} switched on`,openTarget:p => "Open settings: " + p,unsaved:"Not saved yet.",
     upFor:t => "up for " + t,
@@ -742,7 +856,17 @@ const T = {
     history:"History",histPh:"Search the history",histFilter:"Filter by result",all:"All",ended:"Ended",container:"Container",duration:"Duration",result:"Result",job:"Job",
     histNone:"No history yet. Finished runners will be listed here, with their logs.",histNoHit:"No entry matches the search and filter.",histFail:e => "The history could not be loaded: " + e,
     histCount:(n,t) => t > n ? `${n} of ${t}` : t === 1 ? "1 entry" : t + " entries",openLog:n => "Open log: " + n,
-    r:{finished:"Job finished",idle:"Idle timeout",never_registered:"Never registered",manual:"Removed by hand",error:"Error"}}
+    r:{finished:"Job finished",idle:"Idle timeout",never_registered:"Never registered",manual:"Removed by hand",error:"Error",cache_cleaned:"Cache cleared"},
+    menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
+    profiles:"Profiles",profile:"Profile",profileLabel:"What is installed in the runners",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profile of a target in the settings of that target.",
+    presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it any more.",
+    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm"},
+    st:{none:"not built yet",building:"building",ready:"ready",error:"error"},builtAt:t => `built ${t} ago`,rebuild:"Rebuild",buildNow:"Build now",buildLog:"Build log",usedBy:n => n === 1 ? "used by 1 target" : `used by ${n} targets`,
+    apt:"Packages",basedOn:i => "based on " + i,hasSetup:"own commands",envN:n => n === 1 ? "1 variable" : n + " variables",nothingMore:"Nothing added",baseHint:"No Node, Rust or Python preinstalled.",takeNode:"Choose Node + pnpm",ownImage:"The custom runner image of this target is what the profile builds on.",
+    pfId:"ID",pfBase:"Base image (optional)",pfApt:"Packages (apt), comma or one per line",pfSetup:"Commands while building, run as root",pfEnv:"Environment variables, one NAME=value per line",badId:"ID: only a-z, 0-9 and dashes, no dash at the start or end.",takenId:i => `The ID ${i} is already taken.`,badEnv:l => "Not a valid NAME=value line: " + l,
+    caches:"Caches",cache:"Cache",cachesHelp:"Every target has its own cache for npm, pnpm, cargo, pip and tools, so a job does not download everything again.",size:"Size",lastUsed:"Last used",neverUsed:"never",inUse:"in use",free:"free",inUseInfo:"A runner is using it, clear it afterwards",
+    noCaches:"No cache yet. It is created with the first runner of a target.",noCache:"No cache yet. It is created with the first runner.",clear:"Clear",clearCache:"Clear cache",clearAll:"Clear all free ones",cleanNow:"Clean up now",clearQ:p => `Clear the cache of ${p}?`,clearAllQ:"Clear all free caches?",clearText:"The next job downloads everything again.",clearYes:"Clear",cleared:"Cache cleared.",cleanStarted:"The cleanup runs in the background.",
+    cacheSum:(n,t) => (n === 1 ? "1 cache" : n + " caches") + ", " + t,sizeOf:(a,b) => `${a} of ${b}`,cacheUse:"Use the cache",cacheMax:"Maximum size (GB)",useDef:on => "Default " + (on ? "(on)" : "(off)"),cOn:"Use caches",cAuto:"Clean up automatically",cMax:"Maximum size per target (GB)",cDays:"Delete when unused for (days)",cCheck:"Check every (minutes)"}
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
 const L = T[LANG];
@@ -757,9 +881,9 @@ const icon = (name, cls) => {
 };
 const text = (e, t) => { t = String(t); if (e.textContent !== t) e.textContent = t; };
 const button = (cls, ...kids) => { const b = el("button", cls, ...kids); b.type = "button"; return b; };
-const dur = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toLocaleString(LANG, {maximumFractionDigits:1}) + " h";
+const dur = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toLocaleString(LANG, {maximumFractionDigits:1}) + " h" : L.days(Math.round(s / 86400));
 const key = s => s.kind + ":" + s.path;
-const clock = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + ":" + p(m) + ":" + p(s % 60) : m + ":" + p(s % 60); };
+const clock = s => { s = Math.max(0, Math.floor(s)); const p = n => String(n).padStart(2, "0"), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + ":" + p(m) + " h" : m + ":" + p(s % 60); };
 const mem = mb => mb == null ? "" : mb < 1000 ? Math.round(mb) + " MB" : (mb / 1024).toLocaleString(LANG, {maximumFractionDigits:1}) + " GB";
 let skew = 0; // server clock minus ours
 const now = () => Date.now() / 1000 + skew;
@@ -832,7 +956,7 @@ async function load() {
     if (mine === epoch && !pending) { S = s; cfg = s.config; skew = s.now - Date.now() / 1000; render(); }
   } catch (e) { offline = true; toast(L.offline, "warn", true); }
   clearTimeout(timer);
-  timer = setTimeout(load, S && S.gh_login && S.gh_login.state === "waiting" ? 2000 : 4000);
+  timer = setTimeout(load, S && (S.gh_login && S.gh_login.state === "waiting" || Object.values((S.profiles || {}).status || {}).some(x => x.state === "building")) ? 2000 : 4000);
 }
 /** Applies `change` to a copy of the newest config and posts the whole object. */
 function saveConfig(change) {
@@ -846,7 +970,7 @@ function saveConfig(change) {
   writes = p.catch(() => {}).then(() => { pending--; epoch++; if (S) { S.config = cfg; render(); } if (!pending) load(); });
   return p;
 }
-const own = path => Object.assign({enabled:true, max_runners:null, idle_timeout_secs:null, labels:null, image:null}, (cfg.scope_settings || {})[path]);
+const own = path => Object.assign({enabled:true, max_runners:null, idle_timeout_secs:null, labels:null, image:null, profile:null, cache_enabled:null, cache_max_gb:null}, (cfg.scope_settings || {})[path]);
 
 // ---- rendering ----
 const setPill = (id, t, cls) => { const e = $(id); text(e, t); e.className = "pill " + cls; };
@@ -865,9 +989,9 @@ function render() {
   if (!docker.ok && docker.detail) errs.push("Docker: " + docker.detail);
   $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; }));
 
-  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []);
+  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []); renderMenu(); renderProfiles(); renderCaches();
   $("find").hidden = !g.signed_in;
-  text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("overview").hidden = !g.signed_in && !cfg.scopes.length; $("b_add").hidden = !g.signed_in;
+  text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("b_add").hidden = !g.signed_in;
   if (!g.signed_in) { avail = null; closePop(); }
   syncList();
   fillGlobal(); conHead(); tick();
@@ -912,25 +1036,56 @@ function renderLine(line, on) {
 function tick() { document.querySelectorAll("time[data-since]").forEach(t => text(t, t.dataset.since ? clock(now() - t.dataset.since) : "")); }
 setInterval(() => { if (S && !document.hidden) tick(); }, 1000);
 
-// ---- racks: one per target with a bay for every runner it may have, four on top of each other ----
-const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 4;
+// ---- racks: a stack per target. Eight bays make a rack, further racks of the same target stand behind it ----
+const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 8;
+// by depth: to the right, up, size. Everything from the fifth rack on hides behind the fourth
+const DX = [0, 26, 48, 66], DY = [0, 34, 64, 90], DS = [1, .94, .89, .85], LINGER = 12000;
 let racksSeen = false;
 const isLive = r => LIVE.includes(r.state), baysOf = path => { const m = own(path).max_runners; return Math.min(m == null ? cfg.max_runners : m, cfg.max_runners); };
 function makeUnit(name) {
-  const u = {hit:button("hit"), state:el("span"), up:el("time"), job:el("small", "job"), bar:el("s"), pct:el("span"), mem:el("span", "mem")};
-  u.gauge = el("span", "gauge", "CPU", u.bar, u.pct, u.mem);
-  u.root = el("div", "unit", el("div", "box", el("div", "bezel", el("u"), el("u"), el("u"), el("u"), el("span", "grille"), el("span", "leds", el("i"), el("i"), el("i"))),
-    el("div", "front", el("div", "disp", el("div", "", el("b", "", u.state), u.up), u.job, el("small", "id", "#" + name.split("-").pop()), u.gauge), el("span", "pwr", icon("power"))), el("span", "flow"), u.hit));
+  const u = {hit:button("hit"), state:el("span"), up:el("time"), job:el("small", "job"), bar:el("s"), pct:el("span", "pct"), mem:el("span", "mem")};
+  u.gauge = el("span", "gauge", "CPU", u.bar, u.mem);
+  u.root = el("div", "unit", el("div", "box", el("div", "bezel", el("u"), el("u")), el("span", "grille"),
+    el("div", "disp", el("div", "", el("b", "", u.state), u.up), el("div", "", u.job, el("small", "id", "#" + name.split("-").pop()), u.pct), u.gauge),
+    el("div", "sidebar", el("span", "leds", el("i"), el("i"), el("i")), el("span", "pwr", icon("power"))), el("span", "flow"), u.hit));
   u.root.dataset.name = name;
   u.root.addEventListener("click", () => { u.hit.focus({preventScroll:true}); openConsole(name); });
   return u;
 }
-function makeRack(scope) {
-  const k = {bay:el("div", "bay"), nr:el("small"), use:el("span"), sign:button("sign")};
+function makeRack(t) {
+  const scope = t.scope, k = {bay:el("div", "bay"), nr:el("small"), use:el("span"), sign:button("sign"), raise:button("raise")};
   k.sign.append(el("span", "", icon(!scope ? "repo" : scope.kind === "org" ? "org" : "repo"), el("b", "", scope ? scope.path.split("/").pop() : L.noRack), k.nr));
   if (scope) k.sign.addEventListener("click", () => { if (cfg.scopes.some(s => key(s) === key(scope))) openSettings("targets", scope); }); else k.sign.disabled = true;
-  k.root = el("section", "rack", el("div", "frame", k.sign, k.bay, el("div", "foot", el("i", "lamp"), el("span", "vents"), k.use)), el("div", "legs", el("i"), el("i")));
+  k.frame = el("div", "frame", k.sign, k.bay, el("div", "foot", el("i", "lamp"), el("span", "vents"), k.use));
+  k.root = el("section", "rack", k.frame, el("div", "legs", el("i"), el("i")), k.raise);
+  k.raise.addEventListener("click", () => { bringUp(t, t.racks.indexOf(k)); k.sign.focus({preventScroll:true}); });
   return k;
+}
+function makeStack(scope) {
+  const t = {scope, bays:[], racks:[], front:0, live:"", root:el("div", "stack fresh")}; setTimeout(() => t.root.classList.remove("fresh"), 800);
+  if (!scope) return t;
+  t.count = el("small"); t.tab = button("rtab", el("i"), el("span", "", scope.path.split("/").pop()), t.count); t.tab.title = scope.path;
+  t.tab.addEventListener("click", () => goTo(scope.path));
+  return t;
+}
+/** Puts every rack of a stack at its depth. The order is a circle: 2 in front means 3 behind it and 1 at the back. */
+function depths(t) {
+  const n = t.racks.length;
+  t.racks.forEach((k, i) => {
+    const d = (i - t.front + n) % n, at = Math.min(d, 3), s = k.root.style;
+    s.setProperty("--d", at); s.setProperty("--dx", DX[at] + "px"); s.setProperty("--dy", -DY[at] + "px"); s.setProperty("--ds", DS[at]);
+    k.root.classList.toggle("back", d > 0); k.root.classList.toggle("far", d > 3); k.frame.inert = d > 0; k.raise.tabIndex = d > 0 && d < 4 ? 0 : -1;
+  });
+  t.root.style.setProperty("--wide", DX[Math.min(n - 1, 3)] + "px");
+}
+/** The rack is pulled out to the side and set down in front, the others step back. */
+function bringUp(t, i) {
+  if (i === t.front || !t.racks[i]) return;
+  const r = t.racks[i].root, from = getComputedStyle(r).transform; t.front = i; depths(t);
+  if (calm.matches) return;
+  t.root.classList.add("moving");
+  r.animate([{transform:from, zIndex:1, easing:"cubic-bezier(.4,0,.6,1)"}, {transform:"translate(64%,-22px) scale(.97)", zIndex:1, offset:.46}, {transform:"translate(62%,-21px) scale(.972)", zIndex:20, offset:.48, easing:"cubic-bezier(.3,.7,.3,1)"}, {transform:"none", zIndex:20}], {duration:720})
+    .finished.catch(() => {}).then(() => t.root.classList.remove("moving"));
 }
 function dropUnit(name) {
   const u = units.get(name); if (!u) return; units.delete(name);
@@ -943,47 +1098,71 @@ function onShow(mine, bays) {
   const rest = mine.filter(r => !isLive(r)).sort((a, b) => (b.started || 0) - (a.started || 0)), hide = new Set(rest.slice(Math.max(0, bays - (mine.length - rest.length))));
   return mine.filter(r => !hide.has(r));
 }
+let inLine = [""]; // the paths from left to right
 function renderRacks(runners, waiting) {
-  const used = runners.filter(isLive).length, full = used >= cfg.max_runners, known = new Map(cfg.scopes.map(s => [s.path, s])), all = [];
+  const used = runners.filter(isLive).length, full = used >= cfg.max_runners, known = new Map(cfg.scopes.map(s => [s.path, s]));
   runners.forEach(r => { if (!known.has(r.scope)) known.set(r.scope, {kind:r.scope.includes("/") ? "repo" : "org", path:r.scope}); });
   const has = new Set(runners.map(r => r.scope)); let seq = 0, gone = false;
   racks.forEach((t, p) => { if (!known.has(p) && p) known.set(p, t.scope); });
   known.forEach((scope, path) => {
     let t = racks.get(path); const listed = cfg.scopes.some(s => s.path === path), on = listed && own(path).enabled;
     if (!t && !on && !has.has(path)) return;
-    if (!t) racks.set(path, t = {scope, bays:[], racks:[]});
+    if (!t) racks.set(path, t = makeStack(scope));
     const limit = listed ? baysOf(path) : 0, show = onShow(runners.filter(r => r.scope === path), Math.max(1, limit)), by = new Map(show.map(r => [r.name, r]));
     // more units than bays only happens while a lowered maximum has not taken effect yet
     const n = Math.max(1, limit, show.length), freed = new Set();
     t.bays.forEach((name, i) => { if (name && !by.has(name)) { dropUnit(name); t.bays[i] = null; freed.add(i); gone = true; } });
-    if (!on && !show.length && !t.racks.some(k => k.bay.querySelector(".out"))) { t.racks.forEach(k => k.root.remove()); racks.delete(path); return; }
+    if (!on && !show.length && !t.root.querySelector(".out")) { t.root.remove(); racks.delete(path); return; }
     t.bays.length = n; for (let i = 0; i < n; i++) t.bays[i] = t.bays[i] || null;
     show.filter(r => !t.bays.includes(r.name)).sort((a, b) => (a.started || 0) - (b.started || 0)).forEach(r => { t.bays[t.bays.indexOf(null)] = r.name; });
-    fillRacks(t, by, freed, full, () => seq++); all.push(...t.racks);
+    fillRacks(t, by, freed, full, () => seq++); showTabOf(t, show, n);
+    if (show.some(isLive)) t.seen = Date.now();
   });
   // without any target an empty rack stands there
-  if (!all.length) {
-    if (!racks.has("")) racks.set("", {scope:null, bays:[], racks:[]});
-    const t = racks.get(""), n = Math.min(HIGH, cfg.max_runners); t.bays = Array(n).fill(null); fillRacks(t, new Map(), new Set(), false, () => 0); all.push(...t.racks);
-  } else racks.delete("");
-  arrange($("racks"), all.map(k => k.root)); racksSeen = true;
-  text($("lcd").lastChild, L.lcd(used, cfg.max_runners, waiting)); $("lcd").classList.toggle("full", full && waiting > 0);
-  text($("rack_hint"), runners.length ? L.rackHint : L.rackEmpty); edges();
+  if (racks.size > 1 && racks.has("")) { racks.get("").root.remove(); racks.delete(""); }
+  if (!racks.size || racks.has("")) {
+    if (!racks.has("")) racks.set("", makeStack(null));
+    const t = racks.get(""); t.bays = Array(Math.min(HIGH, cfg.max_runners)).fill(null); fillRacks(t, new Map(), new Set(), false, () => 0);
+  }
+  lineUp(); racksSeen = true;
+  const all = [...racks.values()], hero = $("hero").style;
+  hero.setProperty("--rows", Math.max(4, ...all.map(t => t.rows))); hero.setProperty("--rise", DY[Math.min(3, Math.max(...all.map(t => t.racks.length)) - 1)] + "px");
+  text($("lcd").lastChild, L.lcd(used, cfg.max_runners, waiting)); $("lcd").classList.toggle("full", full && waiting > 0); edges();
   if (gone) histSoon();
 }
+/** Targets with runners come first. The rest keeps its place, and a target steps back only once it has been empty for a while. */
+function lineUp() {
+  const paths = inLine.filter(p => racks.has(p)); racks.forEach((t, p) => { if (!paths.includes(p)) paths.push(p); });
+  const up = p => Date.now() - (racks.get(p).seen || 0) < LINGER, next = [...paths.filter(up), ...paths.filter(p => !up(p))], moved = racksSeen && next.some((p, i) => p !== paths[i]);
+  inLine = next; const box = $("racks"), at = moved && !calm.matches ? new Map(next.map(p => [p, racks.get(p).root.getBoundingClientRect().left])) : null;
+  arrange(box, next.map(p => racks.get(p).root)); arrange($("rtabs"), next.filter(Boolean).map(p => racks.get(p).tab)); $("rtabs").hidden = next.length < 2;
+  if (!moved) return;
+  if (Date.now() - nav.at > 30000) { nav.pick = ""; nav.until = Date.now() + 900; box.scrollLeft = 0; $("rtabs").scrollLeft = 0; }
+  if (at) next.forEach(p => { const r = racks.get(p).root, dx = at.get(p) - r.getBoundingClientRect().left; if (Math.abs(dx) > 1) r.animate([{transform:`translateX(${dx}px)`}, {transform:"none"}], {duration:750, easing:"cubic-bezier(.3,.8,.25,1)"}); });
+}
+function showTabOf(t, show, n) {
+  const live = show.filter(isLive).length, look = show.some(r => r.state === "busy" || r.state === "starting") ? "busy" : show.some(r => r.state === "error") ? "error" : live ? "idle" : "";
+  t.tab.className = "rtab " + look + (live ? " live" : ""); text(t.count, live + "/" + n); t.tab.setAttribute("aria-label", `${t.scope.path}, ${L.runnersN(live)}`);
+}
 function fillRacks(t, by, freed, full, next) {
-  const n = t.bays.length, count = Math.ceil(n / HIGH);
+  const n = t.bays.length, count = Math.ceil(n / HIGH), before = t.racks.length;
   while (t.racks.length > count) t.racks.pop().root.remove();
-  while (t.racks.length < count) t.racks.push(makeRack(t.scope));
+  while (t.racks.length < count) { const k = makeRack(t); t.racks.push(k); t.root.append(k.root); }
+  if (t.front >= count) t.front = 0;
+  t.rows = count > 1 ? HIGH : n;
   t.racks.forEach((k, i) => {
-    const bays = Math.min(HIGH, n - i * HIGH); let holes = k.bay.querySelectorAll(".slot");
-    for (let h = holes.length; h < bays; h++) k.bay.insertBefore(el("div", "slot", el("b"), el("span", "", icon("lock"), L.locked)), k.bay.querySelector(".unit"));
+    const bays = Math.min(HIGH, n - i * HIGH), blanks = t.rows - bays, holes = k.bay.querySelectorAll(".slot"), covers = k.bay.querySelectorAll(".blank");
+    for (let h = holes.length; h < bays; h++) k.bay.insertBefore(el("div", "slot", el("b"), el("span", "", icon("lock"), L.locked)), k.bay.querySelector(".blank,.unit"));
     for (let h = bays; h < holes.length; h++) holes[h].remove();
+    for (let h = covers.length; h < blanks; h++) k.bay.insertBefore(el("div", "blank"), k.bay.querySelector(".unit"));
+    for (let h = blanks; h < covers.length; h++) covers[h].remove();
     k.bay.querySelectorAll(".slot").forEach((s, h) => {
       const lock = full && !t.bays[i * HIGH + h]; s.classList.toggle("lock", lock); s.title = lock ? L.lockedInfo : ""; text(s.firstChild, i * HIGH + h + 1);
     });
-    text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, t.bays.slice(i * HIGH, i * HIGH + bays).filter(b => b && isLive(by.get(b))).length + " / " + bays);
+    k.live = t.bays.slice(i * HIGH, i * HIGH + bays).filter(b => b && isLive(by.get(b))).length;
+    text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, k.live + " / " + bays);
     const what = t.scope ? L.rackOf(t.scope.path, i + 1, count) : L.noRack; k.root.setAttribute("aria-label", what); k.sign.title = what; if (t.scope) k.sign.setAttribute("aria-label", L.openTarget(what));
+    k.raise.title = L.raise(what); k.raise.setAttribute("aria-label", L.raise(what));
   });
   t.bays.forEach((name, i) => {
     if (!name) return;
@@ -998,23 +1177,54 @@ function fillRacks(t, by, freed, full, next) {
     const look = STATES.includes(r.state) ? r.state : "exited", live = isLive(r); STATES.forEach(s => u.root.classList.toggle(s, s === look));
     const state = cfg.paused && r.state === "busy" ? L.finishing : L.s[r.state] || r.state, cpu = r.cpu_percent == null ? null : Math.round(Math.min(100, Math.max(0, r.cpu_percent)));
     text(u.state, state); text(u.job, r.job && r.job.name || "");
-    u.bar.style.setProperty("--load", cpu || 0); text(u.pct, cpu == null ? "–" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
+    u.bar.style.setProperty("--load", cpu || 0); text(u.pct, !live || cpu == null ? "" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
     // a finished runner keeps the time it ended with
     if (live) u.up.dataset.since = born(r) == null ? "" : born(r); else if (u.up.dataset.since) delete u.up.dataset.since;
-    const info = [r.scope, r.name, state, r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb)].filter(Boolean).join(", ");
+    const info = [r.scope, r.name, state, r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
     if (u.hit.title !== info) { u.hit.title = info; u.hit.setAttribute("aria-label", L.console + ": " + info); }
   });
+  // a rack at the back that gets its first runner comes forward, unless something is running in the one in front
+  const live = t.racks.map(k => k.live ? 1 : 0).join("");
+  if (live !== t.live) { t.live = live; if (!t.racks[t.front].live && live.includes("1")) { if (before) bringUp(t, live.indexOf("1")); else t.front = live.indexOf("1"); } }
+  depths(t);
 }
 $("b_slots").addEventListener("click", () => { openSettings("global"); $("g_max").focus(); $("g_max").select(); });
-/** Shows where more racks are, and puts the rail behind them on phones. */
+
+// ---- finding a target: tabs, arrow keys, swiping ----
+const nav = {pick:"", at:-1e9, until:0};
+function goTo(path) {
+  const t = racks.get(path), box = $("racks"); if (!t) return;
+  nav.pick = path; nav.at = Date.now(); nav.until = Date.now() + 900;
+  box.scrollTo({left:t.root.offsetLeft - parseFloat(getComputedStyle(box).paddingLeft), behavior:calm.matches ? "auto" : "smooth"});
+  t.root.classList.remove("ping0"); void t.root.offsetWidth; t.root.classList.add("ping0"); setTimeout(() => t.root.classList.remove("ping0"), 1500); edges();
+}
+function goBy(e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" || e.altKey || e.ctrlKey || e.metaKey) return;
+  const paths = inLine.filter(Boolean), tab = paths.findIndex(p => racks.get(p).tab === document.activeElement), i = (tab >= 0 ? tab : paths.indexOf(nav.pick)) + (e.key === "ArrowRight" ? 1 : -1);
+  e.preventDefault(); const p = paths[Math.max(0, Math.min(paths.length - 1, i))]; if (!p) return;
+  goTo(p); if (tab >= 0) racks.get(p).tab.focus({preventScroll:true});
+}
+$("rtabs").addEventListener("scroll", edges, {passive:true}); $("racks").addEventListener("keydown", goBy); $("rtabs").addEventListener("keydown", goBy);
+/** Fades the side where more racks are, marks the tab of the target in view, and puts the rail behind the racks on phones. */
 function edges() {
-  const r = $("racks"), left = r.scrollLeft > 6, right = r.scrollLeft + r.clientWidth < r.scrollWidth - 6;
-  r.classList.toggle("more-l", left); r.classList.toggle("more-r", right); $("go_l").hidden = !left; $("go_r").hidden = !right;
+  const r = $("racks"), more = r.scrollWidth > r.clientWidth + 6;
+  for (const b of [r, $("rtabs")]) { b.classList.toggle("more-l", b.scrollLeft > 6); b.classList.toggle("more-r", b.scrollLeft + b.clientWidth < b.scrollWidth - 6); }
+  const now = racks.has(nav.pick) ? nav.pick : more ? inLine[0] : "";
+  racks.forEach((t, p) => {
+    if (!t.tab) return; const on = p === now; if (on === (t.tab.getAttribute("aria-current") === "true")) return; t.tab.setAttribute("aria-current", String(on));
+    if (on) { const b = $("rtabs"); b.scrollTo({left:t.tab.offsetLeft - (b.clientWidth - t.tab.offsetWidth) / 2, behavior:calm.matches ? "auto" : "smooth"}); }
+  });
   if (phone.matches) $("room").style.setProperty("--rail", r.offsetTop + r.offsetHeight - 74 + "px");
 }
-const slide = d => $("racks").scrollBy({left:d * $("racks").clientWidth * .75, behavior:calm.matches ? "auto" : "smooth"});
-$("go_l").addEventListener("click", () => slide(-1)); $("go_r").addEventListener("click", () => slide(1));
-$("racks").addEventListener("scroll", () => { edges(); if (!calm.matches) $("room").style.setProperty("--sx", ($("racks").scrollLeft * .08).toFixed(1) + "px"); }, {passive:true});
+$("racks").addEventListener("scroll", () => {
+  const r = $("racks");
+  // someone is swiping: the target nearest to the left edge is the one in view, at the very end it is the last one
+  if (Date.now() > nav.until && inLine.every(p => racks.has(p))) {
+    const pad = parseFloat(getComputedStyle(r).paddingLeft), off = p => Math.abs(racks.get(p).root.offsetLeft - pad - r.scrollLeft), end = r.scrollLeft > 6 && r.scrollLeft + r.clientWidth >= r.scrollWidth - 6;
+    nav.pick = end ? inLine[inLine.length - 1] : inLine.reduce((a, b) => off(b) < off(a) ? b : a); nav.at = Date.now();
+  }
+  edges(); if (!calm.matches) $("room").style.setProperty("--sx", (r.scrollLeft * .08).toFixed(1) + "px");
+}, {passive:true});
 new ResizeObserver(() => { edges(); if (powered !== null) drawPlug(plugAt); }).observe($("racks"));
 
 // ---- parallax: pointer and page scroll, eased ----
@@ -1073,7 +1283,7 @@ async function setPower(on) {
 }
 new ResizeObserver(() => { if (powered !== null) drawPlug(plugAt); }).observe($("room"));
 
-// ---- targets: a row each on the main page, a tile with the settings in the window ----
+// ---- targets: a row each in their window, a tile with everything to set in the settings ----
 function enable(p, sw) {
   const enabled = sw.checked; sw.disabled = true;
   return saveConfig(c => { c.scope_settings[p] = Object.assign(own(p), {enabled}); }).catch(oops).finally(() => { sw.disabled = false; render(); });
@@ -1112,7 +1322,6 @@ function openSettings(tab, scope) {
   t.root.scrollIntoView({block:"start"}); $("pane_targets").scrollTop -= 14;
 }
 $("b_settings").addEventListener("click", () => openSettings("global"));
-$("b_slots").addEventListener("click", () => { openSettings("global"); $("g_max").focus(); $("g_max").select(); });
 $("b_add").addEventListener("click", () => { openSettings("targets"); $("f_search").focus(); });
 ["global", "targets"].forEach((t, i, all) => {
   $("t_" + t).addEventListener("click", () => showTab(t));
@@ -1123,7 +1332,7 @@ $("settings").addEventListener("close", closePop);
 $("settings").addEventListener("pointerdown", e => { if (e.target === $("settings")) $("settings").close(); });
 
 const tiles = new Map();
-const FIELDS = [["max_runners", "max", 1, 64], ["idle_timeout_secs", "idleT", 30, 86400], ["labels", "labels"], ["image", "image"]];
+const FIELDS = [["max_runners", "max", 1, 64], ["idle_timeout_secs", "idleT", 30, 86400], ["labels", "labels"], ["image", "image"], ["cache_max_gb", "cacheMax", 1, 10000]];
 function makeTile(scope) {
   const t = {scope, dirty:false}, p = scope.path, cut = p.lastIndexOf("/"), id = "t" + (makeTile.n = (makeTile.n || 0) + 1);
   t.on = el("input", "switch"); t.on.type = "checkbox"; t.on.setAttribute("role", "switch"); t.on.setAttribute("aria-label", L.toggle + ": " + p);
@@ -1145,11 +1354,11 @@ function makeTile(scope) {
     i.addEventListener("input", () => { t.dirty = true; mark(); say(t.msg, L.unsaved, "warn"); });
     reset.addEventListener("click", () => { i.value = ""; t.dirty = true; mark(); say(t.msg, L.unsaved, "warn"); i.focus(); });
     t.inputs[k] = {i, mark, label:L[label], min, max};
-    fields.append(el("div", "field", el("div", "top-l", lab, hint, reset), i));
+    const f = el("div", "field", el("div", "top-l", lab, hint, reset), i); if (k === "cache_max_gb") t.cacheMax = f; else fields.append(f);
   });
   t.msg = el("span", "msg"); t.msg.setAttribute("role", "status");
   const save = el("button", "btn prime", L.save);
-  const form = el("form", "settings", fields, el("div", "savebar", save, t.msg)); form.id = id; form.noValidate = true;
+  const form = el("form", "settings", fields, ...extras(t, p, id), el("div", "savebar", save, t.msg)); form.id = id; form.noValidate = true;
   form.addEventListener("submit", e => {
     e.preventDefault();
     const v = {};
@@ -1158,7 +1367,7 @@ function makeTile(scope) {
       if (bad) { say(t.msg, bad, "bad"); f.i.focus(); return; }
       const raw = f.i.value.trim(); v[k] = raw === "" ? null : f.min ? Number(raw) : raw;
     }
-    submit(save, t.msg, c => { c.scope_settings[p] = Object.assign(own(p), v); }, () => { t.dirty = false; });
+    Object.assign(v, extraValues(t)); submit(save, t.msg, c => { c.scope_settings[p] = Object.assign(own(p), v); }, () => { t.dirty = false; });
   });
   t.root = el("article", "tile",
     el("div", "thead", el("span", "badge " + scope.kind, icon(scope.kind === "org" ? "org" : "repo")), el("div", "tname", name, el("div", "owner small dim", el("span", "pill plain", scope.kind === "org" ? L.org : L.repo), cut > 0 ? p.slice(0, cut) : "")), t.on),
@@ -1182,13 +1391,14 @@ function renderTiles(runners, queued) {
     text(t.jobs, o.enabled ? L.jobs(q) : L.off); t.jobs.className = "pill " + (o.enabled && q ? "warn" : "plain");
     text(t.count, L.runnersN(n)); t.count.className = "pill " + (n ? "ok" : "plain");
     text(t.err, (S.errors || {})[s.path] || "");
-    const custom = FIELDS.filter(([f]) => o[f] != null && o[f] !== "").length;
+    const custom = [...FIELDS, ["profile"], ["cache_enabled"]].filter(([f]) => o[f] != null && o[f] !== "").length;
     text(t.sum, custom ? L.own(custom) : L.settings); t.gear.setAttribute("aria-label", L.settings + ": " + s.path);
     for (const [f, x] of Object.entries(t.inputs)) {
-      x.i.placeholder = String(cfg[f] === "" ? L.none : cfg[f]);
+      const d = f === "cache_max_gb" ? cacheDef().max_gb : cfg[f]; x.i.placeholder = String(d === "" ? L.none : d);
       if (!t.dirty && document.activeElement !== x.i) { const v = o[f] == null ? "" : String(o[f]); if (x.i.value !== v) x.i.value = v; }
       x.mark();
     }
+    renderExtras(t, s.path);
   });
   $("no_targets").hidden = cfg.scopes.length > 0;
 }
@@ -1294,7 +1504,7 @@ function conHead() {
   text($("con_name"), con.name);
   const st = r ? r.state : over ? "exited" : "";
   $("con_state").hidden = !st; text($("con_state"), res ? L.r[res] : L.s[st] || st); $("con_state").className = "pill " + (res ? RES[res] : st);
-  const facts = [i.scope, live && born(r) != null && L.upFor(dur(Math.max(0, Math.round(now() - born(r))))), !r && past && past.duration_secs != null && dur(past.duration_secs), live && r.cpu_percent != null && "CPU " + Math.round(r.cpu_percent) + " %", live && mem(r.mem_mb)].filter(Boolean).join(", ");
+  const facts = [i.scope, live && born(r) != null && L.upFor(dur(Math.max(0, Math.round(now() - born(r))))), !r && past && past.duration_secs != null && dur(past.duration_secs), live && r.cpu_percent != null && "CPU " + Math.round(r.cpu_percent) + " %", live && mem(r.mem_mb), i.profile && L.profileIs(profileName(i.profile))].filter(Boolean).join(", ");
   const job = i.job || past && past.job || null, sig = facts + JSON.stringify(job);
   if ($("con_meta").dataset.sig !== sig) { $("con_meta").dataset.sig = sig; $("con_meta").replaceChildren(facts, ...(job ? [facts ? ", " : "", link(job.name || job.url || "", job.url)] : [])); }
   const note = con.error ? [L.noteFail(con.error), "bad"] : con.src === "none" ? (live ? [L.noteWait, "warn"] : [L.noteNone, ""]) : con.src === "saved" ? [L.noteSaved, "warn"] : null;
@@ -1321,8 +1531,8 @@ $("con_save").addEventListener("click", () => {
   a.download = con.name.replace(/[^\w.-]+/g, "_") + ".txt"; $("con").append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 });
 
-// ---- history: reloaded while it is on screen, and whenever a runner is gone ----
-const RES = {finished:"ok", idle:"", never_registered:"warn", manual:"run", error:"bad"}, EVERY = 15000;
+// ---- history: reloaded while its window is open, and whenever a runner is gone ----
+const RES = {finished:"ok", idle:"", never_registered:"warn", manual:"run", error:"bad", cache_cleaned:""}, EVERY = 15000;
 const hist = {items:[], q:"", result:"", run:0, at:0, seen:false, timer:0, rows:new Map()};
 async function loadHist() {
   clearTimeout(hist.timer); const run = ++hist.run;
@@ -1352,23 +1562,186 @@ function renderHist(total) {
 }
 function histRow(x) {
   let name = x.name;
-  if (x.has_log) { name = button("link", icon("term"), x.name); name.setAttribute("aria-label", L.openLog(x.name)); }
-  const tr = el("tr", x.has_log ? "has" : "", el("td", "", stamp(x.ended || x.started)), el("td", "", x.scope), el("td", "", name), el("td", "num", dur(x.duration_secs)),
+  if (x.has_log && x.kind !== "cache") { name = button("link", icon("term"), x.name); name.setAttribute("aria-label", L.openLog(x.name)); }
+  const tr = el("tr", x.has_log && x.kind !== "cache" ? "has" : "", el("td", "", stamp(x.ended || x.started)), el("td", "", x.scope), el("td", "", x.kind === "cache" ? el("span", "small", x.detail || "") : name), el("td", "num", dur(x.duration_secs)),
     el("td", "", el("span", "pill " + (RES[x.result] || ""), L.r[x.result] || x.result || "–")), el("td", "", x.job ? link(x.job.name || x.job.url || "", x.job.url) : null));
-  if (x.has_log) tr.addEventListener("click", e => { if (!e.target.closest("a") && !String(getSelection())) openConsole(x.name, x); });
+  if (x.has_log && x.kind !== "cache") tr.addEventListener("click", e => { if (!e.target.closest("a") && !String(getSelection())) openConsole(x.name, x); });
   return tr;
 }
 ["", ...Object.keys(RES)].forEach(r => {
   const b = button("chip", r ? L.r[r] : L.all); b.dataset.r = r; b.setAttribute("aria-pressed", String(!r));
-  b.addEventListener("click", () => { hist.result = r; document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", String(c === b))); $("histbox").scrollTop = 0; loadHist(); });
+  b.addEventListener("click", () => { hist.result = r; document.querySelectorAll("#hist_chips .chip").forEach(c => c.setAttribute("aria-pressed", String(c === b))); $("histbox").scrollTop = 0; loadHist(); });
   $("hist_chips").append(b);
 });
 let histTyping;
 $("f_hist").placeholder = L.histPh;
 $("f_hist").addEventListener("input", () => { clearTimeout(histTyping); histTyping = setTimeout(() => { hist.q = $("f_hist").value.trim(); $("histbox").scrollTop = 0; loadHist(); }, 250); });
 $("histbox").addEventListener("scroll", e => e.target.classList.toggle("scrolled", e.target.scrollTop > 2));
-new IntersectionObserver(es => { hist.seen = es[es.length - 1].isIntersecting; if (hist.at) planHist(); }, {rootMargin:"160px"}).observe($("history"));
 document.addEventListener("visibilitychange", () => { if (hist.at) planHist(); });
+
+// ---- menu: every button opens its window, the numbers say when it is worth a look ----
+function openWin(id) {
+  const d = $(id); if (!d.open) d.showModal();
+  if (id === "w_history") { hist.seen = true; loadHist(); }
+  if (id === "w_events") { seenEvents = Math.max(seenEvents, ...(S.events || []).map(e => e.ts)); try { localStorage.setItem("seenEvents", seenEvents); } catch (e) { /* private mode */ } renderMenu(); }
+}
+let seenEvents = 0; try { seenEvents = Number(localStorage.getItem("seenEvents")) || 0; } catch (e) { /* private mode */ }
+document.querySelectorAll(".menu [data-win]").forEach(b => b.addEventListener("click", () => openWin(b.dataset.win)));
+document.querySelectorAll("dialog.win:not(#con):not(#settings)").forEach(d => {
+  d.querySelector("[data-close]").addEventListener("click", () => d.close());
+  d.addEventListener("pointerdown", e => { if (e.target === d) d.close(); });
+});
+$("w_history").addEventListener("close", () => { hist.seen = false; clearTimeout(hist.timer); });
+function badge(id, ...list) {
+  const box = $(id), sig = JSON.stringify(list); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+  box.replaceChildren(...list.filter(x => x[0]).map(([n, cls, info]) => { const b = el("em", cls, n > 99 ? "99+" : n); b.title = info; b.setAttribute("aria-label", info); return b; }));
+}
+function renderMenu() {
+  const runners = S.runners || [], live = runners.filter(isLive).length, bad = runners.filter(r => r.state === "error").length, warn = (S.events || []).filter(e => e.ts > seenEvents && (e.level === "warn" || e.level === "error")).length;
+  const waiting = (S.waiting || []).length, errs = Object.keys(S.errors || {}).length, st = Object.values((S.profiles || {}).status || {}), building = st.filter(x => x.state === "building").length, broken = st.filter(x => x.state === "error").length;
+  badge("n_targets", [waiting, "warn", L.jobs(waiting)], [errs, "bad", L.nErr(errs)]); badge("n_runners", [live, "ok", L.runnersN(live)], [bad, "bad", L.nErr(bad)]);
+  badge("n_events", [warn, "warn", L.nWarn(warn)]); badge("n_profiles", [building, "warn", L.st.building], [broken, "bad", L.nErr(broken)]);
+}
+/** The room takes what the menu bar leaves of the window. */
+new ResizeObserver(() => { const t = $("top"); $("app").style.setProperty("--top", t.offsetHeight + "px"); $("app").style.setProperty("--lift", $("menu").offsetTop - 8 + "px"); }).observe($("top"));
+addEventListener("scroll", () => $("top").classList.toggle("stuck", scrollY > 6), {passive:true});
+
+// ---- profiles: what is installed in the containers ----
+const BASE = "base", presets = () => (S.profiles || {}).presets || [], customs = () => cfg.profiles || {}, statusOf = id => ((S.profiles || {}).status || {})[id];
+const profileName = id => { const p = presets().find(x => x.id === id), c = customs()[id]; return p ? L.presetN[id] || p.label : c && c.label || id; };
+const usedBy = id => cfg.scopes.filter(s => (own(s.path).profile || BASE) === id).map(s => s.path);
+function profileText(id) {
+  const p = presets().find(x => x.id === id), c = customs()[id]; if (p) return L.presetD[id] || p.description;
+  if (!c) return ""; const env = Object.keys(c.env || {}).length, apt = c.apt || [];
+  return [c.base && L.basedOn(c.base), apt.length && L.apt + ": " + apt.join(", "), (c.setup || "").trim() && L.hasSetup, env && L.envN(env)].filter(Boolean).join("; ") || L.nothingMore;
+}
+/** Description, state of the image, rebuild button and build log of a profile; `update` again after every poll. */
+function profileInfo() {
+  const x = {id:"", text:el("p", "dim small"), pill:el("span", "pill"), when:el("span", "dim small"), err:el("p", "msg bad"), pre:el("pre", "scroll"), build:button("quiet", icon("refresh"), el("span", "", L.rebuild))};
+  x.log = el("details", "blog", el("summary", "", L.buildLog), x.pre); x.pre.tabIndex = 0; x.pre.setAttribute("aria-label", L.buildLog); x.row = el("div", "row", x.pill, x.when, x.build);
+  x.root = el("div", "pinfo", x.text, x.row, x.err, x.log);
+  x.log.addEventListener("toggle", () => { x.pre.scrollTop = x.pre.scrollHeight; });
+  x.build.addEventListener("click", () => {
+    x.build.disabled = true; api("/api/profile/build", {id:x.id}).then(() => { epoch++; return load(); }).catch(e => { x.fail = e.message; text(x.err, e.message); }).finally(() => { x.build.disabled = false; x.update(x.id); });
+  });
+  x.update = id => {
+    if (id !== x.id) { x.id = id; x.fail = ""; x.log.open = false; } const s = statusOf(id) || {state:"none"}, plainBase = id === BASE; text(x.text, profileText(id));
+    x.row.hidden = plainBase; text(x.pill, L.st[s.state] || s.state); x.pill.className = "pill " + s.state; text(x.when, s.state === "ready" && s.built_at ? L.builtAt(dur(Math.max(0, Math.round(now() - s.built_at)))) : "");
+    if (s.state === "building") x.fail = ""; x.build.disabled = s.state === "building"; x.build.classList.toggle("spin", s.state === "building"); text(x.build.lastChild, s.state === "none" ? L.buildNow : L.rebuild);
+    text(x.err, x.fail || (s.state === "error" ? s.error || L.st.error : ""));
+    const log = plain(s.log || ""), end = x.pre.scrollHeight - x.pre.scrollTop - x.pre.clientHeight < 24; x.log.hidden = !log || plainBase; if (x.pre.textContent !== log) { x.pre.textContent = log; if (end) x.pre.scrollTop = x.pre.scrollHeight; }
+  };
+  return x;
+}
+/** Keeps a select in step with the profiles there are; what someone is choosing stays. */
+function fillProfiles(sel) {
+  const list = [...presets().map(p => [p.id, profileName(p.id), 0]), ...Object.keys(customs()).map(id => [id, profileName(id), 1])], sig = JSON.stringify(list); if (sel.dataset.sig === sig || document.activeElement === sel) return;
+  const v = sel.value, opt = ([id, name]) => { const o = el("option", "", name); o.value = id; return o; }, mine = list.filter(x => x[2]); sel.dataset.sig = sig;
+  const group = (label, xs) => { const g = el("optgroup"); g.label = label; g.append(...xs.map(opt)); return g; };
+  sel.replaceChildren(...(mine.length ? [group(L.presets, list.filter(x => !x[2])), group(L.customs, mine)] : list.map(opt))); sel.value = v;
+}
+const cards = new Map();
+function makeCard(id, custom) {
+  const c = {name:el("span", "name"), used:el("span", "dim small"), info:profileInfo()}, right = el("span", "right"); c.msg = el("p", "msg bad"); c.msg.setAttribute("role", "alert");
+  if (custom) {
+    const edit = button("quiet", icon("tune"), L.edit), del = button("quiet bad", icon("trash"), L.del); right.append(edit, del); edit.setAttribute("aria-label", L.edit + ": " + id); del.setAttribute("aria-label", L.del + ": " + id);
+    edit.addEventListener("click", () => editProfile(id));
+    del.addEventListener("click", async () => {
+      if (!await ask(L.delQ(profileName(id)), L.delText, L.del)) return; del.disabled = true; text(c.msg, "");
+      saveConfig(x => { delete x.profiles[id]; }).catch(e => text(c.msg, e.message)).finally(() => { del.disabled = false; });
+    });
+  }
+  c.root = el("article", "card", el("div", "row", c.name, el("code", "", id), c.used, right), c.info.root, c.msg); c.root.dataset.id = id; return c;
+}
+function renderProfiles() {
+  const ids = [...presets().map(p => p.id), ...Object.keys(customs())]; cards.forEach((c, id) => { if (!ids.includes(id)) cards.delete(id); });
+  ids.forEach(id => {
+    const custom = id in customs(); if (!cards.has(id)) cards.set(id, makeCard(id, custom)); const c = cards.get(id), n = usedBy(id);
+    text(c.name, profileName(id)); text(c.used, n.length ? L.usedBy(n.length) : ""); c.used.title = n.join(", "); c.info.update(id); if (!n.length) text(c.msg, "");
+  });
+  const mine = Object.keys(customs()); arrange($("pf_presets"), presets().map(p => cards.get(p.id).root)); arrange($("pf_own"), mine.filter(id => id !== pf.id).map(id => cards.get(id).root)); $("pf_none").hidden = mine.length > 0 || !$("pf_form").hidden;
+  $("pf_base").placeholder = cfg.image;
+}
+const pf = {id:null, typed:false}, slug = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+/** Opens the form for a new profile, or for the one with this id. */
+function editProfile(id) {
+  const p = id && customs()[id] || {}; pf.id = id || null; pf.typed = !!id; say($("pf_msg"), "", "");
+  $("pf_label").value = p.label || ""; $("pf_id").value = id || ""; $("pf_id").readOnly = !!id; $("pf_base").value = p.base || ""; $("pf_apt").value = (p.apt || []).join("\n"); $("pf_setup").value = p.setup || ""; $("pf_env").value = Object.entries(p.env || {}).map(([k, v]) => k + "=" + v).join("\n");
+  text($("pf_title"), id ? L.editT(profileName(id)) : L.newProfile); $("pf_form").hidden = false; $("pf_new").hidden = true; renderProfiles(); $("pf_form").scrollIntoView({block:"nearest"}); $("pf_label").focus({preventScroll:true});
+}
+function closeProfile() { pf.id = null; $("pf_form").hidden = true; $("pf_new").hidden = false; renderProfiles(); $("pf_new").focus({preventScroll:true}); }
+$("pf_new").addEventListener("click", () => editProfile()); $("pf_cancel").addEventListener("click", closeProfile);
+$("pf_label").addEventListener("input", () => { if (!pf.typed) $("pf_id").value = slug($("pf_label").value); }); $("pf_id").addEventListener("input", () => { pf.typed = $("pf_id").value !== ""; });
+$("pf_form").addEventListener("submit", e => {
+  e.preventDefault(); const bad = (t, id) => { say($("pf_msg"), t, "bad"); $(id).focus(); }, id = $("pf_id").value.trim(), env = {};
+  if (!id) return bad(L.required(L.pfId), "pf_id"); if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)) return bad(L.badId, "pf_id");
+  if (!pf.id && (id in customs() || presets().some(p => p.id === id))) return bad(L.takenId(id), "pf_id");
+  for (const l of $("pf_env").value.split("\n").map(x => x.replace(/\r$/, "")).filter(x => x.trim())) { const m = /^\s*([A-Za-z_]\w*)\s*=(.*)$/.exec(l); if (!m) return bad(L.badEnv(l.trim()), "pf_env"); env[m[1]] = m[2]; }
+  const v = {label:$("pf_label").value.trim() || id, base:$("pf_base").value.trim() || null, apt:[...new Set($("pf_apt").value.split(/[\s,;]+/).filter(Boolean))], setup:$("pf_setup").value, env};
+  submit($("pf_save"), $("pf_msg"), c => { c.profiles = c.profiles || {}; c.profiles[id] = Object.assign({}, c.profiles[id], v); }, () => { closeProfile(); toast(L.saved, "ok"); });
+});
+
+// ---- caches: one volume per target ----
+const gb = m => m == null ? "–" : m < 1000 ? Math.round(m) + " MB" : (m / 1024).toLocaleString(LANG, {maximumFractionDigits:1}) + " GB", cacheDef = () => Object.assign({enabled:true, max_gb:10, auto_clean:true, unused_days:14, check_minutes:60}, cfg.cache);
+const cacheOf = path => (S.caches || []).find(c => c.scope === path), usedAgo = c => c.last_used ? L.ago(dur(Math.max(0, Math.round(now() - c.last_used)))) : L.neverUsed;
+function fillBar() {
+  const x = {bar:el("s"), t:el("span")}; x.root = el("div", "fill", x.t, x.bar);
+  x.update = c => { const p = c.limit_mb ? c.size_mb / c.limit_mb * 100 : 0; text(x.t, L.sizeOf(gb(c.size_mb), gb(c.limit_mb))); x.bar.style.setProperty("--full", Math.min(100, Math.max(c.size_mb > 0 ? 1.5 : 0, p)).toFixed(1)); x.root.classList.toggle("over0", p > 100); };
+  return x;
+}
+/** scope "*" = every cache no runner is using. */
+async function clearCache(scope, b) {
+  if (!await ask(scope === "*" ? L.clearAllQ : L.clearQ(scope), L.clearText, L.clearYes)) return;
+  b.busy = b.disabled = true; try { await api("/api/cache/clear", {scope}); toast(L.cleared, "ok"); } catch (e) { oops(e); }
+  b.busy = b.disabled = false; epoch++; histSoon(); load();
+}
+const cacheRows = new Map();
+function renderCaches() {
+  const list = [...(S.caches || [])].sort((a, b) => b.size_mb - a.size_mb), names = new Set(list.map(c => c.volume)); cacheRows.forEach((r, v) => { if (!names.has(v)) cacheRows.delete(v); });
+  list.forEach(c => {
+    let r = cacheRows.get(c.volume);
+    if (!r) {
+      r = {bar:fillBar(), used:el("td", "num"), pill:el("span", "pill"), clear:button("quiet bad", icon("trash"), L.clear)}; r.clear.setAttribute("aria-label", L.clearCache + ": " + c.scope); r.clear.addEventListener("click", () => clearCache(c.scope, r.clear));
+      const t = el("td", "", c.scope); t.title = c.volume; r.tr = el("tr", "", t, el("td", "", r.bar.root), r.used, el("td", "", r.pill), el("td", "", r.clear)); cacheRows.set(c.volume, r);
+    }
+    r.bar.update(c); text(r.used, usedAgo(c)); text(r.pill, c.in_use ? L.inUse : L.free); r.pill.className = "pill " + (c.in_use ? "warn" : "plain"); if (!r.clear.busy) { r.clear.disabled = c.in_use; r.clear.title = c.in_use ? L.inUseInfo : ""; }
+  });
+  arrange($("caches"), list.map(c => cacheRows.get(c.volume).tr)); $("cachebox").hidden = !list.length; $("no_caches").hidden = list.length > 0; if (!$("cc_all").busy) $("cc_all").disabled = !list.some(c => !c.in_use);
+  text($("cc_count"), list.length ? L.cacheSum(list.length, gb(list.reduce((a, c) => a + (c.size_mb || 0), 0))) : "");
+  if (cacheDirty) return; const d = cacheDef();
+  for (const k of ["max_gb", "unused_days", "check_minutes"]) if (document.activeElement !== $("cc_" + k) && $("cc_" + k).value !== String(d[k])) $("cc_" + k).value = d[k];
+  $("cc_enabled").checked = d.enabled; $("cc_auto_clean").checked = d.auto_clean;
+}
+let cacheDirty = false;
+$("cc_form").addEventListener("input", () => { cacheDirty = true; say($("cc_msg"), L.unsaved, "warn"); });
+$("cc_form").addEventListener("submit", e => {
+  e.preventDefault(); const v = {enabled:$("cc_enabled").checked, auto_clean:$("cc_auto_clean").checked};
+  for (const [k, l] of [["max_gb", L.cMax], ["unused_days", L.cDays], ["check_minutes", L.cCheck]]) { const i = $("cc_" + k), bad = numberError(i, l, +i.min, +i.max); if (bad) { say($("cc_msg"), bad, "bad"); i.focus(); return; } v[k] = +i.value; }
+  submit($("cc_save"), $("cc_msg"), c => { c.cache = Object.assign({}, c.cache, v); }, () => { cacheDirty = false; });
+});
+$("cc_all").addEventListener("click", () => clearCache("*", $("cc_all")));
+$("cc_now").addEventListener("click", () => { const b = $("cc_now"); b.disabled = true; api("/api/cache/clean", {}).then(() => { toast(L.cleanStarted, "ok"); histSoon(); setTimeout(load, 1500); }).catch(oops).finally(() => { b.disabled = false; }); });
+
+/** Profile and cache in the settings of a target. Belongs to the form of the tile and is saved with it. */
+function extras(t, p, id) {
+  const pick = el("select"), use = el("select"), lab = (txt, i, k) => { const l = el("label", "", txt); i.id = l.htmlFor = id + k; i.dataset.key = k; return l; }, touch = () => { t.dirty = true; say(t.msg, L.unsaved, "warn"); renderExtras(t, p); };
+  t.pick = pick; t.use = use; t.info = profileInfo(); const sug = button("chip", L.takeNode); t.tip = el("div", "tip", el("span", "", L.baseHint), sug); t.warnImg = el("p", "dim small", L.ownImage);
+  sug.addEventListener("click", () => { sug.disabled = true; say(t.msg, L.saving, ""); saveConfig(c => { c.scope_settings[p] = Object.assign(own(p), {profile:"node"}); }).then(() => { pick.value = "node"; say(t.msg, t.dirty ? L.unsaved : L.saved, t.dirty ? "warn" : "ok"); }).catch(e => say(t.msg, e.message, "bad")).finally(() => { sug.disabled = false; renderExtras(t, p); }); });
+  pick.addEventListener("change", touch); use.addEventListener("change", touch);
+  ["", "on", "off"].forEach(v => { const o = el("option"); o.value = v; use.append(o); });
+  t.bar = fillBar(); t.used = el("span", "dim small"); t.inUse = el("span", "pill warn", L.inUse); t.clear = button("quiet bad", icon("trash"), L.clearCache); t.noCache = el("p", "dim small", L.noCache); t.clear.addEventListener("click", () => clearCache(p, t.clear));
+  t.cacheBox = el("div", "pinfo", t.bar.root, el("div", "row", t.inUse, t.used, t.clear));
+  return [el("div", "sect", el("h4", "", L.profile), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.profileLabel, pick, "profile")), pick), t.info.root), t.tip, t.warnImg),
+    el("div", "sect", el("h4", "", L.cache), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.cacheUse, use, "cache_enabled")), use), t.cacheMax), t.cacheBox, t.noCache)];
+}
+const extraValues = t => ({profile:t.pick.value && t.pick.value !== BASE ? t.pick.value : null, cache_enabled:t.use.value === "" ? null : t.use.value === "on"});
+function renderExtras(t, p) {
+  const o = own(p), c = cacheOf(p), d = cacheDef(); fillProfiles(t.pick);
+  if (!t.dirty) { if (document.activeElement !== t.pick) t.pick.value = o.profile || BASE; if (document.activeElement !== t.use) t.use.value = o.cache_enabled == null ? "" : o.cache_enabled ? "on" : "off"; }
+  text(t.use.options[0], L.useDef(d.enabled)); text(t.use.options[1], L.on); text(t.use.options[2], L.offS);
+  const id = t.pick.value || BASE; t.info.update(id); t.tip.hidden = id !== BASE || !presets().some(x => x.id === "node"); t.warnImg.hidden = id === BASE || !o.image;
+  t.cacheBox.hidden = !c; t.noCache.hidden = !!c; if (c) { t.bar.update(c); text(t.used, L.lastUsed + ": " + usedAgo(c)); t.inUse.hidden = !c.in_use; if (!t.clear.busy) { t.clear.disabled = c.in_use; t.clear.title = c.in_use ? L.inUseInfo : ""; } }
+}
 
 // ---- forms ----
 const say = (e, t, cls) => { e.className = "msg " + cls; text(e, t); };
@@ -1445,7 +1818,7 @@ function buildList() {
 async function pick(s, cb) {
   const add = cb.checked; cb.disabled = true;
   try {
-    const custom = FIELDS.some(([f]) => own(s.path)[f] != null);
+    const custom = [...FIELDS, ["profile"], ["cache_enabled"]].some(([f]) => own(s.path)[f] != null);
     if (add) await saveConfig(c => { if (!c.scopes.some(x => key(x) === key(s))) c.scopes.push({kind:s.kind, path:s.path}); });
     else await dropTarget(s, !custom);
   } catch (e) { oops(e); }
