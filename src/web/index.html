@@ -13,10 +13,6 @@
 <style>
 @property --z{syntax:"<length>";inherits:true;initial-value:0px}
 @property --gl{syntax:"<length>";inherits:true;initial-value:0px}
-@property --u0{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --u1{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --u2{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --u3{syntax:"<color>";inherits:true;initial-value:transparent}
 @property --led{syntax:"<color>";inherits:true;initial-value:transparent}
 @property --shell1{syntax:"<color>";inherits:true;initial-value:transparent}
 @property --shell2{syntax:"<color>";inherits:true;initial-value:transparent}
@@ -37,7 +33,7 @@
   --blue:#7aa8ff;--teal:#45c6d2;--green:#4fd6a0;--amber:#f5bd5c;--red:#ff8f88;
   --fa:#2f66d6;--fb:#0f7f90;--flow:#0b4a68;
   --thumb:rgba(140,196,216,.38);--thumbh:rgba(140,206,226,.65);
-  --shell1:#2c5268;--shell2:#173243;--shell3:#0d212e;--bay:#07141d;--rim:var(--lip);
+  --shell1:#33515f;--shell2:#1d3442;--shell3:#0f212c;--bay:#050d13;--rim:var(--lip);--foot:#9fc0cd;
   --wall1:#12293a;--wall2:#17374a;--floor1:#0d2331;--floor2:#0a1a26;
   --display:ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Inter Display",Inter,system-ui,sans-serif;
   --text:"Segoe UI Variable Text",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -54,7 +50,7 @@
   --shade:rgba(28,70,96,.22);--key:#fbfdfe;--keylow:#b3c8d4;
   --blue:#2559c4;--teal:#0b7584;--green:#0f7550;--amber:#8f5300;--red:#bb2f2f;
   --thumb:rgba(28,84,110,.32);--thumbh:rgba(28,84,110,.55);
-  --shell1:#f4fafc;--shell2:#c3d6e0;--shell3:#9db7c5;--bay:#3b5767;
+  --shell1:#f4fafc;--shell2:#c3d6e0;--shell3:#9db7c5;--bay:#1c2a33;--foot:#3f5b69;
   --wall1:#e9f2f6;--wall2:#dbe8ee;--floor1:#c2d4dd;--floor2:#d3e1e8;
 }}
 *,*::before,*::after{box-sizing:border-box}
@@ -134,7 +130,7 @@ input:disabled{opacity:.55;cursor:default}
 .pills{display:flex;gap:8px;flex-wrap:wrap}
 
 /* ---- stage: the rack in its room, status and waiting list beside it ---- */
-.hero{--sh:clamp(560px,calc(100svh - 124px),940px);display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"room say" "room line";grid-template-rows:auto minmax(0,1fr);height:var(--sh);gap:18px 22px}
+.hero{--sh:clamp(700px,calc(100svh - 124px),980px);display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,20vw,340px);grid-template-areas:"room say" "room line";grid-template-rows:auto minmax(0,1fr);height:var(--sh);gap:18px 22px}
 .out .hero{grid-template-columns:minmax(0,1fr) 440px;grid-template-areas:"room say";grid-template-rows:minmax(0,1fr)}
 .say{grid-area:say;padding:12px 4px 0}
 .say h1{font-size:clamp(27px,2.5vw,34px);font-weight:680;letter-spacing:-.024em;line-height:1.12}
@@ -153,102 +149,120 @@ input:disabled{opacity:.55;cursor:default}
 .queue a,.queue div span{font-size:14.5px;font-weight:600;color:var(--fg);text-decoration:none}.queue a:hover{text-decoration:underline}
 .queue time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--dim)}
 
-.room{color:var(--fg);grid-area:room;position:relative;min-width:0;border-radius:28px;overflow:hidden;border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 28px 48px -26px var(--shade);
-  background:linear-gradient(180deg,var(--wall1),var(--wall2) 84%,var(--floor1) 84%,var(--floor2));
+.room{color:var(--fg);grid-area:room;position:relative;isolation:isolate;min-width:0;border-radius:28px;overflow:hidden;border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 28px 48px -26px var(--shade);--px:0;--py:0;--side:204px;
+  background:linear-gradient(180deg,var(--wall1),var(--wall2) calc(100% - 84px),var(--floor1) calc(100% - 84px),var(--floor2));
   transition:--shell1 .7s,--shell2 .7s,--shell3 .7s,--bay .7s,--wall1 .7s,--wall2 .7s,--floor1 .7s,--floor2 .7s,--fg .7s,--dim .7s}
-.room::before{content:"";position:absolute;inset:0;background:radial-gradient(46% 56% at 40% 44%,var(--glow2),transparent);transition:opacity .7s;pointer-events:none}
-.stage{position:absolute;z-index:1;inset:0 var(--side) 0 0;--side:212px;display:grid;place-items:end center;padding:0 0 72px;perspective:1800px;perspective-origin:58% 4%;--rx:-6deg;--ry:-17deg}
-.stage::after{content:"";position:absolute;left:3%;right:-3%;bottom:30px;height:56px;border-radius:50%;background:radial-gradient(closest-side,var(--shade),transparent)}
-.rack{position:relative;z-index:1;width:min(calc(100% - 72px),1020px);transform-style:preserve-3d;transform:translateX(-22px) rotateX(var(--rx)) rotateY(var(--ry));transition:transform .35s ease-out;--d:200px}
-.front{transform-style:preserve-3d;padding:16px 16px 58px}
-/* the plate is its own layer just behind the bay: painted on .front itself, Chrome drops parts of it */
-.front::before{content:"";position:absolute;inset:0;border-radius:7px;transform:translateZ(-1px);background:linear-gradient(170deg,var(--shell1),var(--shell2) 78%);box-shadow:inset 0 0 0 1px var(--rim)}
-.face{position:absolute;backface-visibility:hidden}
-.face.side{top:0;bottom:0;left:calc(100% - 1px);width:var(--d);transform-origin:left;transform:rotateY(90deg);background:repeating-linear-gradient(0deg,transparent 0 13px,rgba(0,20,32,.22) 13px 16px) 50% 40%/62% 56% no-repeat,linear-gradient(90deg,var(--shell2),var(--shell3));box-shadow:inset 1px 0 0 var(--lip)}
-.face.lid{left:0;right:0;bottom:calc(100% - 1px);height:var(--d);transform-origin:bottom;transform:rotateX(90deg);background:linear-gradient(0deg,var(--shell1),var(--shell2));box-shadow:inset 0 -1px 0 var(--lip)}
-.chin{position:absolute;left:20px;right:20px;bottom:14px;height:30px;display:flex;align-items:center;gap:14px}
-.lamp{flex:none;width:10px;height:10px;border-radius:50%;background:#4fd6a0;box-shadow:0 0 12px #4fd6a0,inset 0 1px 1px rgba(255,255,255,.6);transition:background .3s,box-shadow .3s}
-.vents{flex:1;height:14px;border-radius:3px;background:repeating-linear-gradient(90deg,rgba(0,20,32,.28) 0 3px,transparent 3px 9px)}
-.lcd{padding:0 13px;height:30px;display:grid;place-items:center;border-radius:6px;font:600 14px/1 var(--mono);letter-spacing:-.02em;white-space:nowrap;color:#8fe9e2;background:#06131b;box-shadow:inset 0 1px 5px #000,0 1px 0 var(--rim);text-shadow:0 0 8px rgba(90,220,215,.6);transition:color .3s,text-shadow .3s}
+/* parallax: --px and --py run from -1 to 1 with pointer and scrolling, every layer moves its own few pixels */
+.wall{position:absolute;z-index:-2;inset:-30px -40px 84px;pointer-events:none;translate:calc(var(--px)*-16px - var(--sx,0px)) calc(var(--py)*-10px);transition:opacity .7s;
+  background:radial-gradient(44% 60% at 42% 46%,var(--glow2),transparent),repeating-linear-gradient(90deg,transparent 0 158px,var(--line) 158px 160px),linear-gradient(180deg,transparent 33%,var(--line) 33% calc(33% + 2px),transparent calc(33% + 2px) 70%,var(--line) 70% calc(70% + 2px),transparent calc(70% + 2px));right:-400px}
+.rail{position:absolute;z-index:-1;left:-20px;right:calc(var(--side) - 6px);bottom:112px;height:16px;border-radius:0 5px 5px 0;background:linear-gradient(180deg,var(--shell1),var(--shell2) 50%,var(--shell3));box-shadow:inset 0 1px 0 var(--rim),0 5px 8px -2px var(--shade)}
+.rail i{position:absolute;inset:7px 10px 7px 0;border-radius:9px;background:#4fd6a0;box-shadow:0 0 9px #4fd6a0;transition:background .3s,box-shadow .3s}
+.hud{position:absolute;z-index:3;left:22px;right:calc(var(--side) + 4px);top:16px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+.hud .dim{margin-left:auto}
+.lcd{padding:0 13px;height:34px;display:flex;align-items:center;gap:10px;border-radius:8px;font:600 14px/1 var(--mono);letter-spacing:-.02em;white-space:nowrap;color:#8fe9e2;background:#06131b;box-shadow:inset 0 1px 5px #000,0 1px 0 var(--rim);text-shadow:0 0 8px rgba(90,220,215,.6);transition:color .3s,text-shadow .3s}
 .lcd.full{color:#ffc46b;text-shadow:0 0 8px rgba(255,170,60,.6)}
-.bay{--uh:clamp(52px,calc((var(--sh) - 262px)/var(--rows) - 7px),138px);position:relative;transform-style:preserve-3d;padding:9px;border-radius:5px;background:var(--bay);box-shadow:inset 0 3px 12px rgba(0,0,0,.6)}
-.holes{display:grid;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr));grid-auto-rows:var(--uh);gap:7px;isolation:isolate}
-/* a free slot: a dark hole with mounting rails left and right */
-.slot{position:relative;border-radius:4px;display:grid;place-items:center;font:500 13px/1 var(--mono);color:rgba(190,226,240,.44);background:
-  radial-gradient(circle,rgba(190,226,240,.30) 0 1.6px,transparent 2.1px) 6px 50%/8px 12px repeat-y,
-  radial-gradient(circle,rgba(190,226,240,.30) 0 1.6px,transparent 2.1px) calc(100% - 6px) 50%/8px 12px repeat-y,
-  linear-gradient(180deg,rgba(0,6,12,.78),rgba(0,10,18,.46));box-shadow:inset 0 7px 12px -2px rgba(0,0,0,.65),inset 0 -1px 0 rgba(170,215,232,.13)}
-.unit{position:absolute;top:calc(9px + var(--r)*(var(--uh) + 7px));left:calc(9px + var(--c)*(100% - 11px)/var(--cols));width:calc((100% - 11px)/var(--cols) - 7px);height:var(--uh);--lag:0s;
-  transform-style:preserve-3d;transform:translateZ(calc(var(--z) + var(--up,0px)));--z:0px;
-  transition:--z .7s var(--spring) var(--lag),--u0 .45s var(--lag),--u1 .45s var(--lag),--u2 .45s var(--lag),--u3 .45s var(--lag),--led .2s var(--lag),--gl .45s var(--lag),color .45s var(--lag),transform .3s ease-out,top .6s var(--spring) var(--wait,0s),left .6s var(--spring) var(--wait,0s);
-  color:#fff;cursor:pointer}
-/* the front is a flat layer of its own: painted on .unit itself, Chrome drops parts of it */
-.plate{position:absolute;inset:0;display:flex;align-items:center;gap:16px;padding:0 18px;border-radius:5px;background:linear-gradient(115deg,var(--u1),var(--u2));box-shadow:inset 0 0 0 1px rgba(255,255,255,.26),inset 0 16px 20px -16px rgba(255,255,255,.5),0 0 var(--gl) -2px var(--u0)}
+.lamp{flex:none;width:8px;height:8px;border-radius:50%;background:#4fd6a0;box-shadow:0 0 10px #4fd6a0,inset 0 1px 1px rgba(255,255,255,.6);transition:background .3s,box-shadow .3s}
+.racks{position:absolute;inset:0 var(--side) 0 0;display:flex;align-items:flex-end;gap:26px;padding:64px 26px 46px 34px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:34px;
+  --l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent)}
+.racks.more-l{--l:44px}.racks.more-r{--r:44px}
+.racks>:first-child{margin-left:auto}.racks>:last-child{margin-right:auto}
+.step{position:absolute;z-index:3;bottom:9px;width:44px;height:36px;min-height:0;padding:0;border-radius:50%}
+#go_l{left:14px}#go_r{right:calc(var(--side) + 8px)}#go_l svg{rotate:90deg}#go_r svg{rotate:-90deg}
+
+/* one rack per target: back panel, frame with name plate, four bays, foot */
+.rack{--uh:clamp(106px,calc((var(--sh) - 264px)/4),158px);position:relative;isolation:isolate;flex:1 0 252px;max-width:410px;scroll-snap-align:start;animation:rise .5s ease-out backwards}
+.rack:has(.arrive,.out){z-index:2}
+@keyframes rise{from{opacity:0;transform:translateY(26px)}}
+.rack::before{content:"";position:absolute;z-index:-1;inset:3px 3px 12px;border-radius:10px;background:linear-gradient(180deg,var(--shell2),var(--shell3));box-shadow:inset 0 0 0 1px var(--rim);translate:calc(var(--px)*-11px) calc(var(--py)*-7px - 5px)}
+.rack::after{content:"";position:absolute;z-index:-2;left:-7%;right:-7%;bottom:-20px;height:48px;border-radius:50%;background:radial-gradient(closest-side,var(--shade),transparent);translate:calc(var(--px)*-15px) 0}
+.frame{position:relative;border-radius:9px;padding:0 14px;background:linear-gradient(180deg,var(--shell1),var(--shell2));box-shadow:inset 0 0 0 1px var(--rim),inset 0 2px 0 var(--rim),0 18px 30px -14px var(--shade)}
+.frame::before,.frame::after{content:"";position:absolute;top:58px;bottom:36px;width:6px;background:repeating-linear-gradient(180deg,rgba(0,12,20,.62) 0 6px,transparent 6px 13px)}
+.frame::before{left:4px}.frame::after{right:4px}
+.sign{display:flex;align-items:center;gap:10px;width:100%;height:52px;padding:0 4px;border:0;background:none;color:inherit;cursor:pointer;text-align:left;min-width:0}
+.sign>span{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:36px;padding:0 11px;border-radius:6px;color:#eaf4f7;background:linear-gradient(180deg,#2b3a44,#1a262e);box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.2),0 2px 5px var(--shade);translate:calc(var(--px)*2.5px) calc(var(--py)*2px);transition:background .2s}
+.sign:hover>span{background:linear-gradient(180deg,#36505f,#223542)}
+.sign:disabled{cursor:default}
+.sign svg{width:17px;height:17px;color:#7fd3dc}
+.sign b{flex:1;min-width:0;font:650 15.5px/1.2 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sign small{flex:none;font:600 12px/1 var(--mono);color:#a9c3ce}
+.bay{position:relative;display:grid;grid-auto-rows:var(--uh);gap:6px;padding:7px;border-radius:4px;background:var(--bay);box-shadow:inset 0 5px 16px rgba(0,0,0,.75),inset 0 0 0 1px rgba(0,0,0,.5)}
+/* a free bay: a dark hole with rails, and the back wall deeper inside */
+.slot{position:relative;overflow:hidden;border-radius:3px;display:grid;place-items:center;align-content:center;gap:7px;color:rgba(190,226,240,.46);background:linear-gradient(180deg,rgba(0,5,10,.9),rgba(0,8,14,.55));box-shadow:inset 0 9px 14px -3px rgba(0,0,0,.8),inset 0 -1px 0 rgba(170,215,232,.13)}
+.slot::before{content:"";position:absolute;inset:14% 9%;border-radius:3px;background:radial-gradient(circle,rgba(150,200,220,.15) 0 1.3px,transparent 1.8px) 50% 50%/9px 9px,rgba(130,180,200,.035);box-shadow:0 0 0 1px rgba(150,200,220,.07);translate:calc(var(--px)*-8px) calc(var(--py)*-6px)}
+.slot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(190,226,240,.16) 0 2px,transparent 2px calc(100% - 2px),rgba(190,226,240,.16) calc(100% - 2px))}
+.slot b{position:relative;font:500 13px/1 var(--mono)}
+.slot span{position:relative;display:none;align-items:center;gap:6px;font-size:12px;font-weight:550}.slot svg{width:14px;height:14px}
+.slot.lock{background:repeating-linear-gradient(135deg,rgba(255,196,107,.055) 0 8px,transparent 8px 18px),linear-gradient(180deg,rgba(0,5,10,.92),rgba(0,8,14,.7))}
+.slot.lock::before{opacity:0}.slot.lock b{display:none}.slot.lock span{display:flex;color:rgba(255,212,150,.72)}
+.foot{height:34px;display:flex;align-items:center;gap:11px;padding:0 5px;font:600 12px/1 var(--mono);color:var(--foot)}
+.vents{flex:1;height:10px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(0,20,32,.34) 0 3px,transparent 3px 8px)}
+.legs{display:flex;justify-content:space-between;padding:0 24px;height:9px}.legs i{width:34px;height:9px;border-radius:0 0 4px 4px;background:linear-gradient(180deg,#0b1319,#27343c)}
+
+/* a unit is a graphite 2U server box. --led is its state: orange works, green is fine, red failed */
+.unit{position:absolute;z-index:1;left:7px;right:7px;top:calc(7px + var(--r)*(var(--uh) + 6px));height:var(--uh);--lag:0s;cursor:pointer;color:#dfe8ec;translate:calc(var(--px)*2.5px) calc(var(--py)*2px);transition:--led .3s var(--lag),--gl .45s var(--lag)}
+.unit.starting,.unit.busy{--led:#ff9d2e;--gl:28px}.unit.starting{--gl:12px}
+.unit.idle,.unit.done{--led:#3ddf9b;--gl:20px}.unit.done{--gl:8px}
+.unit.error{--led:#ff5b54;--gl:28px}
+.unit.exited{--led:#8fa3ad;--gl:0px}
 .powering .unit{--lag:calc(var(--n)*95ms)}
-.unit::before,.unit::after{content:"";position:absolute}
-.unit::before{top:0;bottom:0;left:calc(100% - 1px);width:calc(var(--z) + var(--up,0px));transform-origin:left;transform:rotateY(90deg);background:var(--u3)}
-.unit::after{left:0;right:0;bottom:calc(100% - 1px);height:calc(var(--z) + var(--up,0px));transform-origin:bottom;transform:rotateX(90deg);background:var(--u0)}
-/* orange works, green is fine, red failed */
-.unit.busy{--z:22px;--u0:#f2a54a;--u1:#b65f10;--u2:#96480a;--u3:#5c2a05;--led:#ffd694;--gl:26px}
-.unit.starting{--z:12px;--u0:#c98a45;--u1:#8f5117;--u2:#744010;--u3:#4a2708;--led:#ffd694;--gl:12px}
-.unit.idle{--z:20px;--u0:#5cc79c;--u1:#1f7d61;--u2:#17684c;--u3:#0e4331;--led:#8dffd0;--gl:22px}
-.unit.done{--z:12px;--u0:#4aa883;--u1:#1b6b53;--u2:#155842;--u3:#0c3a2a;--led:#8dffd0;--gl:10px}
-.unit.error{--z:20px;--u0:#f08a80;--u1:#c23a3a;--u2:#9c2740;--u3:#5e1526;--led:#ffd0ca;--gl:24px}
-.unit.exited{--z:6px;--u0:#7f949e;--u1:#4b5f69;--u2:#3b4d56;--u3:#26343b;--led:#b9c8cf;--gl:0px}
-@media(hover:hover){.unit:hover{--up:14px}}
-.unit:focus-within{--up:14px}
+.box{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;padding:7px 13px 9px;border-radius:5px;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px),linear-gradient(180deg,#59646c 0,#39434a 3px,#2a3238 9%,#1d2328 60%,#13181c);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -1px 0 #05080a,inset 0 0 0 1px rgba(255,255,255,.07),0 3px 5px rgba(0,0,0,.6),0 0 var(--gl) -3px var(--led);transition:filter .45s var(--lag),scale .2s ease-out}
+/* screws on the mounting ears */
+.box::before,.box::after{content:"";position:absolute;top:0;bottom:0;width:11px;background:radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% 5px/11px 11px no-repeat,radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% calc(100% - 7px)/11px 11px no-repeat}
+.box::before{left:1px;border-right:1px solid rgba(0,0,0,.5)}.box::after{right:1px;border-left:1px solid rgba(0,0,0,.5)}
+@media(hover:hover){.unit:hover .box{scale:1.018;filter:brightness(1.14)}}
 .hit{position:absolute;inset:0;z-index:2;padding:0;border:0;border-radius:5px;background:none;cursor:pointer}
-.hit:focus-visible{outline:2.5px solid #fff;outline-offset:-3px}
-.leds{display:grid;gap:6px;flex:none}
-.leds i{width:9px;height:9px;border-radius:50%;background:var(--led);box-shadow:0 0 10px var(--led)}
+.hit:focus-visible{outline:2.5px solid #fff;outline-offset:1px}
+/* bezel: drive bays, vent grille, activity lights */
+.bezel{flex:1 1 20px;min-height:16px;max-height:32px;display:flex;align-items:stretch;gap:7px;padding:0 2px}
+.bezel u{flex:0 0 19px;border-radius:2px;background:linear-gradient(180deg,#3d474e,#20272c 30%,#14191d);box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22);display:grid;place-items:end center;padding-bottom:3px}
+.bezel u+u{margin-left:-4px}
+.bezel u::before{content:"";width:4px;height:3px;border-radius:1px;background:var(--led);box-shadow:0 0 4px var(--led)}
+.grille{flex:1;border-radius:3px;background:radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 0 0/6px 6px,radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 3px 3px/6px 6px,#262e34;box-shadow:inset 0 1px 3px rgba(0,0,0,.7)}
+.leds{align-self:center;display:flex;gap:5px}
+.leds i{width:7px;height:7px;border-radius:50%;background:var(--led);box-shadow:0 0 8px var(--led)}
 .starting .leds i{animation:pulse 1.5s ease-in-out infinite}
 .starting .leds i+i{animation-delay:.2s}
-.busy .leds i{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i{animation-delay:-.37s;animation-duration:.61s}
+.busy .leds i,.busy .bezel u::before{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i,.busy .bezel u:nth-child(2n)::before{animation-delay:-.37s;animation-duration:.61s}.busy .bezel u:nth-child(3)::before{animation-delay:-.5s;animation-duration:.43s}
 .error .leds i{animation:blink 1.2s steps(2,jump-none) infinite}
 @keyframes blink{50%{opacity:.2}}
 @keyframes pulse{50%{opacity:.22;box-shadow:0 0 0 var(--led)}}
-.face1{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 16px;align-items:center}
-.who,.what{display:block;min-width:0}
-.face1 b,.face1 small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.who b{font:650 17px/1.25 var(--display)}
-.who small{font:500 12px/1.4 var(--mono);opacity:.9}
-.what b{font:600 14px/1.35 var(--text)}.what small{font:500 13px/1.35 var(--text)}.what small:empty{display:none}
-.gauge{flex:none;min-width:112px;display:grid;gap:5px;justify-items:end;font:500 12.5px/1.2 var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
-.gauge>span:last-child{display:flex;gap:10px}
-.cpu{display:flex;align-items:center;gap:8px}
-.cpu u{display:block;width:64px;height:7px;border-radius:9px;background:rgba(0,10,18,.46);box-shadow:inset 0 1px 2px rgba(0,0,0,.5);overflow:hidden}
-.cpu u::before{content:"";display:block;height:100%;width:100%;border-radius:9px;background:var(--led);transform:translateX(calc(var(--load,0)*1% - 100%));transition:transform .9s ease-out}
-.cpu span{min-width:33px;text-align:right}
-.flow{position:absolute;left:5px;right:5px;bottom:2px;height:2px;border-radius:2px;overflow:hidden;visibility:hidden}
-.busy .flow{visibility:visible}
-.busy .flow::before{content:"";display:block;width:38%;height:100%;background:linear-gradient(90deg,transparent,#ffe9c8,transparent);animation:flow 1.6s linear infinite}
+/* the display */
+.front{flex:1 0 auto;display:flex;align-items:center;gap:9px}
+.disp{flex:1;min-width:0;align-self:stretch;padding:6px 8px 7px;border-radius:5px;display:grid;align-content:space-evenly;gap:1px;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 34%),color-mix(in srgb,var(--led) 13%,#05090c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--led) 34%,#05090c),inset 0 2px 6px rgba(0,0,0,.7);transition:background .3s,box-shadow .3s}
+.disp>*{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;line-height:1.35}
+.disp b,.disp small{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.disp b{flex:1;font:650 14px/1.3 var(--text);color:color-mix(in srgb,var(--led) 76%,#fff)}
+.disp time{font:550 12.5px/1 var(--text);font-variant-numeric:tabular-nums;color:#cfdce2}
+.disp small{display:block}
+.disp .job{font-size:12.5px;font-weight:550}.disp .job:empty{display:none}
+.disp .id{font:500 11px/1.35 var(--mono);color:#9fb3bc;letter-spacing:-.02em}
+.gauge{font-size:11.5px;font-variant-numeric:tabular-nums;color:#b9c9d0}
+.gauge s{flex:1;max-width:110px;height:5px;border-radius:9px;background:rgba(255,255,255,.13);overflow:hidden}
+.gauge s::before{content:"";display:block;height:100%;border-radius:9px;background:var(--led);transform:translateX(calc(var(--load,0)*1% - 100%));transition:transform .9s ease-out}
+.gauge .mem{margin-left:auto}
+.pwr{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--led);background:radial-gradient(circle at 40% 30%,#424c53,#1a2025 72%);box-shadow:0 0 0 2px #0a0e11,0 0 0 3.5px color-mix(in srgb,var(--led) 70%,#0a0e11),0 0 12px 1px color-mix(in srgb,var(--led) 45%,transparent)}
+.pwr svg{width:17px;height:17px;stroke-width:2.4}
+/* light bar along the lower edge */
+.flow{position:absolute;left:13px;right:13px;bottom:3px;height:2.5px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--led) 78%,transparent)}
+.busy .flow::before{content:"";display:block;width:38%;height:100%;background:linear-gradient(90deg,transparent,#fff,transparent);animation:flow 1.6s linear infinite}
 @keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
-.c2 .plate{gap:10px;padding:0 11px}.c2 .face1{grid-template-columns:minmax(0,1fr)}.c2 .who b{font-size:14.5px}.c2 .who small{font-size:11px;line-height:1.3}
-.c2 .what,.c2 .what>*{display:inline}.c2 .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}.c2 .what b,.c2 .what small{font-size:12px}.c2 .what small:not(:empty)::before{content:": "}
-.c2 .cpu u{width:36px}.c2 .cpu span,.c2 .mem{display:none}.c2 .gauge{font-size:11.5px;min-width:0}
-/* many slots scroll; a scroll box flattens 3D, so it gets a perspective of its own and flat units */
-.long .bay{transform-style:flat;perspective:900px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;max-height:calc(var(--rows)*(var(--uh) + 7px) + 34px);--thumb:rgba(170,216,232,.42);--thumbh:rgba(170,220,236,.7)}
-.long .unit{--z:0px!important;--up:0px!important}.long .unit:hover{filter:brightness(1.12)}
 /* in, out, and the quiet version for units that were already there when the page opened */
-.unit.arrive{animation:popin .95s cubic-bezier(.3,.9,.35,1) var(--wait,0s) backwards}.arrive .plate{animation:glow 2s ease-out var(--wait,0s)}
-.unit.enter{animation:enter .5s ease-out calc(var(--n)*60ms) backwards}
-.unit.out{pointer-events:none;animation:popout .6s cubic-bezier(.5,0,.8,.5) forwards}
+.unit.arrive{animation:popin .85s cubic-bezier(.3,.9,.35,1) var(--wait,0s) backwards}.arrive .box{animation:glow 2s ease-out var(--wait,0s)}
+.unit.enter{animation:enter .5s ease-out calc(.15s + var(--n)*60ms) backwards}
+.unit.out{pointer-events:none;z-index:3;animation:popout .6s cubic-bezier(.5,0,.8,.5) forwards}
 @keyframes popin{
-  0%{transform:translate3d(-30px,-10px,360px) scale(.84);opacity:0}
-  28%{transform:translate3d(-16px,-5px,220px) scale(1);opacity:1}
-  62%{transform:translateZ(-6px) scale(.985)}
-  80%{transform:translateZ(calc(var(--z) + 14px)) scale(1.01)}
-  100%{transform:translateZ(var(--z))}}
-@keyframes glow{0%,45%{box-shadow:inset 0 0 0 1.5px #fff,0 0 0 1px var(--led),0 0 60px 12px var(--u0)}}
-@keyframes enter{from{transform:translateZ(80px);opacity:0}}
-@keyframes popout{
-  0%{transform:translateZ(var(--z))}
-  45%{transform:translate3d(-10px,2px,180px);opacity:1}
-  100%{transform:translate3d(-34px,40px,320px) rotateX(-14deg) scale(.9);opacity:0}}
-.hint{position:absolute;left:24px;bottom:9px;display:flex;align-items:center;gap:0 12px;z-index:2}
+  0%{transform:translateY(22px) scale(1.34);opacity:0}
+  30%{transform:translateY(12px) scale(1.17);opacity:1}
+  64%{transform:scale(.965)}
+  82%{transform:scale(1.014)}}
+@keyframes glow{0%,45%{box-shadow:inset 0 0 0 1.5px #fff,0 0 0 1px var(--led),0 0 60px 14px var(--led)}}
+@keyframes enter{from{transform:scale(1.07);opacity:0}}
+@keyframes popout{45%{transform:translateY(6px) scale(1.14);opacity:1}100%{transform:translateY(74px) scale(1.22);opacity:0}}
 
 /* power: wall socket, plug and the switch */
-.supply{position:absolute;z-index:0;right:0;top:0;bottom:0;width:212px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none;text-align:center;padding-bottom:26px}
+.supply{position:absolute;z-index:0;right:0;top:0;bottom:0;width:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none;text-align:center;padding-bottom:56px}
 .supply>*{pointer-events:auto}
 #plugs{flex:none;width:212px;height:250px;overflow:visible;pointer-events:none}
 #plugs .wire1{fill:none;stroke:#0c161c;stroke-width:9;stroke-linecap:round}#plugs .wire2{fill:none;stroke:#4a606c;stroke-width:3.5;stroke-linecap:round;transform:translate(-1px,-1.5px)}
@@ -261,17 +275,18 @@ input:disabled{opacity:.55;cursor:default}
 .power:hover{transform:scale(1.04)}.power:active{transform:scale(.95)}
 .power:focus-visible{outline-offset:13px}
 .power+b{margin-top:16px;font:650 17px/1.2 var(--display)}
-.supply p{max-width:180px;line-height:1.35}
-.off{--shell1:#1a2b35;--shell2:#101d25;--shell3:#091218;--bay:#03080c;--rim:rgba(190,228,242,.09);--wall1:#070f15;--wall2:#0a141b;--floor1:#060c11;--floor2:#04080c;--fg:#dbe9ee;--dim:#8ea7b2;--teal:#45c6d2;--edge:rgba(190,228,242,.12);--lip:rgba(225,246,255,.10);--shade:rgba(0,0,0,.6)}
-.off::before{opacity:0}
-.off .lamp,.off .led-w{background:#26343c;box-shadow:none;fill:#26343c;filter:none}
-.off .lcd{color:#46606c;text-shadow:none}
-.off .slot{color:rgba(190,226,240,.26)}
-.off .unit:not(.busy,.starting){--u0:#263741;--u1:#17242c;--u2:#101b22;--u3:#0a1218;--led:#2c3c45;--gl:0px;color:#90a7b2}
-.off .unit:not(.busy,.starting) .leds i{animation:none;box-shadow:none}
+.supply p{max-width:164px;line-height:1.35}
+.off{--shell1:#1a2b35;--shell2:#101d25;--shell3:#091218;--bay:#03080c;--rim:rgba(190,228,242,.09);--wall1:#070f15;--wall2:#0a141b;--floor1:#060c11;--floor2:#04080c;--fg:#dbe9ee;--dim:#8ea7b2;--foot:#5f7884;--teal:#45c6d2;--edge:rgba(190,228,242,.12);--lip:rgba(225,246,255,.10);--line:rgba(190,228,242,.035);--shade:rgba(0,0,0,.6)}
+.off .wall{--glow2:transparent}
+.off .lamp,.off .led-w,.off .rail i{background:#26343c;box-shadow:none;fill:#26343c;filter:none}
+.off .lcd{color:#7f9aa6;text-shadow:none}
+.off .sign>span{filter:brightness(.62)}
+.off .unit:not(.busy,.starting){--led:#33434c;--gl:0px}
+.off .unit:not(.busy,.starting) .box{filter:brightness(.6)}
+.off .unit:not(.busy,.starting) .disp :is(b,small,time,span){color:#8fa3ad}
+.off .unit:not(.busy,.starting) i{animation:none;box-shadow:none}
 .off .power{--pc:#f0a63c;color:#a35c00}
-.off .busy .what small::before{content:" "!important}
-.off .busy .what b{display:inline-block;padding:0 8px;border-radius:99px;background:#fff;color:#8a4205}
+.off .busy .disp div{gap:4px}.off .busy .disp b{font-size:11.5px;letter-spacing:-.01em}.off .busy .disp b span{padding:2px 6px;border-radius:99px;background:var(--led);color:#1d1000}
 .powering:not(.off) .leds i{animation:boot .16s steps(2,jump-none) calc(var(--n)*95ms) 4}
 @keyframes boot{50%{opacity:.1}}
 
@@ -438,10 +453,6 @@ dialog.win[open]{display:flex;flex-direction:column}
 #toast{position:fixed;z-index:90;margin:0;inset:auto auto auto 50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translate(-50%,24px);opacity:0;pointer-events:none;max-width:calc(100vw - 32px);width:max-content;padding:12px 18px;border-radius:14px;background:var(--solid);color:var(--c,var(--fg));border:1px solid var(--edge);box-shadow:0 24px 44px -10px var(--shade),0 4px 8px var(--shade);font-weight:550;font-size:14px;transition:opacity .2s,transform .3s var(--spring)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 
-@media(min-width:1600px){
-  .stage{padding-bottom:92px}
-  .rack:not(.c2) .who b{font-size:21px}.rack:not(.c2) .who small{font-size:14px}.rack:not(.c2) .what b{font-size:17px}.rack:not(.c2) .what small{font-size:15px}.rack:not(.c2) .gauge{font-size:14.5px;min-width:140px}
-}
 @media(max-width:1180px){
   .hero,.out .hero{height:auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "room" "line";grid-template-rows:none}
   .out .hero{grid-template-areas:"say" "room"}
@@ -449,28 +460,26 @@ dialog.win[open]{display:flex;flex-direction:column}
   .duo,.duo.hist{grid-template-columns:minmax(0,1fr)}
   .login{max-width:none}
 }
+/* low windows: a unit with a job shows the job and leaves the id to the tooltip and the console */
+@media(max-height:880px) and (min-width:701px){.disp .job:not(:empty)+.id{display:none}}
 @media(max-width:900px){
-  .face1{grid-template-columns:minmax(0,1fr);gap:5px 0}
   #b_logout{width:44px;padding:0}#b_logout span{display:none}
 }
 @media(max-width:700px){
   main{padding:14px 14px 36px;gap:18px}
   .panel{padding:17px;border-radius:20px}
   .top .pills{order:3;width:100%}.top .btn,.top .quiet{width:44px;min-height:44px;padding:0}.top button span{display:none}
-  /* phone: the rack on top, socket and switch below it */
-  .room{height:auto;border-radius:22px;background:linear-gradient(180deg,var(--wall1),var(--wall2) 88%,var(--floor1) 88%,var(--floor2))}
-  .stage{position:relative;inset:auto;padding:38px 0 6px;--rx:-8deg;--ry:-13deg}.stage::after{bottom:-14px}
-  .rack{--d:80px;width:calc(100% - 46px);transform:translateX(-7px) rotateX(var(--rx)) rotateY(var(--ry))}
-  .front{padding:10px 10px 50px}.chin{left:14px;right:14px;bottom:11px;gap:9px}.lcd{font-size:12.5px;padding:0 9px;height:28px}
-  .bay{--uh:66px;padding:7px}.holes{gap:6px}
-  .unit{top:calc(7px + var(--r)*(var(--uh) + 6px));left:7px;width:calc(100% - 14px)}.plate{gap:10px;padding:0 11px}
-  .face1{gap:0}.who b{font-size:14.5px}.who small{font-size:11px;line-height:1.3}
-  .what,.what>*{display:inline!important}.what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}.what b,.what small{font-size:12px}.what small:not(:empty)::before{content:": "}
-  .cpu u{width:38px}.cpu span,.mem{display:none}.gauge{font-size:11.5px;min-width:0}
-  .supply{position:relative;width:auto;display:grid;grid-template-columns:172px minmax(0,1fr);gap:0 6px;padding:0 16px 40px 0;justify-items:center;align-items:center}
+  /* phone: the racks on top, side by side to swipe; socket and switch below them */
+  .room{--side:0px;height:auto;border-radius:22px;background:linear-gradient(180deg,var(--wall1),var(--wall2))}
+  .wall{bottom:0}
+  .hud{position:relative;inset:auto;padding:14px 14px 0}.hud .dim{display:none}
+  .racks{position:relative;inset:auto;padding:22px 22px 30px;gap:24px;scroll-snap-type:x mandatory;scroll-padding:22px}
+  .rack{--uh:126px;flex:0 0 min(292px,100%)}
+  .step{display:none}
+  .rail{right:22px;bottom:auto;top:var(--rail,400px)}
+  .supply{position:relative;width:auto;display:grid;grid-template-columns:172px minmax(0,1fr);gap:0 6px;padding:0 16px 24px 0;justify-items:center;align-items:center}
   #plugs{width:172px;height:203px;grid-row:1/5}.supply p{max-width:none}
   .power{width:80px;height:80px;align-self:end}.power svg{width:36px;height:36px}.power+b{margin-top:15px}.supply p{align-self:start}
-  .hint{left:14px;right:14px;justify-content:center;bottom:7px;flex-wrap:wrap}.hint span{display:none}
   .keys{gap:5px}.keys span{width:calc((100% - 57px)/8);height:46px;font-size:21px;border-radius:9px}.keys span.dash{width:12px}
   .over li{grid-template-columns:auto minmax(0,1fr) auto}.over .pills{grid-row:2;grid-column:2/4;justify-content:flex-start}.over .switch{grid-row:1;grid-column:3}.over .msg{grid-column:1/4}
   .seek{width:100%}
@@ -511,6 +520,7 @@ dialog.win[open]{display:flex;flex-direction:column}
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="m7 9.500 3 2.500-3 2.500M12.500 15H17"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.500v8M7.200 6.700a7.300 7.300 0 1 0 9.600 0"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/></symbol>
@@ -557,13 +567,10 @@ dialog.win[open]{display:flex;flex-direction:column}
     </div>
 
     <div class="room" id="room">
-      <div class="stage" id="stage">
-        <div class="rack" id="rack">
-          <div class="face lid"></div><div class="face side"></div>
-          <div class="front"><div class="bay" id="bay" role="group"><div class="holes" id="holes" aria-hidden="true"></div></div>
-            <div class="chin"><span class="lamp"></span><span class="vents"></span><span class="lcd" id="lcd"></span></div></div>
-        </div>
-      </div>
+      <div class="wall"></div><div class="rail" id="rail"><i></i></div>
+      <div class="racks" id="racks" role="group" tabindex="0" data-l="racks"></div>
+      <button class="btn step" id="go_l" type="button" data-l="goL" hidden><svg class="i"><use href="#i-down"/></svg></button><button class="btn step" id="go_r" type="button" data-l="goR" hidden><svg class="i"><use href="#i-down"/></svg></button>
+      <div class="hud"><span class="lcd" id="lcd"><i class="lamp"></i><span></span></span><button class="reset" id="b_slots" type="button" data-t="slotsEdit"></button><span class="dim small" id="rack_hint"></span></div>
       <div class="supply">
         <svg id="plugs" viewBox="0 0 212 250" aria-hidden="true">
           <defs><linearGradient id="g1" x2="0" y2="1"><stop stop-color="#fdfefe"/><stop offset="1" stop-color="#b9ccd6"/></linearGradient><linearGradient id="g2" x2="0" y2="1"><stop stop-color="#4b6371"/><stop offset=".45" stop-color="#2a3e4a"/><stop offset="1" stop-color="#101c24"/></linearGradient><linearGradient id="g3" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#8b9ba4"/></linearGradient></defs>
@@ -576,7 +583,6 @@ dialog.win[open]{display:flex;flex-direction:column}
         <button class="power" id="b_pause" type="button" aria-labelledby="pause_t" aria-describedby="pause_d"><svg class="i"><use href="#i-power"/></svg></button><b id="pause_t"></b>
         <p class="dim small" id="pause_d"></p>
       </div>
-      <div class="hint"><span class="dim small" id="rack_hint"></span><button class="reset" id="b_slots" type="button" data-t="slotsEdit"></button></div>
     </div>
 
     <div class="panel" id="line">
@@ -687,7 +693,7 @@ const T = {
     sock:"Docker-Socket in die Runner einhängen",sockHelp:"Jobs können dann Images bauen. Achtung: Jeder, der einen Workflow pushen kann, bekommt damit Root-Rechte auf dem Host. Nur für Repositories, denen du vertraust.",
     offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",done:"fertig",error:"Fehler",exited:"beendet"},
     hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Zieht den Stecker: keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Steckt den Stecker wieder ein, wartende Jobs bekommen Runner.",
-    lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),rackHint:"Klick auf einen Runner öffnet seine Konsole.",rackEmpty:"Runner erscheinen hier, sobald sie starten.",slotsEdit:"Anzahl der Slots ändern",
+    lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),rackHint:"Klick auf einen Runner öffnet seine Konsole.",rackEmpty:"Runner erscheinen hier, sobald sie starten.",slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",goL:"Racks weiter links",goR:"Racks weiter rechts",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
     line:"Warteschlange",lineCount:n => n === 1 ? "1 Job" : n + " Jobs, ältester zuerst",lineNone:"Kein Job wartet. Sind alle Slots belegt, reihen sich neue Jobs hier ein.",lineSince:"Wartezeit",
     add:"Hinzufügen",noOver:"Noch kein Ziel ausgewählt. Füge ein Repository oder eine Organisation hinzu.",overOn:(a,n) => a === n ? "" : `${a} von ${n} eingeschaltet`,openTarget:p => "Einstellungen öffnen: " + p,unsaved:"Noch nicht gespeichert.",
     upFor:t => "läuft seit " + t,
@@ -726,7 +732,7 @@ const T = {
     sock:"Mount the Docker socket into runners",sockHelp:"Jobs can then build images. Warning: everyone who can push a workflow gets root on the host. Only for repositories you trust.",
     offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",done:"done",error:"error",exited:"finished"},
     hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"Pulls the plug: no new runners. Running jobs finish.",resumeInfo:"Plugs it back in, waiting jobs get runners.",
-    lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),rackHint:"Click a runner to open its console.",rackEmpty:"Runners show up here as soon as they start.",slotsEdit:"Change the number of slots",
+    lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),rackHint:"Click a runner to open its console.",rackEmpty:"Runners show up here as soon as they start.",slotsEdit:"Change the global maximum",racks:"Server racks",goL:"Racks to the left",goR:"Racks to the right",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
     line:"Waiting list",lineCount:n => n === 1 ? "1 job" : n + " jobs, oldest first",lineNone:"No job is waiting. When all slots are taken, new jobs line up here.",lineSince:"Waiting time",
     add:"Add",noOver:"No target selected yet. Add a repository or an organization.",overOn:(a,n) => a === n ? "" : `${a} of ${n} switched on`,openTarget:p => "Open settings: " + p,unsaved:"Not saved yet.",
     upFor:t => "up for " + t,
@@ -859,7 +865,7 @@ function render() {
   if (!docker.ok && docker.detail) errs.push("Docker: " + docker.detail);
   $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; }));
 
-  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRack(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []);
+  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderTiles(runners, queued); renderRunners(runners); renderEvents(S.events || []);
   $("find").hidden = !g.signed_in;
   text($("targets_help"), g.signed_in ? L.targetsHelp + "." : L.loginText); $("overview").hidden = !g.signed_in && !cfg.scopes.length; $("b_add").hidden = !g.signed_in;
   if (!g.signed_in) { avail = null; closePop(); }
@@ -906,62 +912,124 @@ function renderLine(line, on) {
 function tick() { document.querySelectorAll("time[data-since]").forEach(t => text(t, t.dataset.since ? clock(now() - t.dataset.since) : "")); }
 setInterval(() => { if (S && !document.hidden) tick(); }, 1000);
 
-// ---- rack: max_runners slots, a unit lights up in one of them for every runner ----
-const units = new Map(), LIVE = ["starting", "idle", "busy"], STATES = [...LIVE, "done", "error", "exited"];
-let order = [], rackSeen = false;
+// ---- racks: one per target with a bay for every runner it may have, four on top of each other ----
+const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 4;
+let racksSeen = false;
+const isLive = r => LIVE.includes(r.state), baysOf = path => { const m = own(path).max_runners; return Math.min(m == null ? cfg.max_runners : m, cfg.max_runners); };
 function makeUnit(name) {
-  const u = {hit:button("hit"), name:el("b"), state:el("b"), job:el("small"), bar:el("u"), pct:el("span"), mem:el("span", "mem"), up:el("time")};
-  u.cpu = el("span", "cpu", u.bar, u.pct);
-  u.root = el("div", "unit", el("div", "plate", el("span", "leds", el("i"), el("i")), el("span", "face1", el("span", "who", u.name, el("small", "", name)), el("span", "what", u.state, u.job)),
-    el("span", "gauge", u.cpu, el("span", "", u.mem, u.up)), el("span", "flow"), u.hit));
+  const u = {hit:button("hit"), state:el("span"), up:el("time"), job:el("small", "job"), bar:el("s"), pct:el("span"), mem:el("span", "mem")};
+  u.gauge = el("span", "gauge", "CPU", u.bar, u.pct, u.mem);
+  u.root = el("div", "unit", el("div", "box", el("div", "bezel", el("u"), el("u"), el("u"), el("u"), el("span", "grille"), el("span", "leds", el("i"), el("i"), el("i"))),
+    el("div", "front", el("div", "disp", el("div", "", el("b", "", u.state), u.up), u.job, el("small", "id", "#" + name.split("-").pop()), u.gauge), el("span", "pwr", icon("power"))), el("span", "flow"), u.hit));
   u.root.dataset.name = name;
   u.root.addEventListener("click", () => { u.hit.focus({preventScroll:true}); openConsole(name); });
   return u;
 }
-/** The maximum counts living runners. Finished and failed ones only stay on show while there is a free slot. */
-function onShow(runners) {
-  const rest = runners.filter(r => !LIVE.includes(r.state)).sort((a, b) => (b.started || 0) - (a.started || 0)), free = Math.max(0, cfg.max_runners - (runners.length - rest.length)), hide = new Set(rest.slice(free));
-  return runners.filter(r => !hide.has(r));
+function makeRack(scope) {
+  const k = {bay:el("div", "bay"), nr:el("small"), use:el("span"), sign:button("sign")};
+  k.sign.append(el("span", "", icon(!scope ? "repo" : scope.kind === "org" ? "org" : "repo"), el("b", "", scope ? scope.path.split("/").pop() : L.noRack), k.nr));
+  if (scope) k.sign.addEventListener("click", () => { if (cfg.scopes.some(s => key(s) === key(scope))) openSettings("targets", scope); }); else k.sign.disabled = true;
+  k.root = el("section", "rack", el("div", "frame", k.sign, k.bay, el("div", "foot", el("i", "lamp"), el("span", "vents"), k.use)), el("div", "legs", el("i"), el("i")));
+  return k;
 }
-function renderRack(all, waiting) {
-  const runners = onShow(all);
-  const by = new Map(runners.map(r => [r.name, r])), gone = order.filter(n => !by.has(n)), bay = $("bay");
-  order = order.filter(n => by.has(n));
-  order.push(...runners.filter(r => !order.includes(r.name)).sort((a, b) => (a.started || 0) - (b.started || 0)).map(r => r.name));
-  // more units than slots only happens while a lowered maximum has not taken effect yet
-  const n = Math.max(cfg.max_runners, order.length), cols = n > 8 && !phone.matches ? 2 : 1, rows = Math.ceil(n / cols), long = rows > 8;
-  bay.style.setProperty("--cols", cols); bay.style.setProperty("--rows", Math.max(2, Math.min(8, rows)));
-  // whoever moves up or comes in waits until the leaving unit is out of the way
-  bay.style.setProperty("--wait", gone.length ? ".42s" : "0s");
-  $("rack").classList.toggle("c2", cols > 1); $("rack").classList.toggle("long", long);
-  const holes = $("holes"); while (holes.children.length > n) holes.lastChild.remove();
-  while (holes.children.length < n) holes.append(el("div", "slot", String(holes.children.length + 1)));
-
-  gone.forEach(name => {
-    const u = units.get(name); units.delete(name); u.hit.disabled = true; u.root.classList.remove("arrive", "enter"); u.root.classList.add("out");
-    if (calm.matches) u.root.remove(); else setTimeout(() => u.root.remove(), 620);
+function dropUnit(name) {
+  const u = units.get(name); if (!u) return; units.delete(name);
+  u.hit.disabled = true; u.root.classList.remove("arrive", "enter"); u.root.classList.add("out");
+  // a rack that is only waiting for this unit to be out goes right after
+  if (calm.matches) u.root.remove(); else setTimeout(() => { u.root.remove(); if (S) render(); }, 620);
+}
+/** Living runners count. Finished and failed ones only stay on show while their target has a free bay. */
+function onShow(mine, bays) {
+  const rest = mine.filter(r => !isLive(r)).sort((a, b) => (b.started || 0) - (a.started || 0)), hide = new Set(rest.slice(Math.max(0, bays - (mine.length - rest.length))));
+  return mine.filter(r => !hide.has(r));
+}
+function renderRacks(runners, waiting) {
+  const used = runners.filter(isLive).length, full = used >= cfg.max_runners, known = new Map(cfg.scopes.map(s => [s.path, s])), all = [];
+  runners.forEach(r => { if (!known.has(r.scope)) known.set(r.scope, {kind:r.scope.includes("/") ? "repo" : "org", path:r.scope}); });
+  const has = new Set(runners.map(r => r.scope)); let seq = 0, gone = false;
+  racks.forEach((t, p) => { if (!known.has(p) && p) known.set(p, t.scope); });
+  known.forEach((scope, path) => {
+    let t = racks.get(path); const listed = cfg.scopes.some(s => s.path === path), on = listed && own(path).enabled;
+    if (!t && !on && !has.has(path)) return;
+    if (!t) racks.set(path, t = {scope, bays:[], racks:[]});
+    const limit = listed ? baysOf(path) : 0, show = onShow(runners.filter(r => r.scope === path), Math.max(1, limit)), by = new Map(show.map(r => [r.name, r]));
+    // more units than bays only happens while a lowered maximum has not taken effect yet
+    const n = Math.max(1, limit, show.length), freed = new Set();
+    t.bays.forEach((name, i) => { if (name && !by.has(name)) { dropUnit(name); t.bays[i] = null; freed.add(i); gone = true; } });
+    if (!on && !show.length && !t.racks.some(k => k.bay.querySelector(".out"))) { t.racks.forEach(k => k.root.remove()); racks.delete(path); return; }
+    t.bays.length = n; for (let i = 0; i < n; i++) t.bays[i] = t.bays[i] || null;
+    show.filter(r => !t.bays.includes(r.name)).sort((a, b) => (a.started || 0) - (b.started || 0)).forEach(r => { t.bays[t.bays.indexOf(null)] = r.name; });
+    fillRacks(t, by, freed, full, () => seq++); all.push(...t.racks);
   });
-  order.forEach((name, i) => {
-    const r = by.get(name); let u = units.get(name);
-    if (!u) { u = makeUnit(name); units.set(name, u); u.root.classList.add(rackSeen ? "arrive" : "enter"); bay.append(u.root); }
-    const st = u.root.style; st.setProperty("--n", i); st.setProperty("--r", Math.floor(i / cols)); st.setProperty("--c", i % cols);
-    const look = STATES.includes(r.state) ? r.state : "exited", live = LIVE.includes(r.state); STATES.forEach(s => u.root.classList.toggle(s, s === look));
+  // without any target an empty rack stands there
+  if (!all.length) {
+    if (!racks.has("")) racks.set("", {scope:null, bays:[], racks:[]});
+    const t = racks.get(""), n = Math.min(HIGH, cfg.max_runners); t.bays = Array(n).fill(null); fillRacks(t, new Map(), new Set(), false, () => 0); all.push(...t.racks);
+  } else racks.delete("");
+  arrange($("racks"), all.map(k => k.root)); racksSeen = true;
+  text($("lcd").lastChild, L.lcd(used, cfg.max_runners, waiting)); $("lcd").classList.toggle("full", full && waiting > 0);
+  text($("rack_hint"), runners.length ? L.rackHint : L.rackEmpty); edges();
+  if (gone) histSoon();
+}
+function fillRacks(t, by, freed, full, next) {
+  const n = t.bays.length, count = Math.ceil(n / HIGH);
+  while (t.racks.length > count) t.racks.pop().root.remove();
+  while (t.racks.length < count) t.racks.push(makeRack(t.scope));
+  t.racks.forEach((k, i) => {
+    const bays = Math.min(HIGH, n - i * HIGH); let holes = k.bay.querySelectorAll(".slot");
+    for (let h = holes.length; h < bays; h++) k.bay.insertBefore(el("div", "slot", el("b"), el("span", "", icon("lock"), L.locked)), k.bay.querySelector(".unit"));
+    for (let h = bays; h < holes.length; h++) holes[h].remove();
+    k.bay.querySelectorAll(".slot").forEach((s, h) => {
+      const lock = full && !t.bays[i * HIGH + h]; s.classList.toggle("lock", lock); s.title = lock ? L.lockedInfo : ""; text(s.firstChild, i * HIGH + h + 1);
+    });
+    text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, t.bays.slice(i * HIGH, i * HIGH + bays).filter(b => b && isLive(by.get(b))).length + " / " + bays);
+    const what = t.scope ? L.rackOf(t.scope.path, i + 1, count) : L.noRack; k.root.setAttribute("aria-label", what); k.sign.title = what; if (t.scope) k.sign.setAttribute("aria-label", L.openTarget(what));
+  });
+  t.bays.forEach((name, i) => {
+    if (!name) return;
+    const r = by.get(name), bay = t.racks[Math.floor(i / HIGH)].bay; let u = units.get(name);
+    if (!u) {
+      units.set(name, u = makeUnit(name)); u.root.classList.add(racksSeen ? "arrive" : "enter"); setTimeout(() => u.root.classList.remove("arrive", "enter"), 3000);
+      // a newcomer waits until the unit before it is out of the bay
+      u.root.style.setProperty("--wait", freed.has(i) ? ".42s" : "0s");
+    }
+    if (u.root.parentNode !== bay) bay.append(u.root);
+    u.root.style.setProperty("--r", i % HIGH); u.root.style.setProperty("--n", next());
+    const look = STATES.includes(r.state) ? r.state : "exited", live = isLive(r); STATES.forEach(s => u.root.classList.toggle(s, s === look));
     const state = cfg.paused && r.state === "busy" ? L.finishing : L.s[r.state] || r.state, cpu = r.cpu_percent == null ? null : Math.round(Math.min(100, Math.max(0, r.cpu_percent)));
-    text(u.name, r.scope.split("/").pop()); text(u.state, state); text(u.job, r.job && r.job.name || "");
-    u.bar.style.setProperty("--load", cpu || 0); text(u.pct, cpu == null ? "–" : cpu + " %"); u.cpu.hidden = !live; text(u.mem, live ? mem(r.mem_mb) : "");
+    text(u.state, state); text(u.job, r.job && r.job.name || "");
+    u.bar.style.setProperty("--load", cpu || 0); text(u.pct, cpu == null ? "–" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
     // a finished runner keeps the time it ended with
     if (live) u.up.dataset.since = born(r) == null ? "" : born(r); else if (u.up.dataset.since) delete u.up.dataset.since;
     const info = [r.scope, r.name, state, r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb)].filter(Boolean).join(", ");
     if (u.hit.title !== info) { u.hit.title = info; u.hit.setAttribute("aria-label", L.console + ": " + info); }
   });
-  rackSeen = true;
-  const c = (...s) => runners.filter(r => s.includes(r.state)).length;
-  bay.setAttribute("aria-label", L.rack(c("busy"), c("idle"), c("starting"), n));
-  text($("lcd"), L.lcd(order.length, n, waiting)); $("lcd").classList.toggle("full", waiting > 0 && order.length >= n);
-  text($("rack_hint"), order.length ? L.rackHint : L.rackEmpty);
-  if (gone.length) histSoon();
 }
-phone.addEventListener("change", () => { if (S) render(); });
+$("b_slots").addEventListener("click", () => { openSettings("global"); $("g_max").focus(); $("g_max").select(); });
+/** Shows where more racks are, and puts the rail behind them on phones. */
+function edges() {
+  const r = $("racks"), left = r.scrollLeft > 6, right = r.scrollLeft + r.clientWidth < r.scrollWidth - 6;
+  r.classList.toggle("more-l", left); r.classList.toggle("more-r", right); $("go_l").hidden = !left; $("go_r").hidden = !right;
+  if (phone.matches) $("room").style.setProperty("--rail", r.offsetTop + r.offsetHeight - 74 + "px");
+}
+const slide = d => $("racks").scrollBy({left:d * $("racks").clientWidth * .75, behavior:calm.matches ? "auto" : "smooth"});
+$("go_l").addEventListener("click", () => slide(-1)); $("go_r").addEventListener("click", () => slide(1));
+$("racks").addEventListener("scroll", () => { edges(); if (!calm.matches) $("room").style.setProperty("--sx", ($("racks").scrollLeft * .08).toFixed(1) + "px"); }, {passive:true});
+new ResizeObserver(() => { edges(); if (powered !== null) drawPlug(plugAt); }).observe($("racks"));
+
+// ---- parallax: pointer and page scroll, eased ----
+const eye = {x:0, y:0, mx:0, my:0, raf:0};
+function glance() {
+  if (calm.matches || eye.raf) return;
+  eye.raf = requestAnimationFrame(function step() {
+    const tx = eye.mx, ty = Math.max(-1.6, Math.min(1.6, eye.my + scrollY / innerHeight * 1.8)); eye.x += (tx - eye.x) * .11; eye.y += (ty - eye.y) * .11;
+    const still = Math.abs(tx - eye.x) + Math.abs(ty - eye.y) < .004; if (still) { eye.x = tx; eye.y = ty; }
+    $("room").style.setProperty("--px", eye.x.toFixed(4)); $("room").style.setProperty("--py", eye.y.toFixed(4));
+    eye.raf = still ? 0 : requestAnimationFrame(step);
+  });
+}
+addEventListener("pointermove", e => { if (e.pointerType === "touch" || !mouse.matches) return; eye.mx = e.clientX / innerWidth * 2 - 1; eye.my = e.clientY / innerHeight * 2 - 1; glance(); }, {passive:true});
+addEventListener("scroll", glance, {passive:true});
 
 // ---- power: pausing pulls the plug, resuming puts it back ----
 const IN = [146, 74, 0], FRONT = [104, 74, 0], DOWN = [92, 178, 34];
@@ -970,7 +1038,9 @@ let powered = null, plugRun = 0, plugAt = IN;
 function drawPlug([x, y, a]) {
   plugAt = [x, y, a]; $("plug").setAttribute("transform", `translate(${x} ${y}) rotate(${a})`);
   const r = a * Math.PI / 180, dx = Math.cos(r), dy = Math.sin(r), tx = x - 76 * dx, ty = y - 76 * dy, k = phone.matches ? 34 : 62;
-  const from = phone.matches ? "M34 -40C34 40" : "M-190 232C-20 250", d = `${from} ${(tx - k * dx).toFixed(1)} ${(ty - k * dy + 6).toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`;
+  // the cable starts at the power rail behind the racks, wherever that is
+  const box = $("plugs").getBoundingClientRect(), rail = $("rail").getBoundingClientRect(), f = box.width / 212 || 1, sy = (rail.top + rail.height / 2 - box.top) / f, sx = phone.matches ? 30 : (rail.right - box.left) / f - 3;
+  const from = phone.matches ? `M${sx} ${sy.toFixed(1)}C${sx} ${(sy + 90).toFixed(1)}` : `M${sx.toFixed(1)} ${sy.toFixed(1)}C${(sx + 26).toFixed(1)} ${sy.toFixed(1)} ${(sx + 4).toFixed(1)} ${(sy - 60).toFixed(1)} ${(sx + 4).toFixed(1)} ${(sy - 110).toFixed(1)}S`, d = `${from} ${(tx - k * dx).toFixed(1)} ${(ty - k * dy + 6).toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`;
   $("wire1").setAttribute("d", d); $("wire2").setAttribute("d", d);
 }
 function glide(run, to, ms, ease) {
@@ -999,9 +1069,9 @@ async function setPower(on) {
     spark(); if (!await glide(run, FRONT, 190, p => p * (2 - p))) return;
     room.add("off"); if (!await glide(run, DOWN, 900, swing)) return;
   }
-  setTimeout(() => { if (run === plugRun) room.remove("powering"); }, 1400 + order.length * 95);
+  setTimeout(() => { if (run === plugRun) room.remove("powering"); }, 1400 + units.size * 95);
 }
-phone.addEventListener("change", () => drawPlug(plugAt));
+new ResizeObserver(() => { if (powered !== null) drawPlug(plugAt); }).observe($("room"));
 
 // ---- targets: a row each on the main page, a tile with the settings in the window ----
 function enable(p, sw) {
@@ -1449,8 +1519,6 @@ function tilt(node, move, leave) {
   });
   node.addEventListener("pointerleave", () => { cancelAnimationFrame(raf); raf = 0; leave(); });
 }
-tilt($("room"), (x, y) => { $("stage").style.setProperty("--ry", -17 + x * 9 + "deg"); $("stage").style.setProperty("--rx", -6 - y * 5 + "deg"); },
-  () => { $("stage").style.removeProperty("--ry"); $("stage").style.removeProperty("--rx"); });
 
 load().then(loadHist);
 </script>
