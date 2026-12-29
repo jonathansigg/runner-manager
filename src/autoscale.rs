@@ -29,6 +29,8 @@ const LABEL_SCOPE: &str = "runner-manager.scope";
 const LABEL_PROFILE: &str = "runner-manager.profile";
 /// What the container was started with (`Config::setup_of`): another value today = it is out of date.
 const LABEL_SETUP: &str = "runner-manager.setup";
+/// The runner's place in its target's cache (`caches::nx_env`).
+const LABEL_SLOT: &str = "runner-manager.slot";
 /// The labels every GitHub runner may have by itself.
 const BUILT_IN_LABELS: [&str; 8] = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
 const MAX_ATTACHED: usize = 20;
@@ -77,6 +79,8 @@ pub struct ScopeSettings {
     pub profiles: Vec<Attached>,
     pub cache_max_gb: Option<u64>,
     pub cache_enabled: Option<bool>,
+    /// `Config::mount_docker_sock` for this scope only.
+    pub mount_docker_sock: Option<bool>,
 }
 
 impl Default for ScopeSettings {
@@ -91,6 +95,7 @@ impl Default for ScopeSettings {
             profiles: Vec::new(),
             cache_max_gb: None,
             cache_enabled: None,
+            mount_docker_sock: None,
         }
     }
 }
@@ -117,7 +122,8 @@ pub struct Config {
     /// No new runners while paused (idle ones are still removed).
     pub paused: bool,
     /// Gives the runners the host's Docker socket so jobs can build images. That is root on the
-    /// host for everyone who can push a workflow: only for repositories you trust.
+    /// host for everyone who can push a workflow: only for repositories you trust. The default for
+    /// `ScopeSettings::mount_docker_sock`.
     pub mount_docker_sock: bool,
     /// Differences per scope, by scope path. The fields above are the defaults.
     pub scope_settings: BTreeMap<String, ScopeSettings>,
@@ -242,6 +248,10 @@ impl Config {
         Duration::from_secs(self.scope_settings.get(scope).and_then(|s| s.idle_timeout_secs).unwrap_or(self.idle_timeout_secs))
     }
 
+    fn docker_sock_for(&self, scope: &str) -> bool {
+        self.scope_settings.get(scope).and_then(|s| s.mount_docker_sock).unwrap_or(self.mount_docker_sock)
+    }
+
     /// Every profile label must lead to exactly one profile, and no runner may have it by another way.
     fn check_attached(&self, scope: &str, list: &[Attached]) -> Result<(), String> {
         if list.len() > MAX_ATTACHED {
@@ -302,7 +312,7 @@ impl Config {
             return None;
         }
         let (image, labels) = (self.image_of(scope, profile), self.runner_labels(scope, profile).join(","));
-        let all = format!("{image}\n{labels}\n{}\n{}", self.mount_docker_sock, self.cache_enabled_for(scope));
+        let all = format!("{image}\n{labels}\n{}\n{}", self.docker_sock_for(scope), self.cache_enabled_for(scope));
         Some(Sha256::digest(all).iter().take(6).map(|b| format!("{b:02x}")).collect())
     }
 
@@ -345,9 +355,9 @@ impl Config {
     }
 
     /// The variables that lead the tools of a profile's jobs to the cache; a variable set by an own profile wins.
-    fn cache_env(&self, profile: &str) -> Vec<(&'static str, &'static str)> {
+    fn cache_env(&self, profile: &str, slot: u32) -> Vec<(&'static str, String)> {
         let env = caches::env(profiles::cargo_target(&self.profiles, profile));
-        env.into_iter().filter(|(k, _)| !profiles::sets(&self.profiles, profile, k)).collect()
+        env.into_iter().map(|(k, v)| (k, v.to_string())).chain(caches::nx_env(slot)).filter(|(k, _)| !profiles::sets(&self.profiles, profile, k)).collect()
     }
 
     /// An update can bring a preset with the id of somebody's own profile: that one gets a new id, with
@@ -589,9 +599,10 @@ impl Cont {
         }
     }
 
-    /// Certainly without a job. One GitHub knew and no longer lists has just finished its job.
+    /// Certainly without a job: only when GitHub says so. One it does not list may be starting, or finishing a
+    /// job (an ephemeral runner is taken off the list then); the manager may have been restarted since.
     fn free(&self) -> bool {
-        self.running && self.gh.map_or(!self.registered, |(_, busy)| !busy)
+        self.running && self.gh == Some((true, false))
     }
 }
 
@@ -926,15 +937,22 @@ pub(crate) struct Found {
     profile: String,
     /// `LABEL_SETUP`; "" = started by an earlier version.
     setup: String,
+    /// `LABEL_SLOT`; 0 = none.
+    slot: u32,
     created: Option<u64>,
     exit: Option<i32>,
+}
+
+/// The lowest place number that is free.
+fn free_slot(used: &[u32]) -> u32 {
+    (1..).find(|n| !used.contains(n)).unwrap_or(1)
 }
 
 /// The managed containers, by their label.
 pub(crate) fn list_containers() -> Result<Vec<Found>, String> {
     let mut c = docker();
     c.args(["ps", "-a", "--filter", &format!("label={LABEL}"), "--format"]);
-    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}|{{{{.Label \"{LABEL_PROFILE}\"}}}}|{{{{.Label \"{LABEL_SETUP}\"}}}}"));
+    c.arg(format!("{{{{.Names}}}}|{{{{.State}}}}|{{{{.Label \"{LABEL_SCOPE}\"}}}}|{{{{.CreatedAt}}}}|{{{{.Status}}}}|{{{{.Label \"{LABEL_PROFILE}\"}}}}|{{{{.Label \"{LABEL_SETUP}\"}}}}|{{{{.Label \"{LABEL_SLOT}\"}}}}"));
     let o = sys::run(c, None)?;
     if !o.ok {
         return Err(o.text());
@@ -951,7 +969,7 @@ pub(crate) fn docker_time(s: &str) -> Option<u64> {
 fn parse_ps(out: &str) -> Vec<Found> {
     out.lines()
         .filter_map(|l| {
-            let mut p = l.splitn(7, '|');
+            let mut p = l.splitn(8, '|');
             let (name, state, scope) = (p.next()?, p.next()?, p.next()?);
             let (created, status, profile) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
             // on its way out already
@@ -967,6 +985,7 @@ fn parse_ps(out: &str) -> Vec<Found> {
                 // started by an earlier version: without this label
                 profile: if profile.is_empty() { profiles::BASE } else { profile }.to_string(),
                 setup: p.next().unwrap_or("").to_string(),
+                slot: p.next().and_then(|s| s.parse().ok()).unwrap_or(0),
                 created: docker_time(created),
                 exit: if state == "dead" { Some(-1) } else { code },
             })
@@ -1169,8 +1188,8 @@ fn container_name(scope: &Scope) -> String {
 }
 
 /// Starts one ephemeral runner container for a scope and one of its profiles, whose image must be there
-/// already.
-fn spawn(cfg: &Config, scope: &Scope, profile: &str) -> Result<String, String> {
+/// already. `slot` is a place in its cache no other running one has.
+fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String, String> {
     let image = cfg.image_of(&scope.path, profile);
     // held until the container is there: nobody may empty the volume in between
     let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
@@ -1187,12 +1206,15 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str) -> Result<String, String> {
     c.arg("--label").arg(format!("{LABEL_SETUP}={}", cfg.setup_of(&scope.path, profile).unwrap_or_default()));
     if let Some(v) = &cache {
         c.arg("-v").arg(format!("{v}:/cache"));
-        for (k, v) in cfg.cache_env(profile) {
+        c.arg("--label").arg(format!("{LABEL_SLOT}={slot}"));
+        for (k, v) in cfg.cache_env(profile, slot) {
             c.arg("-e").arg(format!("{k}={v}"));
         }
     }
-    if cfg.mount_docker_sock {
+    if cfg.docker_sock_for(&scope.path) {
         c.args(["-v", "/var/run/docker.sock:/var/run/docker.sock"]);
+        // the job's containers run next to this one: what they publish is not on its localhost
+        c.args(["--add-host", "host.docker.internal:host-gateway"]);
     }
     // `-e NAME` without a value copies it from our environment: the token is on no command line
     c.env("RUNNER_TOKEN", &token);
@@ -1629,6 +1651,10 @@ fn tick(mem: &mut Memory) {
     let mut started: Vec<RunnerView> = Vec::new();
     // runners that should go but are still there: each keeps its place, so one start less
     let mut kept: Vec<&str> = Vec::new();
+    let mut slots: HashMap<&str, Vec<u32>> = HashMap::new();
+    for f in found.iter().filter(|f| f.running) {
+        slots.entry(&f.scope).or_default().push(f.slot);
+    }
     for a in &actions {
         match a {
             Action::Remove { name, reason } => {
@@ -1642,12 +1668,6 @@ fn tick(mem: &mut Memory) {
                     // deregister first: GitHub refuses while a job runs, so a job is never killed
                     if let Some(g) = known.get(&f.scope).and_then(|m| m.get(name)) {
                         blocked = deregister(&sc, g.id).err();
-                    } else if *reason == STALE {
-                        // still starting a moment ago: it may have registered and got a job since
-                        blocked = match gh_runners(&sc) {
-                            Ok(m) => m.get(name).and_then(|g| deregister(&sc, g.id).err()),
-                            Err(e) => Some(e),
-                        };
                     }
                 }
                 match blocked {
@@ -1686,8 +1706,11 @@ fn tick(mem: &mut Memory) {
                     continue;
                 }
                 let sc = parse_scope(scope);
-                match spawn(&cfg, &sc, profile) {
+                let used = slots.entry(scope).or_default();
+                let slot = free_slot(used);
+                match spawn(&cfg, &sc, profile, slot) {
                     Ok(name) => {
+                        used.push(slot);
                         event("info", format!("{name}: gestartet / started ({scope}, {profile})"));
                         let tr = Track::new(scope, profile, now());
                         started.push(tr.view(&name, "starting"));
@@ -1764,7 +1787,7 @@ fn sweep(mem: &mut Memory) {
             continue;
         }
         let exit = tr.exited.and_then(|(_, e)| e);
-        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), profile: tr.profile.clone(), setup: String::new(), created: None, exit };
+        let f = Found { name: name.clone(), running: false, scope: tr.scope.clone(), profile: tr.profile.clone(), setup: String::new(), slot: 0, created: None, exit };
         match finish(&f, tr.started, tr.job.clone(), FINISHED) {
             Ok(()) => {
                 event("info", format!("{name}: entfernt / removed ({FINISHED})"));
@@ -1986,13 +2009,13 @@ mod tests {
         let v = parse_ps(
             "rm-a|running|o/a|2026-12-29 11:00:00 +0100 CET|Up 3 minutes\nrm-b|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (137) 2 seconds ago\nrm-c|exited|org\nrm-d|removing|org||\nrm-e|dead|org||Dead\n",
         );
-        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), profile: "base".into(), setup: "".into(), created, exit };
+        let f = |name: &str, running, scope: &str, created, exit| Found { name: name.into(), running, scope: scope.into(), profile: "base".into(), setup: "".into(), slot: 0, created, exit };
         assert_eq!(
             v,
             [f("rm-a", true, "o/a", Some(1798538400), None), f("rm-b", false, "o/a", Some(1798538400), Some(137)), f("rm-c", false, "org", None, None), f("rm-e", false, "org", None, Some(-1))]
         );
-        let v = parse_ps("rm-a|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (0) 2 seconds ago|node|0a1b\n");
-        assert_eq!((v[0].profile.as_str(), v[0].setup.as_str(), v[0].exit), ("node", "0a1b", Some(0)));
+        let v = parse_ps("rm-a|exited|o/a|2026-12-29 10:00:00 +0000 UTC|Exited (0) 2 seconds ago|node|0a1b|3\n");
+        assert_eq!((v[0].profile.as_str(), v[0].setup.as_str(), v[0].slot, v[0].exit), ("node", "0a1b", 3, Some(0)));
         let s = parse_stats(
             "{\"Name\":\"a\",\"CPUPerc\":\"12.34%\",\"MemUsage\":\"1.5GiB / 7.6GiB\"}\nnoise\n{\"Name\":\"b\",\"CPUPerc\":\"--\",\"MemUsage\":\"-- / --\"}\n",
         );
@@ -2190,19 +2213,47 @@ mod tests {
     fn a_runner_of_other_settings_takes_no_more_jobs() {
         let stale = |gh, registered| Cont { stale: true, registered, ..cont("s", "o/a", true, gh, None, 100) };
         let none = HashSet::new();
-        let goes = Action::Remove { name: "s".into(), reason: STALE };
-        // idle, offline or starting: at once, although jobs wait; they get a new one
-        for c in [stale(Some((true, false)), true), stale(Some((false, false)), true), stale(None, false)] {
-            assert_eq!(plan(&cfg(1), std::slice::from_ref(&c), &q(&[("o/a", 1)]), &none), [Action::Remove { name: "s".into(), reason: STALE }, spawn_of("o/a")]);
-            assert_eq!(plan(&Config { paused: true, ..cfg(1) }, &[c], &q(&[]), &none), [Action::Remove { name: "s".into(), reason: STALE }]);
+        let goes = || Action::Remove { name: "s".into(), reason: STALE };
+        // idle: at once, although jobs wait; they get a new one
+        let idle = [stale(Some((true, false)), true)];
+        assert_eq!(plan(&cfg(1), &idle, &q(&[("o/a", 1)]), &none), [goes(), spawn_of("o/a")]);
+        assert_eq!(plan(&Config { paused: true, ..cfg(1) }, &idle, &q(&[]), &none), [goes()]);
+        // never with a job, nor when GitHub does not say that it has none: offline, finishing one, not listed
+        // (starting, or this manager was restarted and has not seen it before)
+        for c in [stale(Some((true, true)), true), stale(Some((false, true)), true), stale(Some((false, false)), true), stale(None, true), stale(None, false)] {
+            assert!(plan(&cfg(1), std::slice::from_ref(&c), &q(&[("o/a", 1)]), &none).is_empty(), "{:?} {}", c.gh, c.registered);
         }
-        // never with a job, nor while it is finishing one, and not when GitHub could not be asked
-        assert!(plan(&cfg(1), &[stale(Some((true, true)), true)], &q(&[("o/a", 1)]), &none).is_empty());
-        assert!(plan(&cfg(1), &[stale(None, true)], &q(&[("o/a", 1)]), &none).is_empty());
+        // one that never registers goes after the usual time
+        let lost = Cont { unregistered_for: REGISTER_GRACE + Duration::from_secs(1), ..stale(None, false) };
+        assert_eq!(plan(&cfg(1), &[lost], &q(&[]), &none), [Action::Remove { name: "s".into(), reason: NEVER_REGISTERED }]);
         assert!(plan(&cfg(1), &[stale(Some((true, false)), true)], &q(&[]), &["o/a".to_string()].into()).is_empty());
         // the one that is finishing is no help for the waiting job
         assert_eq!(plan(&cfg(2), &[stale(None, true)], &q(&[("o/a", 1)]), &none), [spawn_of("o/a")]);
-        assert_eq!(plan(&cfg(1), &[stale(Some((true, false)), true)], &q(&[]), &none), [goes]);
+        assert_eq!(plan(&cfg(1), &[stale(Some((true, false)), true)], &q(&[]), &none), [goes()]);
+    }
+
+    #[test]
+    fn docker_access_is_a_matter_of_the_target() {
+        let c = |global, own| Config { mount_docker_sock: global, ..with(3, "o/a", ScopeSettings { mount_docker_sock: own, ..Default::default() }) };
+        let is = |c: Config| (c.docker_sock_for("o/a"), c.docker_sock_for("org"));
+        assert_eq!((is(c(false, None)), is(c(false, Some(true)))), ((false, false), (true, false)));
+        assert_eq!((is(c(true, None)), is(c(true, Some(false)))), ((true, true), (false, true)));
+        // settings from before: the global value counts
+        let old: Config = serde_json::from_str(r#"{"mount_docker_sock":true,"scope_settings":{"o/a":{"profile":"node"}}}"#).unwrap();
+        assert!(old.docker_sock_for("o/a"));
+        // the same as the global value is no change for the runners
+        assert_eq!(c(true, None).setup_of("o/a", "base"), c(false, Some(true)).setup_of("o/a", "base"));
+    }
+
+    #[test]
+    fn runners_of_a_target_have_different_places_in_the_cache() {
+        assert_eq!((free_slot(&[]), free_slot(&[0, 1, 3]), free_slot(&[2, 1])), (1, 2, 3));
+        let env = |slot| cfg(1).cache_env("node", slot).into_iter().filter(|(k, _)| k.starts_with("NX_")).map(|(_, v)| v).collect::<Vec<_>>();
+        assert_eq!(env(2), ["/cache/nx/2/cache", "/cache/nx/2/data"]);
+        // a profile may say otherwise
+        let own = Profile { env: [("NX_CACHE_DIRECTORY".to_string(), "/x".to_string())].into(), ..Default::default() };
+        let c = Config { profiles: [("mine".to_string(), own)].into(), ..cfg(1) };
+        assert_eq!(c.cache_env("mine", 1).iter().filter(|(k, _)| k.starts_with("NX_")).count(), 1);
     }
 
     #[test]
@@ -2236,6 +2287,7 @@ mod tests {
             &|c| c.image = "me/r:1".into(),
             &|c| c.labels = "big".into(),
             &|c| c.mount_docker_sock = true,
+            &|c| own(c).mount_docker_sock = Some(true),
             &|c| c.cache.enabled = false,
             &|c| c.scopes.clear(),
         ] {
@@ -2354,7 +2406,7 @@ mod tests {
         assert_eq!(cfg(3).recipes_of("node"), usual.recipes_of("node"));
         assert!(usual.recipes_of("base").is_empty() && usual.recipes_of("gone").is_empty());
         // the shared target folder only for Rust; a variable of the profile stays
-        let has = |c: Config, k: &str| c.cache_env(c.profile_for("o/a")).iter().any(|(n, _)| *n == k);
+        let has = |c: Config, k: &str| c.cache_env(c.profile_for("o/a"), 1).iter().any(|(n, _)| *n == k);
         assert!(has(c("rust", None), "CARGO_TARGET_DIR") && !has(c("node", None), "CARGO_TARGET_DIR") && !has(cfg(3), "CARGO_TARGET_DIR"));
         assert!(has(cfg(3), "CARGO_HOME") && !has(c("mine", None), "CARGO_HOME") && has(c("mine", None), "PIP_CACHE_DIR"));
 

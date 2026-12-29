@@ -20,12 +20,13 @@ const VOLUME_FORMAT: &str = "{{.Name}}|{{.Label \"runner-manager.scope\"}}";
 const MAX_GB: u64 = 10_000;
 /// A volume over its limit but in use is looked at again this soon; also when docker did not answer.
 const RETRY: Duration = Duration::from_secs(300);
-/// The folders in a volume; jobs may run as any user, so everybody may write there.
+/// The folders in a volume; jobs may run as any user, so everybody may write there. Nx 24 refuses a folder
+/// others can replace, so the ones above its own are sticky.
 const MAKE_DIRS: &str = "umask 0; cd /cache || exit 1
-for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache; do mkdir -p $d && chmod 0777 $d || exit 1; done
-chmod 0777 .";
+for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache nx; do mkdir -p $d && chmod 0777 $d || exit 1; done
+chmod 1777 nx .";
 /// Counts the changes of `MAKE_DIRS`: a volume of an earlier version gets the new folders.
-const LAYOUT: u32 = 2;
+const LAYOUT: u32 = 3;
 /// Removes whole folders, the ones not changed for longest first, until at most $1 KiB are left; prints the
 /// rest. Whole folders, because a half emptied cargo registry breaks builds.
 const TRIM: &str = "cd /cache || exit 1
@@ -106,6 +107,13 @@ pub fn env(cargo_target: bool) -> Vec<(&'static str, &'static str)> {
         v.push(("CARGO_TARGET_DIR", "/cache/target"));
     }
     v
+}
+
+/// Where Nx keeps results. Since version 20 it finds them only through its index in the workspace data, and
+/// two jobs must not share that at the same time (it also holds the project graph of the branch): each runner
+/// of a target has a place number of its own, and the next one with this number goes on with it.
+pub fn nx_env(slot: u32) -> [(&'static str, String); 2] {
+    [("NX_CACHE_DIRECTORY", format!("/cache/nx/{slot}/cache")), ("NX_WORKSPACE_DATA_DIRECTORY", format!("/cache/nx/{slot}/data"))]
 }
 
 /// The volume of a target. GitHub's names have no case, and an owner's name has no dot: `.` for `/` keeps

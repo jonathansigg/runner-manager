@@ -54,6 +54,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
   for the **idle timeout** is deregistered and removed; busy runners are never touched. Scale to zero.
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
+  Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it.
 - **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
 - **Console and history** – each runner shows its state (starting, idle, busy, done, error), job, CPU and memory, and
@@ -64,10 +65,10 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   switched off (no new runners, idle ones still go). Empty = the global value; the global maximum always counts over
   all targets.
 - **Profiles: what is installed in the runners** – the plain runner image has no Node.js, so e.g. `pnpm/action-setup`
-  fails there with `spawn npm ENOENT`. Choose a profile per target instead: `node` (Node.js LTS, npm, pnpm, yarn through
-  corepack, build tools), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, `go`, `java` (JDK 21, Maven, Gradle),
-  `dotnet` (SDK LTS), `php` (with Composer), `ruby`, `flutter`, `docker` (CLI, buildx, compose; needs *Mount the Docker
-  socket*), `playwright` (with browsers), `cpp` (GCC, Clang, CMake, Ninja, ccache), `android` (SDK, JDK 21; x86_64 only),
+  fails there with `spawn npm ENOENT`. Choose a profile per target instead: `node` (Node.js 24 LTS, npm, pnpm, yarn through
+  corepack, build tools), `node-docker` (the same plus Docker CLI, buildx, compose), `rust` (stable, clippy, rustfmt), `python`, `node-rust`, `go`, `java` (JDK 21, Maven, Gradle),
+  `dotnet` (SDK LTS), `php` (with Composer), `ruby`, `flutter`, `docker` (CLI, buildx, compose; both
+  need *Docker access*, see below), `playwright` (with browsers), `cpp` (GCC, Clang, CMake, Ninja, ccache), `android` (SDK, JDK 21; x86_64 only),
   or your own one: Debian/Ubuntu packages, shell commands (run as root while the image is built; begin with
   `apt-get update` if they use apt), variables and a check at the end. *Copy & edit* starts from a preset. No Dockerfile
   needed; every profile shows the one that is generated. The first waiting job builds the local image
@@ -76,6 +77,15 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   recipe (`ghcr.io/jonathansigg/runner-manager-profile-<id>:<hash>`) and builds only when there is none. *Rebuild* always builds
   here, with the newest base image and tools. A failed build shows its log and is tried again after 10 minutes. A
   target's own image is what its profile builds on.
+- **Docker access, per target** – off by default. *Docker access* in the settings of a target mounts the host's Docker socket
+  into its runners, so jobs can use `docker` and `docker compose`. **That is like root access to the NAS** for everyone who
+  can run a workflow in that repository: they can read and change every container, volume and file of the host. Switch it on
+  only for private repositories where you trust everybody involved, never for a public one: there, a pull request from a
+  stranger's fork can start workflows, too. *Defaults* (or `RM_MOUNT_DOCKER_SOCK=1` at the first start) sets it for all
+  targets that do not decide for themselves.
+  The job's containers run next to the runner, not inside it. So ports they publish are at `host.docker.internal:<port>`,
+  not at `localhost`; and bind mounts (`./data:/data`) mean folders of the host, where the checkout does not exist: copy
+  files into the image or use named volumes. The same goes for `services:` in a workflow.
 - **Several profiles per target, chosen by label** – a target has one default profile and any number of others, each with
   a label for the workflow (the profile's id unless you change it). A job gets the profile whose label it asks for:
 
@@ -94,17 +104,20 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   variables come first, in that order, each once. `node` + `go` in one image needs nothing else. For two profiles in one
   job, make a combined one and give it a label.
 - **No runners from old settings** – when a target's profile, its recipe, a label, the image, the Docker socket or the cache
-  switch changes, idle and starting runners from before are deregistered and removed at the next check, also while paused. One
-  that has a job finishes it first. (After an update from a version without this check, that applies to all runners once.)
+  switch changes, idle runners from before are deregistered and removed at the next check, also while paused. One
+  that has a job finishes it first, and one is only removed when GitHub says that it is online without a job. (After an update from a version without this check, that applies to all runners once.)
 - **Profiles of others** – *Search online* finds files named `runner-manager-profile.json` on GitHub and the entries of
   [`profiles/index.json`](profiles/index.json). See [Sharing a profile](#sharing-a-profile).
 - **Cache per target** – each repository/organization has a volume `rm-cache-<owner>.<repo>`, mounted at `/cache` in its
-  runners, for npm, pnpm, yarn, cargo, pip, Go, Maven, NuGet, Composer, Bundler, pub, ccache and the tools of the
+  runners, for npm, pnpm, yarn, cargo, pip, Go, Maven, NuGet, Composer, Bundler, pub (Flutter), ccache, Nx and the tools of the
   `setup-*` actions. (Not Gradle: its cache cannot be shared by containers that run at the same time.) The cleaner looks every hour: over
   the limit (10 GB, adjustable, also per target) it removes the folders not changed for longest, after 14 days without a runner the
   whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
   cache: switch it off for targets that run code of strangers. With `rust` and `node-rust` the build output is in
   `/cache/target` (`$CARGO_TARGET_DIR`), not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
+  pnpm's store is `/cache/pnpm-store`; a workflow that uses `$RUNNER_TOOL_CACHE/pnpm-store` is in the same volume. Nx keeps an
+  index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
+  (`/cache/nx/1`, `/cache/nx/2`, ...) and the next one with that number goes on with it.
 - **Sign in without a token** – open the web UI → **Sign in with GitHub** → enter the shown code at
   <https://github.com/login/device>. The GitHub CLI in the container does the sign-in (scopes `repo`, `read:org`,
   `admin:org`) and keeps it in `/data/gh`, so it survives restarts and updates.
@@ -114,7 +127,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   in the data volume (`/data/gh`, readable only for the container's user) and never shown; signing out removes it. As a fallback the web UI also takes a
   token (kept in `/data/token`, mode 600), and `GH_TOKEN` in the environment wins over both. Registration tokens go to the containers through their environment,
   never through a command line or a log. The manager needs the Docker socket (it is root on the host);
-  runner jobs get it only if you switch on *Mount the Docker socket*.
+  runner jobs get it only if you switch on *Docker access* for their target.
 - **Limits** – organizations: only the 10 most recently pushed repositories (or the list you give) are
   watched, to spare the GitHub API rate limit.
 

@@ -39,7 +39,8 @@ case "$*" in
     [ -n "$RUNNER_TOKEN" ] || exit 1
     [[ "$*" =~ runner-manager.profile=([^ ]+) ]] && profile="${BASH_REMATCH[1]}"
     [[ "$*" =~ runner-manager.setup=([^ ]+) ]] && setup="${BASH_REMATCH[1]}"
-    echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|$profile|$setup" >> containers ;;
+    [[ "$*" =~ runner-manager.slot=([^ ]+) ]] && slot="${BASH_REMATCH[1]}"
+    echo "$4|running|O/App|2026-12-29 10:00:00 +0000 UTC|Up 1 second|$profile|$setup|$slot" >> containers ;;
   "run --rm --pull never "*) printf '%s\t/c/0\n' "$(cat size)" ;;
   "run --rm "*) echo 100 ;;
   "rm -f "*) grep -v "^$last|" containers > c; mv c containers ;;
@@ -127,7 +128,10 @@ impl Server {
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.join("s").join(name), text).unwrap();
+        // at once: the server's calls never see half a file
+        let (new, to) = (self.dir.join("new"), self.dir.join("s").join(name));
+        std::fs::write(&new, text).unwrap();
+        std::fs::rename(new, to).unwrap();
     }
 
     /// The docker calls that begin like this.
@@ -186,7 +190,7 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
     }
     let d = s.file("dockerfile");
     assert!(d.starts_with("FROM myoung34/github-runner:latest\nUSER root\n") && d.ends_with("USER runner\n"), "{d}");
-    assert!(d.contains("deb.nodesource.com") && d.contains("node -v && npm -v && pnpm -v"));
+    assert!(d.contains("deb.nodesource.com") && d.contains("npm -v && pnpm -v"));
 
     let run = s.calls("run -d").remove(0);
     assert!(run.ends_with(&format!(" {image}")), "{run}");
@@ -197,11 +201,13 @@ fn builds_the_profile_once_then_starts_runners_with_the_cache() {
         "-e npm_config_store_dir=/cache/pnpm-store ",
         "-e CARGO_HOME=/cache/cargo ",
         "-e RUNNER_TOOL_CACHE=/cache/toolcache ",
+        "-e NX_CACHE_DIRECTORY=/cache/nx/1/cache ",
+        "-e NX_WORKSPACE_DATA_DIRECTORY=/cache/nx/1/data ",
         "-e RUNNER_TOKEN ",
     ] {
         assert!(run.contains(part), "{part}: {run}");
     }
-    assert!(!run.contains("CARGO_TARGET_DIR") && !run.contains("SECRET"));
+    assert!(!run.contains("CARGO_TARGET_DIR") && !run.contains("docker.sock") && !run.contains("SECRET"));
     // the volume was made writable before
     let calls = s.file("calls");
     let at = |p: &str| calls.find(p).unwrap_or_else(|| panic!("{p}\n{calls}"));
@@ -362,13 +368,15 @@ fn an_imported_profile_is_shown_first_and_built_by_hand_only() {
 fn a_label_chooses_the_profile_and_old_runners_go() {
     let mut c = config("node");
     c["scope_settings"]["O/App"]["profiles"] = json!([{ "id": "both", "label": "web" }]);
+    c["scope_settings"]["O/App"]["mount_docker_sock"] = json!(true);
     c["profiles"]["both"] = json!({ "includes": ["node", "go"] });
     let s = Server::start(json!({}));
     s.write("labels", r#""self-hosted","docker","web""#);
     // left from an earlier version: idle, with the image of that time
     let old = "gh-runner-old|running|O/App|2026-12-29 09:00:00 +0000 UTC|Up 1 hour|node|\n";
-    s.write("containers", old);
+    // first GitHub's list: whoever sees the container also sees that it has a job
     s.write("runners", r#"{"runners":[{"id":7,"name":"gh-runner-old","status":"online","busy":true}]}"#);
+    s.write("containers", old);
     assert_eq!(s.post("/api/config", c.clone()).0, 200);
     s.until("a runner starts", || !s.calls("run -d").is_empty());
     let run = s.calls("run -d").remove(0);
@@ -384,13 +392,19 @@ fn a_label_chooses_the_profile_and_old_runners_go() {
     s.until("the old one is removed", || s.calls("rm -f").iter().any(|l| l.ends_with("gh-runner-old")));
     let calls = s.file("calls");
     assert!(calls.find("actions/runners/7").unwrap() < calls.find("rm -f").unwrap(), "{calls}");
-    s.write("runners", r#"{"runners":[]}"#);
+    // the other one has registered and waits, the ones to come are still starting
+    let list = s.file("containers");
+    let web = list.lines().find(|l| l.contains("|both|")).unwrap().split('|').next().unwrap();
+    s.write("runners", &json!({ "runners": [{ "id": 8, "name": web, "status": "online", "busy": false }] }).to_string());
 
     // a job that asks for no profile gets the default, next to the other one
     s.write("labels", r#""self-hosted""#);
     s.post("/api/refresh", json!({}));
     s.until("a runner of the default", || s.calls("run -d").len() == 2);
     let run = s.calls("run -d").remove(1);
+    // the first one still runs: another place in the cache
+    assert!(run.contains(" NX_CACHE_DIRECTORY=/cache/nx/2/cache ") && s.calls("run -d")[0].contains("/cache/nx/1/cache "), "{run}");
+    assert!(run.contains(" -v /var/run/docker.sock:/var/run/docker.sock --add-host host.docker.internal:host-gateway "), "{run}");
     assert!(run.contains("runner-manager.profile=node ") && run.contains("LABELS=docker,node "), "{run}");
 
     // one that asks for a profile this target does not have: nobody takes it, and the target says so
@@ -403,6 +417,7 @@ fn a_label_chooses_the_profile_and_old_runners_go() {
     assert_eq!(s.post("/api/config", c).0, 200);
     s.until("a runner for it", || s.calls("run -d").len() == 3);
     assert!(s.calls("run -d")[2].contains("LABELS=docker,rust "));
-    // and the runner of the profile that was taken away is gone
-    assert!(!s.file("containers").contains("|both|") && s.file("containers").contains("|node|"));
+    // and the idle runner of the profile that was taken away is gone; the one of the default stays
+    s.until("it is removed", || !s.file("containers").contains("|both|"));
+    assert!(s.file("calls").contains("actions/runners/8") && s.file("containers").contains("|node|"));
 }

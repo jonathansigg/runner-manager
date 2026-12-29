@@ -384,7 +384,7 @@ summary:hover{color:var(--fg)}
 .open>.fold{grid-template-rows:1fr;visibility:visible}
 .fold>div{overflow:hidden;min-height:0}
 .settings{margin:16px -10px 0 -14px;padding:14px 14px 10px;border-top:1px solid var(--line);max-height:440px}
-.fields{display:grid;align-items:end;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.fields{display:grid;align-items:start;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .tile .fields{grid-template-columns:1fr}
 .field label,.lab{display:block;font-size:14px;font-weight:550}
 .top-l{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:28px;margin-bottom:4px}
@@ -494,7 +494,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .sect{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:12px}
 .sect>h4{margin:0;font:650 15px/1.3 var(--display)}
 .duo2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px 22px;align-items:start}
-.tile.open{grid-column:1/-1}.tile.open .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.tile.open{grid-column:1/-1}.tile.open .fields{align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .cards{display:grid;gap:12px;margin:12px 0 24px}
 .card{padding:14px 16px;border-radius:16px;background:var(--glass2);border:1px solid var(--line);display:grid;gap:9px;min-width:0}
 .card .name{font-weight:650;font-size:15.5px;overflow-wrap:anywhere}.card code{font:500 12.5px var(--mono);color:var(--dim)}
@@ -504,12 +504,12 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:11px 14px;gap:4px;background:var(--glass)}.hits .card .right{align-items:center}
 .card .src{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}.card .src:hover{text-decoration:underline}
 .runson{margin:0;font:500 12.5px var(--mono);color:var(--dim);overflow-wrap:anywhere}
-.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
+#settings .hint{margin:7px 0 0}.sect>.caution{margin-top:0}.caution b{font-weight:650}.caution.on{--amber:var(--red)}.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
 .inc .chip{display:inline-flex;align-items:center;gap:7px;color:var(--fg)}.inc .chip svg{width:14px;height:14px}
 /* import: the whole file, nothing folded away that will run */
 #w_import{--w:820px;--h:900px}#w_import .body{flex:1;display:flex;gap:18px}#w_import .body>*{flex:none}#w_import .sect{margin-top:0}
 #w_import h3{margin:0 0 7px;font-size:14.5px}#w_import h3 .dim{font-weight:500}#w_import pre.scroll{max-height:none}#w_import .blog pre.scroll{max-height:320px}
-#w_import code{font:500 12.5px/1.5 var(--mono);overflow-wrap:anywhere}#w_import .caution{margin-top:0}#w_import .caution b{font-weight:650}
+#w_import code{font:500 12.5px/1.5 var(--mono);overflow-wrap:anywhere}#w_import .caution{margin-top:0}
 .code{margin:0;padding:11px 13px;border-radius:11px;background:#050e14;color:#c9dde4;font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark}
 .okbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:13px 22px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .okbar label{display:flex;align-items:center;gap:10px;flex:1 1 280px;font-weight:550;font-size:14px;cursor:pointer}.okbar .msg{flex:1 0 100%;margin:0}.okbar .msg:empty{display:none}
@@ -754,7 +754,7 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
     <button class="quiet" id="set_close" type="button" data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
   <div class="pane scroll" id="pane_global" role="tabpanel" aria-labelledby="t_global"><form id="global_form" novalidate>
       <div class="fields">
-        <div class="field"><div class="top-l"><label for="g_max" data-t="maxTotal"></label></div><input id="g_max" type="number" min="1" max="64" step="1" required></div>
+        <div class="field"><div class="top-l"><label for="g_max" data-t="maxTotal"></label></div><input id="g_max" type="number" min="1" max="64" step="1" required aria-describedby="g_max_help"><p class="dim small hint" id="g_max_help" data-t="maxHint"></p></div>
         <div class="field"><div class="top-l"><label for="g_idle" data-t="idleT"></label></div><input id="g_idle" type="number" min="30" max="86400" step="1" required></div>
         <div class="field"><div class="top-l"><label for="g_poll" data-t="poll"></label></div><input id="g_poll" type="number" min="15" max="600" step="1" required></div>
         <div class="field"><div class="top-l"><label for="g_image" data-t="image"></label></div><input id="g_image" spellcheck="false" autocapitalize="off" required></div>
@@ -812,14 +812,14 @@ const T = {
     repo:"Repository",org:"Organisation",jobs:n => n === 1 ? "1 Job wartet" : n ? n + " Jobs warten" : "Kein Job wartet",runnersN:n => n === 1 ? "1 Runner" : n ? n + " Runner" : "Kein Runner",off:"Ausgeschaltet",toggle:"Runner für dieses Ziel",
     settings:"Einstellungen",own:n => n === 1 ? "1 eigener Wert" : n + " eigene Werte",isDef:"Standard",reset:"Auf Standard setzen",remove:"Entfernen",
     removeT:p => p + " entfernen?",removeTText:"Es starten keine neuen Runner mehr dafür. Die eigenen Einstellungen dieses Ziels gehen verloren.",
-    max:"Maximale Runner",maxTotal:"Maximale Runner insgesamt",idleT:"Leerlauf-Timeout (Sekunden)",poll:"Prüfintervall (Sekunden)",image:"Runner-Image",labels:"Zusätzliche Labels, mit Komma",none:"keine",
+    max:"Maximale Runner",maxTotal:"Maximale Runner insgesamt",maxHint:"Empfehlung: 6-8 für Repos mit vielen parallelen Jobs, wenn CPU und RAM reichen.",idleT:"Leerlauf-Timeout (Sekunden)",poll:"Prüfintervall (Sekunden)",image:"Runner-Image",labels:"Zusätzliche Labels, mit Komma",none:"keine",
     range:(l,a,b) => `${l}: ganze Zahl von ${a} bis ${b} eingeben.`,required:l => l + ": bitte ausfüllen.",
     runners:"Runner",name:"Name",target:"Ziel",state:"Status",idle:"Leerlauf",noRunners:"Kein Runner läuft. Sie starten von selbst, sobald Jobs warten.",idleFor:t => t + " Leerlauf",
     stopQ:n => n + " entfernen?",stopText:"Ein laufender Job wird dabei abgebrochen.",
     events:"Ereignisse",noEvents:"Noch keine Ereignisse.",
     defaults:"Standard",
     watch:"Beobachtete Repositories bei Organisationen",watchHelp:"Ein owner/repo pro Zeile. Leer bedeutet: die 10 zuletzt gepushten.",
-    sock:"Docker-Socket in die Runner einhängen",sockHelp:"Jobs können dann Images bauen. Achtung: Jeder, der einen Workflow pushen kann, bekommt damit Root-Rechte auf dem Host. Nur für Repositories, denen du vertraust.",
+    sock:"Docker-Socket in die Runner aller Ziele einhängen",sockHelp:"Nur der Standard: Ein Ziel kann es in seinen Einstellungen selbst festlegen, und das ist der bessere Weg. Achtung: Wer in einem der Repositories einen Workflow ausführen kann, bekommt damit Root-Rechte auf dem Host.",dAccess:"Docker-Zugriff",dUse:"Docker-Socket des Hosts in die Runner",dWarn:"Der Docker-Socket ist wie Root-Zugriff auf das NAS",dWarnText:"Jeder, der in diesem Ziel einen Workflow ausführen kann, kann damit alle Container, Volumes und Dateien des Hosts lesen und ändern. Nur für private Repositories, bei denen du allen Beteiligten vertraust. Niemals für öffentliche Repositories: Dort kann auch ein Pull Request aus einem fremden Fork Workflows starten.",dNeed:"Ein Profil dieses Ziels enthält Docker, aber die Runner haben keinen Docker-Zugriff. docker und docker compose finden so keinen Server.",
     offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",done:"fertig",error:"Fehler",exited:"beendet"},
     hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Zieht den Stecker: keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Steckt den Stecker wieder ein, wartende Jobs bekommen Runner.",
     lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
@@ -836,7 +836,7 @@ const T = {
     menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
     profiles:"Profile",profile:"Profil",profileLabel:"Standard, wenn ein Job kein anderes Profil verlangt",labelOf:"Label im Workflow",noLabel:"keins",orNone:" oder ohne Label",more:"Weitere Profile je Label",moreHelp:"Ein Job bekommt das Profil, dessen Label in runs-on steht. Der Runner hat dann nur dieses Profil-Label.",addProfile:"Profil hinzufügen …",mkDef:"Als Standard",mkDefOf:n => n + " als Standard nehmen",drop:"Entfernen",dropOf:n => n + " entfernen",needLabel:n => "Label für " + n + " fehlt.",includesP:n => "enthält " + n,pfInc:"Enthält diese Profile (optional)",pfIncHelp:"Ihre Pakete, Befehle und Variablen kommen zuerst, in dieser Reihenfolge. Danach das, was du unten einträgst.",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welche Profile ein Ziel nutzt, stellst du beim Ziel ein: eines als Standard, weitere je Label im Workflow.",
     presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt und kein anderes Profil es enthält.",
-    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Socket in den Runnern (Einstellungen)",playwright:"Node.js LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
+    presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js 24 LTS, npm, pnpm und Rust stable, z. B. für Tauri, napi oder wasm",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels",playwright:"Node.js 24 LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
     copyEdit:"Kopieren & bearbeiten",copyOf:n => n + " (Kopie)",pfDesc:"Beschreibung (optional)",pfVerify:"Prüfbefehl am Ende des Builds (optional)",dockerfile:"Dockerfile",loadingS:"Wird geladen …",
     findOnline:"Online suchen",onPh:"Zum Beispiel bun oder terraform",onHelp:"Sucht auf GitHub nach Dateien namens runner-manager-profile.json und in der Liste dieses Projekts. Vor dem Import siehst du den ganzen Inhalt.",onNone:"Nichts gefunden.",onFail:e => "Die GitHub-Suche ging nicht: " + e,view:"Ansehen",viewT:n => "Ansehen: " + n,isPreset:"Vorlage",curated:"empfohlen",
     imTitle:n => n + " importieren?",imAll:"Inhalt der Datei",imWarn:"Fremde Befehle mit Root-Rechten",imWarnText:"Beim Bauen laufen die Befehle unten als root in einem Docker-Build auf deinem Server, mit Zugriff aufs Netz. Danach laufen deine Jobs in diesem Image. Importiere nur, was du ganz gelesen hast und verstehst.",
@@ -866,14 +866,14 @@ const T = {
     repo:"Repository",org:"Organization",jobs:n => n === 1 ? "1 job waiting" : n ? n + " jobs waiting" : "No jobs waiting",runnersN:n => n === 1 ? "1 runner" : n ? n + " runners" : "No runners",off:"Switched off",toggle:"Runners for this target",
     settings:"Settings",own:n => n === 1 ? "1 custom value" : n + " custom values",isDef:"Default",reset:"Use default",remove:"Remove",
     removeT:p => "Remove " + p + "?",removeTText:"No new runners will start for it. The custom settings of this target are lost.",
-    max:"Maximum runners",maxTotal:"Maximum runners in total",idleT:"Idle timeout (seconds)",poll:"Check interval (seconds)",image:"Runner image",labels:"Extra labels, comma separated",none:"none",
+    max:"Maximum runners",maxTotal:"Maximum runners in total",maxHint:"Recommended: 6-8 for repositories with many parallel jobs, if CPU and memory allow it.",idleT:"Idle timeout (seconds)",poll:"Check interval (seconds)",image:"Runner image",labels:"Extra labels, comma separated",none:"none",
     range:(l,a,b) => `${l}: enter a whole number from ${a} to ${b}.`,required:l => l + ": please fill this in.",
     runners:"Runners",name:"Name",target:"Target",state:"State",idle:"Idle",noRunners:"No runner is up. They start by themselves when jobs are waiting.",idleFor:t => "idle for " + t,
     stopQ:n => "Remove " + n + "?",stopText:"A running job will be cancelled.",
     events:"Events",noEvents:"No events yet.",
     defaults:"Defaults",
     watch:"Watched repositories of organizations",watchHelp:"One owner/repo per line. Empty means: the 10 most recently pushed.",
-    sock:"Mount the Docker socket into runners",sockHelp:"Jobs can then build images. Warning: everyone who can push a workflow gets root on the host. Only for repositories you trust.",
+    sock:"Mount the Docker socket into the runners of all targets",sockHelp:"Only the default: a target can decide for itself in its settings, and that is the better way. Warning: whoever can run a workflow in one of the repositories gets root on the host.",dAccess:"Docker access",dUse:"The host's Docker socket in the runners",dWarn:"The Docker socket is like root access to the NAS",dWarnText:"Everyone who can run a workflow in this target can use it to read and change all containers, volumes and files of the host. Only for private repositories where you trust everybody involved. Never for public repositories: there, a pull request from a stranger's fork can start workflows, too.",dNeed:"A profile of this target contains Docker, but the runners have no Docker access. docker and docker compose will find no server.",
     offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",done:"done",error:"error",exited:"finished"},
     hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"Pulls the plug: no new runners. Running jobs finish.",resumeInfo:"Plugs it back in, waiting jobs get runners.",
     lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),slotsEdit:"Change the global maximum",racks:"Server racks",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
@@ -890,7 +890,7 @@ const T = {
     menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
     profiles:"Profiles",profile:"Profile",profileLabel:"Default, when a job asks for no other profile",labelOf:"Label in the workflow",noLabel:"none",orNone:" or without a label",more:"More profiles by label",moreHelp:"A job gets the profile whose label is in runs-on. The runner then has only that profile label.",addProfile:"Add a profile …",mkDef:"Make default",mkDefOf:n => "Make " + n + " the default",drop:"Remove",dropOf:n => "Remove " + n,needLabel:n => "The label for " + n + " is missing.",includesP:n => "includes " + n,pfInc:"Includes these profiles (optional)",pfIncHelp:"Their packages, commands and variables come first, in this order. What you enter below follows.",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profiles of a target in its settings: one as the default, more of them by a label in the workflow.",
     presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it and no other profile includes it any more.",
-    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker socket in the runners (settings)",playwright:"Node.js LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
+    presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js 24 LTS, npm, pnpm and Rust stable, e.g. for Tauri, napi or wasm",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker access in the settings of the target","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx and compose. Needs the Docker access in the settings of the target",playwright:"Node.js 24 LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
     copyEdit:"Copy & edit",copyOf:n => n + " (copy)",pfDesc:"Description (optional)",pfVerify:"Check at the end of the build (optional)",dockerfile:"Dockerfile",loadingS:"Loading …",
     findOnline:"Search online",onPh:"For example bun or terraform",onHelp:"Searches GitHub for files named runner-manager-profile.json, and this project's own list. You see the whole content before you import anything.",onNone:"Nothing found.",onFail:e => "The GitHub search did not work: " + e,view:"View",viewT:n => "View: " + n,isPreset:"preset",curated:"recommended",
     imTitle:n => `Import ${n}?`,imAll:"Content of the file",imWarn:"Commands of a stranger, with root rights",imWarnText:"Building runs the commands below as root in a Docker build on your server, with network access. After that your jobs run in this image. Import only what you have read completely and understand.",
@@ -1006,7 +1006,7 @@ function saveConfig(change) {
   writes = p.catch(() => {}).then(() => { pending--; epoch++; if (S) { S.config = cfg; render(); } if (!pending) load(); });
   return p;
 }
-const own = path => Object.assign({enabled:true, max_runners:null, idle_timeout_secs:null, labels:null, image:null, profile:null, cache_enabled:null, cache_max_gb:null}, (cfg.scope_settings || {})[path]);
+const own = path => Object.assign({enabled:true, max_runners:null, idle_timeout_secs:null, labels:null, image:null, profile:null, cache_enabled:null, cache_max_gb:null, mount_docker_sock:null}, (cfg.scope_settings || {})[path]);
 
 // ---- rendering ----
 const setPill = (id, t, cls) => { const e = $(id); text(e, t); e.className = "pill " + cls; };
@@ -1369,7 +1369,7 @@ $("settings").addEventListener("pointerdown", e => { if (e.target === $("setting
 
 const tiles = new Map();
 const FIELDS = [["max_runners", "max", 1, 64], ["idle_timeout_secs", "idleT", 30, 86400], ["labels", "labels"], ["image", "image"], ["cache_max_gb", "cacheMax", 1, 10000]];
-const ownCount = o => [...FIELDS, ["profile"], ["cache_enabled"]].filter(([f]) => o[f] != null && o[f] !== "").length + ((o.profiles || []).length ? 1 : 0);
+const ownCount = o => [...FIELDS, ["profile"], ["cache_enabled"], ["mount_docker_sock"]].filter(([f]) => o[f] != null && o[f] !== "").length + ((o.profiles || []).length ? 1 : 0);
 function makeTile(scope) {
   const t = {scope, dirty:false}, p = scope.path, cut = p.lastIndexOf("/"), id = "t" + (makeTile.n = (makeTile.n || 0) + 1);
   t.on = el("input", "switch"); t.on.type = "checkbox"; t.on.setAttribute("role", "switch"); t.on.setAttribute("aria-label", L.toggle + ": " + p);
@@ -1395,7 +1395,7 @@ function makeTile(scope) {
   });
   t.msg = el("span", "msg"); t.msg.setAttribute("role", "status");
   const save = el("button", "btn prime", L.save);
-  const form = el("form", "settings", fields, ...extras(t, p, id), el("div", "savebar", save, t.msg)); form.id = id; form.noValidate = true;
+  const form = el("form", "settings", fields, el("p", "dim small hint", L.max + ": " + L.maxHint), ...extras(t, p, id), el("div", "savebar", save, t.msg)); form.id = id; form.noValidate = true;
   form.addEventListener("submit", e => {
     e.preventDefault();
     const v = {};
@@ -1857,11 +1857,13 @@ function extras(t, p, id) {
   pick.addEventListener("change", () => { const r = t.more.get(pick.value); name.value = r ? r.i.value : ""; t.more.delete(pick.value); t.touch(); });
   add.dataset.first = L.addProfile; add.addEventListener("change", () => { const v = add.value; if (!v) return; addRow(t, v, freeLabel(t, v)); add.value = ""; t.touch(); t.more.get(v).i.focus(); });
   use.addEventListener("change", t.touch); name.addEventListener("input", t.touch); name.maxLength = 100; name.spellcheck = false; name.autocapitalize = "off";
-  ["", "on", "off"].forEach(v => { const o = el("option"); o.value = v; use.append(o); });
+  const sock = t.sock = el("select"); sock.addEventListener("change", t.touch); t.dNeed = el("p", "msg warn", L.dNeed); t.dWarn = el("div", "caution", el("div", "", el("b", "", L.dWarn), el("p", "", L.dWarnText))); t.dWarn.id = id + "sockwarn"; sock.setAttribute("aria-describedby", t.dWarn.id);
+  [use, sock].forEach(sel => ["", "on", "off"].forEach(v => { const o = el("option"); o.value = v; sel.append(o); }));
   t.bar = fillBar(); t.used = el("span", "dim small"); t.inUse = el("span", "pill warn", L.inUse); t.clear = button("quiet bad", icon("trash"), L.clearCache); t.noCache = el("p", "dim small", L.noCache); t.clear.addEventListener("click", () => clearCache(p, t.clear));
   t.cacheBox = el("div", "pinfo", t.bar.root, el("div", "row", t.inUse, t.used, t.clear)); t.moreBox = el("div", "more");
   return [el("div", "sect", el("h4", "", L.profiles), el("div", "duo2", el("div", "pinfo", el("div", "field", el("div", "top-l", lab(L.profileLabel, pick, "profile")), pick), el("div", "field", el("div", "top-l", lab(L.labelOf, name, "label")), name), t.runs), t.info.root), t.tip, t.warnImg,
       el("div", "field", el("div", "top-l", lab(L.more, add, "add")), el("p", "dim small", L.moreHelp)), t.moreBox, add),
+    el("div", "sect", el("h4", "", L.dAccess), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.dUse, sock, "mount_docker_sock")), sock)), t.dNeed, t.dWarn),
     el("div", "sect", el("h4", "", L.cache), el("div", "duo2", el("div", "field", el("div", "top-l", lab(L.cacheUse, use, "cache_enabled")), use), t.cacheMax), t.cacheBox, t.noCache)];
 }
 const BUILT_IN = ["self-hosted", "linux", "windows", "macos", "x64", "x86", "arm64", "arm"];
@@ -1884,22 +1886,27 @@ function addRow(t, id, label) {
   del.addEventListener("click", () => { t.more.delete(id); t.touch(); t.add.focus(); });
   r.root = el("div", "card", el("div", "row", r.name, el("span", "right", def, del)), el("div", "duo2", el("div", "field", el("div", "top-l", l), r.i, r.runs), r.info.root)); r.root.dataset.id = id; t.more.set(id, r); return r;
 }
+/** A select with default, on and off. */
+const triValue = sel => sel.value === "" ? null : sel.value === "on", triOf = v => v == null ? "" : v ? "on" : "off";
+/** Whether docker is in a profile, by itself or through what it includes. */
+const hasDocker = (id, seen = []) => /^(node-)?docker$/.test(id) || !seen.includes(id) && ((customs()[id] || {}).includes || []).some(x => hasDocker(x, [...seen, id]));
 function extraValues(t) {
   const id = t.pick.value || BASE, l = t.name.value.trim();
-  return {profile:id === BASE ? null : id, cache_enabled:t.use.value === "" ? null : t.use.value === "on",
+  return {profile:id === BASE ? null : id, cache_enabled:triValue(t.use), mount_docker_sock:triValue(t.sock),
     profiles:[...(l && l !== usualLabel(t, id) ? [{id, label:l}] : []), ...[...t.more].map(([id, r]) => ({id, label:r.i.value.trim()}))]};
 }
 function renderExtras(t, p) {
   const o = own(p), c = cacheOf(p), d = cacheDef(), put = (i, v) => { if (document.activeElement !== i && i.value !== v) i.value = v; }; fillProfiles(t.pick);
   if (!t.dirty) {
-    const def = o.profile || BASE, list = o.profiles || [], more = list.filter(a => a.id !== def); put(t.pick, def); put(t.use, o.cache_enabled == null ? "" : o.cache_enabled ? "on" : "off"); put(t.name, (list.find(a => a.id === def) || {label:""}).label);
+    const def = o.profile || BASE, list = o.profiles || [], more = list.filter(a => a.id !== def); put(t.pick, def); put(t.use, triOf(o.cache_enabled)); put(t.sock, triOf(o.mount_docker_sock)); put(t.name, (list.find(a => a.id === def) || {label:""}).label);
     [...t.more.keys()].forEach(id => { if (!more.some(a => a.id === id)) t.more.delete(id); }); more.forEach(a => { const r = t.more.get(a.id); if (r) put(r.i, a.label); else addRow(t, a.id, a.label); });
   }
-  text(t.use.options[0], L.useDef(d.enabled)); text(t.use.options[1], L.on); text(t.use.options[2], L.offS);
+  [[t.use, d.enabled], [t.sock, cfg.mount_docker_sock]].forEach(([sel, def]) => { text(sel.options[0], L.useDef(def)); text(sel.options[1], L.on); text(sel.options[2], L.offS); });
   const id = t.pick.value || BASE, l = defLabel(t); t.info.update(id); t.tip.hidden = id !== BASE || t.more.size > 0 || !presets().some(x => x.id === "node"); t.warnImg.hidden = id === BASE && !t.more.size || !o.image;
   t.name.placeholder = usualLabel(t, id) || L.noLabel; text(t.runs, runsOn(l) + (l ? L.orNone : "")); fillProfiles(t.add, [id, ...t.more.keys()], true);
   arrange(t.moreBox, [...t.more.values()].map(r => r.root)); t.moreBox.hidden = !t.more.size;
   t.more.forEach((r, id) => { text(r.name, profileName(id)); r.info.update(id); text(r.runs, runsOn(r.i.value.trim())); });
+  const sock = triValue(t.sock) ?? cfg.mount_docker_sock; t.dWarn.classList.toggle("on", sock); t.dNeed.hidden = sock || ![id, ...t.more.keys()].some(x => hasDocker(x));
   t.cacheBox.hidden = !c; t.noCache.hidden = !!c; if (c) { t.bar.update(c); text(t.used, L.lastUsed + ": " + usedAgo(c)); t.inUse.hidden = !c.in_use; if (!t.clear.busy) { t.clear.disabled = c.in_use; t.clear.title = c.in_use ? L.inUseInfo : ""; } }
 }
 

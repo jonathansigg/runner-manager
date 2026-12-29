@@ -85,18 +85,21 @@ pub struct Preset {
     pub cargo_target: bool,
 }
 
-/// NodeSource's repository (its `setup_lts.x` picks the current LTS and the right source for the distro).
+/// NodeSource's repository for Node 24: a fixed line, because `setup_lts.x` changes the major version by itself.
 /// Newer Node versions come without corepack. pnpm is installed for real, not as a corepack shim: it needs
 /// no download in the job and still switches to the version of the project's `packageManager` field.
+/// The machine id: Nx names its cache's index after it, and without one after the host name, which every
+/// container has another one of.
 const NODE_SETUP: &str = "\
-curl -fsSL https://deb.nodesource.com/setup_lts.x | bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs
 command -v corepack || npm install -g corepack
 rm -f /usr/bin/pnpm /usr/bin/pnpx /usr/local/bin/pnpm /usr/local/bin/pnpx
 corepack enable yarn || true
 npm install -g --force pnpm
+[ -s /etc/machine-id ] || od -An -N16 -tx1 /dev/urandom | tr -d ' \\n' > /etc/machine-id
 rm -rf /var/lib/apt/lists/* /root/.npm";
-const NODE_VERIFY: &str = "node -v && npm -v && pnpm -v";
+const NODE_VERIFY: &str = "node -v | grep '^v24[.]' && npm -v && pnpm -v";
 
 /// Writable for everyone: a job may add targets and toolchains, whatever user it runs as.
 const RUST_SETUP: &str = "\
@@ -162,6 +165,7 @@ git config --system --add safe.directory /opt/flutter
 /opt/flutter/bin/flutter precache --linux --web
 chmod -R a+rwX /opt/flutter";
 
+const DOCKER_VERIFY: &str = "docker --version && docker buildx version && docker compose version";
 /// The CLI only when the base image has none (packages of two sources would clash); the plugins in the
 /// folder docker looks into before the ones of the distribution.
 const DOCKER_SETUP: &str = "\
@@ -221,7 +225,7 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         id: "node",
         label: "Node.js",
-        description: "Node.js LTS, npm, pnpm, corepack (yarn), git, build-essential",
+        description: "Node.js 24 LTS, npm, pnpm, corepack (yarn), git, build-essential",
         apt: &["ca-certificates", "curl", "gnupg", "git", "build-essential"],
         setup: &[NODE_SETUP],
         env: &[],
@@ -252,7 +256,7 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         id: "node-rust",
         label: "Node.js + Rust",
-        description: "Node.js LTS, npm, pnpm und / and Rust stable (z. B. / e.g. Tauri, napi, wasm)",
+        description: "Node.js 24 LTS, npm, pnpm und / and Rust stable (z. B. / e.g. Tauri, napi, wasm)",
         apt: &["ca-certificates", "curl", "gnupg", "git", "build-essential", "pkg-config", "libssl-dev"],
         setup: &[NODE_SETUP, RUST_SETUP],
         env: RUST_ENV,
@@ -336,17 +340,27 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         id: "docker",
         label: "Docker",
-        description: "Docker CLI, buildx, compose (braucht / needs „Docker-Socket einhängen“ / “Mount the Docker socket”)",
+        description: "Docker CLI, buildx, compose (braucht den Docker-Zugriff des Ziels / needs the target’s Docker access)",
         apt: &["ca-certificates", "curl", "git"],
         setup: &[DOCKER_SETUP],
         env: &[],
-        verify: &["docker --version && docker buildx version && docker compose version"],
+        verify: &[DOCKER_VERIFY],
+        cargo_target: false,
+    },
+    Preset {
+        id: "node-docker",
+        label: "Node.js + Docker",
+        description: "Node.js 24 LTS, npm, pnpm, Docker CLI, buildx, compose (braucht den Docker-Zugriff des Ziels / needs the target’s Docker access)",
+        apt: &["ca-certificates", "curl", "gnupg", "git", "build-essential"],
+        setup: &[NODE_SETUP, DOCKER_SETUP],
+        env: &[],
+        verify: &[NODE_VERIFY, DOCKER_VERIFY],
         cargo_target: false,
     },
     Preset {
         id: "playwright",
         label: "Playwright",
-        description: "Node.js LTS, npm, pnpm, Playwright mit / with Chromium, Firefox, WebKit",
+        description: "Node.js 24 LTS, npm, pnpm, Playwright mit / with Chromium, Firefox, WebKit",
         apt: &["ca-certificates", "curl", "gnupg", "git", "build-essential"],
         setup: &[NODE_SETUP, PLAYWRIGHT_SETUP],
         env: &[("PLAYWRIGHT_BROWSERS_PATH", "/ms-playwright")],
@@ -1207,7 +1221,7 @@ mod tests {
     #[test]
     fn presets_are_complete() {
         let d = of_preset("node").dockerfile("");
-        for part in ["deb.nodesource.com", "corepack enable", "npm install -g --force pnpm", "node -v && npm -v && pnpm -v", "build-essential"] {
+        for part in ["deb.nodesource.com", "corepack enable", "npm install -g --force pnpm", "npm -v && pnpm -v", "build-essential"] {
             assert!(d.contains(part), "{part}");
         }
         assert!(d.lines().last().unwrap().contains("pnpm -v"));
@@ -1225,6 +1239,10 @@ mod tests {
             ("ruby", "ruby-full"),
             ("flutter", "flutter precache"),
             ("docker", "docker-buildx"),
+            ("node-docker", "docker-compose"),
+            ("node-docker", "setup_24.x"),
+            ("node-rust", "setup_24.x"),
+            ("playwright", "setup_24.x"),
             ("playwright", "install --with-deps"),
             ("cpp", "ninja-build"),
             ("android", "sdkmanager --licenses"),
