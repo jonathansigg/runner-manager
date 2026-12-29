@@ -13,6 +13,9 @@ use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 const INDEX: &str = include_str!("web/index.html");
+const ICON: &[u8] = include_bytes!("../icons/icon.png");
+const ICON_192: &[u8] = include_bytes!("../icons/icon-192.png");
+const MANIFEST: &str = r##"{"name":"Runner Manager","short_name":"Runners","start_url":"/","display":"standalone","background_color":"#0f1218","theme_color":"#0f1218","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##;
 const MAX_BODY: usize = 64 * 1024;
 
 struct Auth {
@@ -145,6 +148,9 @@ pub fn route(req: &Request) -> (u16, &'static str, Vec<u8>) {
     let path = req.path.split('?').next().unwrap_or("");
     match (req.method.as_str(), path) {
         ("GET", "/") => (200, "text/html; charset=utf-8", INDEX.as_bytes().to_vec()),
+        ("GET", "/icon.png") | ("GET", "/apple-touch-icon.png") | ("GET", "/favicon.ico") => (200, "image/png", ICON.to_vec()),
+        ("GET", "/icon-192.png") => (200, "image/png", ICON_192.to_vec()),
+        ("GET", "/manifest.webmanifest") => (200, "application/manifest+json", MANIFEST.as_bytes().to_vec()),
         ("GET", "/api/state") => {
             let mut v = autoscale::snapshot();
             let st = gh::status();
@@ -262,6 +268,8 @@ mod tests {
         assert!(String::from_utf8(b).unwrap().contains("<title>"));
         assert_eq!(route(&req("POST", "/api/refresh", &[], "")).0, 403);
         assert_eq!(route(&req("POST", "/api/refresh", &[("X-Requested-With", "runner-manager")], "")).0, 200);
+        assert_eq!(route(&req("GET", "/icon.png", &[], "")).0, 200);
+        assert!(serde_json::from_str::<Value>(MANIFEST).is_ok());
         assert_eq!(route(&req("GET", "/nope", &[], "")).0, 404);
         assert_eq!(route(&req("POST", "/api/config", &[("X-Requested-With", "runner-manager")], "{\"max_runners\":0}")).0, 400);
     }

@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Runner Manager</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#0f1218">
 <style>
 :root{--bg:#0f1218;--card:#181d27;--line:#2a3140;--fg:#e6e9ef;--dim:#8b94a7;--ok:#3ecf8e;--run:#4c9aff;--warn:#f5a524;--bad:#f0616d}
 @media(prefers-color-scheme:light){:root{--bg:#f4f6fa;--card:#fff;--line:#d9dee8;--fg:#1a2030;--dim:#667085}}
@@ -37,7 +41,7 @@ textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px}
 </head>
 <body>
 <main>
-  <h1><span id="t_title"></span> <span class="pill" id="p_gh"></span> <span class="pill" id="p_docker"></span> <span class="pill" id="p_paused"></span>
+  <h1><img src="/icon-192.png" alt="" width="28" height="28" style="border-radius:6px"><span id="t_title"></span> <span class="pill" id="p_gh"></span> <span class="pill" id="p_docker"></span> <span class="pill" id="p_paused"></span>
     <span style="flex:1"></span><button class="sec" id="b_pause"></button><button class="sec" id="b_refresh"></button></h1>
 
   <div class="card" id="login" hidden><h2 id="t_login"></h2>
