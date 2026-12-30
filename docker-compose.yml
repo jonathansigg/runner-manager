@@ -16,7 +16,7 @@ services:
       RM_PASSWORD: ${RM_PASSWORD:-}          # empty = no login (trusted LAN only)
       # first start only (afterwards the web UI's settings in /data win):
       RM_SCOPES: ${RM_SCOPES:-}              # optional: owner/repo or org name, comma separated
-      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once
+      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once, or "auto": by the load of the host
       RM_IDLE_TIMEOUT: ${RM_IDLE_TIMEOUT:-300}
       RM_HOST_WORK: ${RM_HOST_WORK:-/opt/runner-manager/work}
     volumes:
@@ -25,5 +25,30 @@ services:
       # Work folders of runners with Docker access. The same path on both sides, on purpose: what a job mounts with
       # `docker run -v "$PWD:..."` is a path of the host. Another place: RM_HOST_WORK=/volume1/... in .env (absolute).
       - ${RM_HOST_WORK:-/opt/runner-manager/work}:${RM_HOST_WORK:-/opt/runner-manager/work}
+  # Optional automatic updates without cron or root: `runner-manager auto-update on` starts this one
+  # (profile "auto-update"). It pulls the image every RM_UPDATE_MIN minutes and restarts only the manager when a new one is there.
+  updater:
+    profiles: ["auto-update"]
+    image: docker:cli
+    container_name: runner-manager-updater
+    restart: always
+    working_dir: ${RM_INSTALL_DIR:-/opt/runner-manager}
+    environment:
+      COMPOSE_PROJECT_NAME: ${RM_PROJECT:-runner-manager}
+      RM_UPDATE_MIN: ${RM_UPDATE_MIN:-15}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RM_INSTALL_DIR:-/opt/runner-manager}:${RM_INSTALL_DIR:-/opt/runner-manager}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          sleep $$((RM_UPDATE_MIN * 60))
+          img=$$(docker compose config --images 2>/dev/null | grep runner-manager | head -1)
+          before=$$(docker image inspect --format '{{.Id}}' "$$img" 2>/dev/null)
+          docker compose pull -q runner-manager >/dev/null 2>&1 || continue
+          after=$$(docker image inspect --format '{{.Id}}' "$$img" 2>/dev/null)
+          if [ "$$before" != "$$after" ]; then echo "$$(date '+%F %T') new image, restarting the manager"; docker compose up -d runner-manager; fi
+        done
 volumes:
   runner-manager-data:

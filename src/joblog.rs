@@ -554,7 +554,7 @@ fn find_job(repo: &str, runner: &str) -> Option<Job> {
     runs["workflow_runs"].as_array()?.iter().find_map(|r| {
         let jobs = gh::get(&format!("repos/{repo}/actions/runs/{}/jobs?per_page=100", r["id"].as_u64()?)).ok()?;
         let j = jobs["jobs"].as_array()?.iter().find(|j| j["runner_name"].as_str() == Some(runner))?;
-        Some(Job { name: j["name"].as_str()?.into(), repo: repo.into(), url: j["html_url"].as_str()?.into() })
+        Some(Job { name: j["name"].as_str()?.into(), repo: repo.into(), url: j["html_url"].as_str()?.into(), workflow: j["workflow_name"].as_str().unwrap_or("").into() })
     })
 }
 
@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn the_address_tells_the_job() {
-        let j = |repo: &str, url: &str| id_of(&Job { name: "x".into(), repo: repo.into(), url: url.into() });
+        let j = |repo: &str, url: &str| id_of(&Job { name: "x".into(), repo: repo.into(), url: url.into(), ..Default::default() });
         assert_eq!(j("o/r", "https://github.com/o/r/actions/runs/1/job/22?pr=3"), Some(("o/r".into(), 22)));
         assert_eq!((j("o/r", "https://github.com/o/r/actions"), j("../x", "https://github.com/o/r/actions/runs/1/job/22")), (None, None));
     }

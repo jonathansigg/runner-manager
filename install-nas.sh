@@ -55,7 +55,7 @@ cd "$DIR"
 if [ ! -f .env ]; then
   printf 'Passwort für die Web-Oberfläche (Benutzer: admin), leer = kein Login, unsichtbar: '
   read -rs RM_PASSWORD </dev/tty; echo
-  printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
+  printf 'Maximale Runner, Zahl oder auto [3]: '; read -r MAXR </dev/tty
   printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
   umask 077
   { echo "RM_PASSWORD=$RM_PASSWORD"; echo "RM_MAX_RUNNERS=${MAXR:-3}"; echo "RM_IDLE_TIMEOUT=${IDLE:-300}"; } > .env
@@ -92,8 +92,10 @@ else
 fi
 # the CLI: `runner-manager status|update|logs|...`
 for B in /usr/local/bin "$HOME/.local/bin"; do
-  mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && { echo "CLI: runner-manager (in $B)"; break; }
+  mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager-update" 2>/dev/null && { echo "CLI: runner-manager / runner-manager-update (in $B; Update künftig: runner-manager update)"; case ":$PATH:" in *":$B:"*) ;; *) echo "Hinweis: $B ist nicht im PATH / not in PATH: export PATH=\"$B:\$PATH\"";; esac; break; }
 done
+if [ "${AUTO_UPDATE:-}" = 1 ] && [ -x "$DIR/runner-manager" ]; then "$DIR/runner-manager" auto-update on || true; fi
+echo "Automatische Updates (alle 15 Min): runner-manager auto-update on / auto updates: runner-manager auto-update on"
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
 echo "Dort 'Sign in with GitHub' klicken, den Code auf https://github.com/login/device eingeben und Repos wählen / sign in there with the shown code, then pick repositories"

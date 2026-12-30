@@ -13,8 +13,9 @@ use crate::gh_login;
 use crate::history::{self, store, Entry, Job, Outcome};
 use crate::profiles::{self, Profile, Recipe};
 use crate::caches::{self, CacheConfig};
+use crate::load::{self, AutoMax};
 use crate::tunnel::{self, WebhookConfig};
-use crate::{hook, joblog, redact, sys, work};
+use crate::{hook, joblog, redact, sys, watch, work};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -71,6 +72,18 @@ const RUN_FRESH: Duration = Duration::from_secs(300);
 const NEW_RUNS: usize = 30;
 /// A runner that GitHub calls offline for this long, without a job, takes none any more.
 const OFFLINE_GRACE: Duration = Duration::from_secs(300);
+/// A runner without a job that ends within so many seconds did not come up.
+const START_TIME: u64 = 900;
+/// A job is asked for its last output when it has run for so long.
+const QUIET_FROM: Duration = Duration::from_secs(120);
+/// `docker run` of an image that is here, and of one that has to be pulled first.
+const RUN_LIMITS: (Duration, Duration) = (Duration::from_secs(120), Duration::from_secs(1800));
+/// Idle for so long: it did come up.
+const SETTLED: Duration = Duration::from_secs(60);
+/// Seconds the failure of a profile's runners is shown after the last one.
+const FAILING_SHOWN: u64 = 1800;
+/// Of the output of a runner that did not come up.
+const LAST_LINES: usize = 20;
 /// A job that waits this long next to an idle runner for it: GitHub does not want to give it to that one.
 const NOT_TAKEN: Duration = Duration::from_secs(180);
 /// Finding a busy runner's job in an organization: tries per runner and the time between them.
@@ -144,6 +157,8 @@ pub struct Config {
     pub labels: String,
     /// The most runner containers at the same time, over all scopes.
     pub max_runners: u32,
+    /// Instead of that number: as many as the host can carry (load.rs).
+    pub auto_max: AutoMax,
     /// An idle runner is removed after this many seconds without a job.
     pub idle_timeout_secs: u64,
     /// Seconds between two looks at GitHub and Docker.
@@ -172,6 +187,7 @@ impl Default for Config {
             image: "myoung34/github-runner:latest".into(),
             labels: "docker".into(),
             max_runners: 3,
+            auto_max: AutoMax::default(),
             idle_timeout_secs: 300,
             poll_secs: 30,
             paused: false,
@@ -244,6 +260,10 @@ impl Config {
         check_image(&self.image)?;
         check_labels(&self.labels)?;
         check_max_runners(self.max_runners)?;
+        check_max_runners(self.auto_max.min).and(check_max_runners(self.auto_max.max)).map_err(|e| format!("Auto: {e}"))?;
+        if self.auto_max.min > self.auto_max.max {
+            return Err("Auto: Minimum über der Obergrenze / minimum above the ceiling".into());
+        }
         check_idle_timeout(self.idle_timeout_secs)?;
         for (path, s) in &self.scope_settings {
             s.validate().map_err(|e| format!("{path}: {e}"))?;
@@ -433,6 +453,12 @@ impl Config {
         }
     }
 
+    /// RM_MAX_RUNNERS: a number or "auto".
+    fn set_max(&mut self, v: &str) {
+        self.auto_max.enabled = v.eq_ignore_ascii_case("auto");
+        self.max_runners = v.parse().unwrap_or(self.max_runners);
+    }
+
     /// First start without a config file: values from the environment (docker-compose).
     /// RM_SCOPES is a comma list; `owner/repo` is a repository, a name without `/` an organization.
     pub fn from_env() -> Config {
@@ -450,8 +476,8 @@ impl Config {
         if let Some(v) = env("RM_LABELS") {
             c.labels = v;
         }
-        if let Some(n) = env("RM_MAX_RUNNERS").and_then(|v| v.parse().ok()) {
-            c.max_runners = n;
+        if let Some(v) = env("RM_MAX_RUNNERS") {
+            c.set_max(&v);
         }
         if let Some(n) = env("RM_IDLE_TIMEOUT").and_then(|v| v.parse().ok()) {
             c.idle_timeout_secs = n;
@@ -691,12 +717,13 @@ const OFFLINE: &str = "bei GitHub offline / offline at GitHub";
 const IDLE: &str = "Leerlauf / idle";
 const STALE: &str = "Einstellungen geändert / settings changed";
 const REPLACED: &str = "macht Platz für ein anderes Profil / makes room for another profile";
+const OVER: &str = "mehr als erlaubt / more than allowed";
 const BY_HAND: &str = "von Hand / by hand";
 
 /// What the history says about a removal.
 fn outcome(reason: &str, exit: Option<i32>) -> Outcome {
     match reason {
-        IDLE | STALE | REPLACED => Outcome::Idle,
+        IDLE | STALE | REPLACED | OVER => Outcome::Idle,
         NEVER_REGISTERED => Outcome::NeverRegistered,
         BY_HAND => Outcome::Manual,
         REGISTRATION_LOST | OFFLINE => Outcome::Error,
@@ -711,6 +738,9 @@ pub struct WaitJob {
     pub scope: String,
     pub repo: String,
     pub job: String,
+    /// The name of its workflow, "" = unknown.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub workflow: String,
     pub url: String,
     pub since: u64,
     /// The profile it gets; "" = it asks for one this scope does not have.
@@ -861,6 +891,13 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
     }
     spare.sort_by_key(|c| c.idle_for);
     let over = taken.saturating_sub(cfg.max_runners as usize);
+    // the maximum was lowered: idle ones go, those nobody waits for first; jobs run to their end
+    let mut idle: Vec<&Cont> = alive.iter().copied().filter(|c| c.idle_for.is_some() && c.free() && !c.held && !failed.contains(&c.scope)).collect();
+    idle.sort_by_key(|c| (spare.iter().any(|s| s.name == c.name), c.idle_for));
+    for c in idle.iter().rev().take(alive.len().saturating_sub(cfg.max_runners as usize)) {
+        actions.push(Action::Remove { name: c.name.clone(), reason: OVER });
+        spare.retain(|s| s.name != c.name);
+    }
     for j in &waiting {
         if failed.contains(&j.scope) || !cfg.enabled_for(&j.scope) {
             continue;
@@ -894,6 +931,18 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
     actions
 }
 
+/// Whether jobs wait that would get a runner if more were allowed over all scopes: not those of a scope that
+/// is off or at its own maximum, or whose image is not there. `here`: the scopes of the runners there are.
+fn held_back(cfg: &Config, waiting: &[WaitJob], here: &[&str], unbuilt: &HashSet<Place>) -> bool {
+    let own = |s: &str| cfg.scope_settings.get(s).and_then(|s| s.max_runners).unwrap_or(MAX_RUNNERS_CEILING) as usize;
+    let could = |j: &&WaitJob| {
+        cfg.enabled_for(&j.scope)
+            && !unbuilt.contains(&(j.scope.clone(), j.profile.clone()))
+            && here.iter().filter(|s| **s == j.scope).count() < own(&j.scope)
+    };
+    waiting.iter().filter(could).count() > (cfg.max_runners as usize).saturating_sub(here.len())
+}
+
 // ---- shared state ------------------------------------------------------------------------
 
 #[derive(Clone, Serialize)]
@@ -911,6 +960,8 @@ pub struct RunnerView {
     pub cpu_percent: Option<f64>,
     pub mem_mb: Option<f64>,
     pub job: Option<Job>,
+    /// Busy: how long the job has written nothing.
+    pub quiet_secs: Option<u64>,
 }
 
 #[derive(Clone, Serialize)]
@@ -934,6 +985,8 @@ struct Shared {
     docker_ok: bool,
     docker_detail: String,
     errors: BTreeMap<String, String>,
+    /// Where the runners do not come up.
+    failing: HashMap<Place, Failing>,
     /// Per target, where it is known.
     visibility: BTreeMap<String, Visibility>,
     last_tick: Option<u64>,
@@ -953,6 +1006,33 @@ fn visibility(repos: &[String], known: impl Fn(&str) -> Option<bool>) -> Option<
     let public: Vec<String> = repos.iter().filter(|r| known(r) == Some(true)).cloned().collect();
     let sure = !public.is_empty() || (!repos.is_empty() && repos.iter().all(|r| known(r).is_some()));
     sure.then_some(Visibility { public: !public.is_empty(), repos: public })
+}
+
+/// The runners of a profile ended before they had a job. The next try waits, longer each time: every one costs
+/// a registration at GitHub, and the reason is seldom gone a second later.
+struct Failing {
+    /// The settings they were started with: with others the count begins again.
+    setup: String,
+    times: u32,
+    /// The exit code or the like, and the end of its output.
+    what: String,
+    end: String,
+    /// Unix seconds.
+    at: u64,
+    next: Instant,
+}
+
+/// Seconds until the next try after so many failures in a row.
+fn try_again_in(times: u32) -> u64 {
+    (15 << times.saturating_sub(1).min(5)).min(300)
+}
+
+/// Notes that runners of a profile did not come up, one or several at once.
+fn note_failure(place: Place, setup: &str, what: &str, end: String) {
+    let mut s = shared();
+    let old = s.failing.get(&place).filter(|f| f.setup == setup).map_or(0, |f| f.times);
+    let times = old + 1;
+    s.failing.insert(place, Failing { setup: setup.into(), times, what: what.into(), end, at: now(), next: Instant::now() + Duration::from_secs(try_again_in(times)) });
 }
 
 struct Leaving {
@@ -1054,6 +1134,10 @@ pub fn snapshot() -> Value {
     let (profiles, caches, webhook) = (profiles::snapshot(&cfg), caches::snapshot(&cfg, &running), tunnel::snapshot(&cfg));
     let s = shared();
     let broken = s.broken.iter().filter(|(t, _)| t.elapsed() < ERROR_LINGER).map(|(_, v)| v);
+    let mut errors = s.errors.clone();
+    if let Some(e) = watch::stuck() {
+        errors.insert("Manager".into(), e);
+    }
     json!({
         "config": s.cfg,
         "runners": s.runners.iter().chain(broken).collect::<Vec<_>>(),
@@ -1063,7 +1147,8 @@ pub fn snapshot() -> Value {
         "docker": { "ok": s.docker_ok, "detail": s.docker_detail },
         // why jobs with the host's Docker cannot mount their folders; "" = they can
         "work_error": work::root().err().unwrap_or(""),
-        "errors": s.errors,
+        "errors": errors,
+        "auto": load::snapshot(&s.cfg.auto_max),
         "visibility": s.visibility,
         "profiles": profiles,
         "caches": caches,
@@ -1398,7 +1483,7 @@ fn remember(e: Entry) -> bool {
 fn job_from_log(scope: &str, log: &str) -> Option<Job> {
     let name = log.lines().rev().find_map(|l| l.split_once("Z: Running job: "))?.1.trim();
     let s = parse_scope(scope);
-    (s.kind == "repo" && !name.is_empty()).then(|| Job { name: name.into(), repo: s.path.clone(), url: format!("{}/actions", s.url()) })
+    (s.kind == "repo" && !name.is_empty()).then(|| Job { name: name.into(), repo: s.path.clone(), url: format!("{}/actions", s.url()), ..Default::default() })
 }
 
 /// Every runner's name begins with this.
@@ -1435,14 +1520,23 @@ pub(crate) fn is_our_name(scope: &str, name: &str) -> bool {
 /// already. `slot` is a place in its cache no other running one has.
 fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String, String> {
     let image = cfg.image_of(&scope.path, profile);
+    watch::doing(format!("Cache für / for {}", scope.path));
     // held until the container is there: nobody may empty the volume in between
-    let _lock = cfg.cache_enabled_for(&scope.path).then(caches::mounting);
+    let wanted = cfg.cache_enabled_for(&scope.path);
+    let _lock = if wanted { caches::try_mounting() } else { None };
+    // better a slow job than none
+    if wanted && _lock.is_none() {
+        event("warn", format!("{}: ohne Cache, er wird gerade aufgeräumt / without cache, it is being cleaned", scope.path));
+    }
     let cache = _lock.as_ref().and_then(|_| {
-        // better a slow job than none
         caches::prepare(&scope.path, &image, slot).map_err(|e| event("warn", format!("{}: ohne Cache / without cache: {e}", scope.path))).ok()
     });
+    watch::doing(format!("GitHub: Runner anmelden / registration ({})", scope.path));
     let token = gh::runner_token(scope, "registration-token")?;
     let name = container_name(scope);
+    // Err = the image is not here yet
+    let user = profiles::image_user(&image);
+    watch::doing(format!("docker run {name}{}", if user.is_ok() { "" } else { " (docker pull)" }));
     let mut c = docker();
     c.args(["run", "-d", "--name", &name, "--restart", "no", "--label", LABEL, "--label"]);
     c.arg(format!("{LABEL_SCOPE}={}", scope.path));
@@ -1463,11 +1557,23 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         // the job's containers run next to this one: in the host's network what they publish is at its localhost
         c.args(["--network", "host", "--add-host", "host.docker.internal:host-gateway"]);
         // and the folders it gives them are the host's: its own has the same path there
+        // the usual image runs as root, one of somebody's own perhaps not
+        let user = user.clone().unwrap_or_default();
+        let plain = !matches!(user.split(':').next().unwrap_or(""), "" | "root" | "0");
+        let dir = work::root().ok().map(|r| r.join(&name));
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        if let Some(group) = plain.then(|| work::open_to_user(dir.as_deref())).flatten() {
+            c.arg("--group-add").arg(group.to_string());
+        }
         match work::root() {
             Ok(root) => {
                 let dir = root.join(&name).display().to_string();
-                std::fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
                 c.arg("-v").arg(format!("{dir}:{dir}")).arg("-e").arg(format!("RUNNER_WORKDIR={dir}"));
+                if let Some(p) = work::address_order(root) {
+                    c.arg("-v").arg(format!("{}:/etc/gai.conf:ro", p.display()));
+                }
             }
             Err(e) => event("warn", format!("{name}: Ordner des Jobs sind für docker run -v nicht sichtbar / folders of the job are not visible to docker run -v: {e}")),
         }
@@ -1483,7 +1589,7 @@ fn spawn(cfg: &Config, scope: &Scope, profile: &str, slot: u32) -> Result<String
         c.arg("-e").arg(format!("REPO_URL={}", scope.url()));
     }
     c.arg(&image);
-    let o = sys::run(c, None)?;
+    let o = sys::run_within(c, None, if user.is_ok() { RUN_LIMITS.0 } else { RUN_LIMITS.1 })?;
     if o.ok {
         if let Some(v) = &cache {
             caches::used(v, &image, slot);
@@ -1562,6 +1668,7 @@ fn queued_jobs(scope: &str, repo: &str, run: &Value, jobs: &Value, routes: &Rout
                 scope: scope.into(),
                 repo: repo.into(),
                 job: text(&j["name"]),
+                workflow: text(&j["workflow_name"]),
                 url: text(&j["html_url"]),
                 since: unix_time(&j["created_at"]).or_else(|| unix_time(&run["created_at"])).unwrap_or_else(now),
                 profile: routes.profile(&labels)?.into(),
@@ -1580,7 +1687,7 @@ fn jobs_of(repo: &str, jobs: &Value, runners: &HashSet<String>) -> Vec<(String, 
         .filter_map(|j| {
             let runner = j["runner_name"].as_str().filter(|n| runners.contains(*n))?;
             let text = |k: &str| j[k].as_str().unwrap_or("").to_string();
-            Some((runner.to_string(), Job { name: text("name"), repo: repo.into(), url: text("html_url") }))
+            Some((runner.to_string(), Job { name: text("name"), repo: repo.into(), url: text("html_url"), workflow: text("workflow_name") }))
         })
         .collect()
 }
@@ -1839,6 +1946,10 @@ fn take_away(f: Found, view: RunnerView, reason: &'static str, facts: String, ha
                         s.broken.push((Instant::now(), RunnerView { state: "error".into(), ..view.clone() }));
                     }
                 }
+                if !by_hand && f.running && reason == NEVER_REGISTERED {
+                    let log = store().read_log(&f.name).unwrap_or_default();
+                    does_not_start(&f.name, &f.scope, &f.profile, &f.setup, NEVER_REGISTERED, &last_lines(&log));
+                }
                 drop(mark);
                 if f.running {
                     // its place is free
@@ -1858,10 +1969,54 @@ fn take_away(f: Found, view: RunnerView, reason: &'static str, facts: String, ha
     });
 }
 
-/// Lets the removals that failed be tried again now.
+/// Lets the removals that failed be tried again now, and the runners that did not come up.
 pub(crate) fn forgive() {
     let t = Instant::now();
-    shared().leaving.values_mut().filter(|l| !l.active).for_each(|l| l.next = t);
+    let mut s = shared();
+    s.leaving.values_mut().filter(|l| !l.active).for_each(|l| l.next = t);
+    s.failing.values_mut().for_each(|f| f.next = t);
+}
+
+/// Somebody told it to end, e.g. the machine was shut down.
+const TERMINATED: i32 = 143;
+
+/// Why a runner ended without ever having a job: its exit code and the end of its output. `None` = it is not
+/// that: it had one, or it was there for long.
+fn start_failure(f: &Found, tr: &Track) -> Option<(String, Vec<String>)> {
+    if tr.busy_at.is_some() || tr.job.is_some() || now().saturating_sub(tr.started) > START_TIME || (f.exit == Some(0) && tr.gh_seen.is_some()) || f.exit == Some(TERMINATED) {
+        return None;
+    }
+    let (secrets, _, oom) = inspect(&f.name);
+    let log = container_log(&f.name, SAVED_LINES, &secrets);
+    // a job so short that no look has seen it
+    if log.as_ref().is_ok_and(|l| l.contains("Running job: ")) {
+        return None;
+    }
+    let mut what = f.exit.map_or("beendet / ended".to_string(), |c| format!("Exit-Code / exit code {c}"));
+    if oom {
+        what += ", Speicher voll / out of memory";
+    }
+    Some((what, last_lines(&log.unwrap_or_else(|e| e))))
+}
+
+/// The last lines with something in them, without docker's times.
+pub(crate) fn last_lines(log: &str) -> Vec<String> {
+    let bare = |l: &str| match l.split_once(' ') {
+        Some((t, rest)) if chrono::DateTime::parse_from_rfc3339(t).is_ok() => rest.trim_end().to_string(),
+        _ if chrono::DateTime::parse_from_rfc3339(l.trim()).is_ok() => String::new(),
+        _ => l.trim_end().to_string(),
+    };
+    let mut v: Vec<String> = log.lines().rev().map(bare).filter(|l| !l.trim().is_empty()).take(LAST_LINES).map(|l| l.chars().take(300).collect()).collect();
+    v.reverse();
+    v
+}
+
+/// Tells it as an event, and at the target until a runner works again.
+fn does_not_start(name: &str, scope: &str, profile: &str, setup: &str, what: &str, lines: &[String]) {
+    let output = if lines.is_empty() { "keine Ausgabe / no output".to_string() } else { lines.join("\n") };
+    event("warn", format!("{name}: Runner startet nicht / runner does not start ({what}):\n{output}"));
+    let end = lines[lines.len().saturating_sub(3)..].join("\n");
+    note_failure((scope.into(), profile.into()), setup, what, if end.is_empty() { output } else { end });
 }
 
 /// Removes a container that has ended, or was never started.
@@ -1898,12 +2053,15 @@ struct Track {
     job: Option<Job>,
     job_tries: u32,
     job_next: Instant,
+    /// Since when it has been at work without a break, and what is known about its output.
+    work_since: Option<Instant>,
+    quiet: watch::Quiet,
 }
 
 impl Track {
     fn new(scope: &str, profile: &str, started: u64) -> Track {
         let t = Instant::now();
-        Track { scope: scope.into(), profile: profile.into(), first_seen: t, started, idle_since: None, offline_since: None, exited: None, gh: None, gh_seen: None, missing_since: None, work: Work::Unknown, blind_since: None, busy_at: None, job: None, job_tries: 0, job_next: t }
+        Track { scope: scope.into(), profile: profile.into(), first_seen: t, started, idle_since: None, offline_since: None, exited: None, gh: None, gh_seen: None, missing_since: None, work: Work::Unknown, blind_since: None, busy_at: None, job: None, job_tries: 0, job_next: t, work_since: None, quiet: Default::default() }
     }
 
     fn busy(&self) -> bool {
@@ -1936,6 +2094,7 @@ impl Track {
             cpu_percent: None,
             mem_mb: None,
             job: self.job.clone(),
+            quiet_secs: self.quiet.secs,
         }
     }
 }
@@ -2036,7 +2195,8 @@ fn look_at_visibility(cfg: &Config, mem: &mut Memory) -> BTreeMap<String, Visibi
 
 /// One look and its consequences.
 fn tick(mem: &mut Memory) {
-    let cfg = config();
+    let mut cfg = config();
+    watch::doing("docker ps");
     let found = match list_containers() {
         Ok(f) => f,
         Err(e) => {
@@ -2094,6 +2254,7 @@ fn tick(mem: &mut Memory) {
         }
     }
     for s in &scopes {
+        watch::doing(format!("GitHub: {}", s.path));
         match gh_runners(s) {
             Ok(m) => {
                 known.insert(s.path.clone(), m);
@@ -2147,10 +2308,17 @@ fn tick(mem: &mut Memory) {
     mem.runs.retain(|_, k| k.at.elapsed() < RUN_FRESH);
 
     let t = Instant::now();
+    let mut ended: BTreeMap<Place, (&Found, String, Vec<String>)> = BTreeMap::new();
     for f in &found {
+        watch::doing(format!("docker top/exec {}", f.name));
         let tr = mem.tracks.entry(f.name.clone()).or_insert_with(|| Track::new(&f.scope, &f.profile, now()));
         tr.started = f.created.unwrap_or(tr.started);
         if !f.running {
+            if tr.exited.is_none() && !leaving.contains(&f.name) {
+                if let Some((what, lines)) = start_failure(f, tr) {
+                    ended.insert((f.scope.clone(), f.profile.clone()), (f, what, lines));
+                }
+            }
             tr.exited.get_or_insert((t, f.exit));
             (tr.idle_since, tr.offline_since, tr.missing_since) = (None, None, None);
             continue;
@@ -2172,6 +2340,14 @@ fn tick(mem: &mut Memory) {
         }
         if tr.job.is_none() {
             tr.job = hook::job_of(&f.name);
+        }
+        if tr.work == Work::Yes {
+            // a job that has just begun is not silent
+            if tr.work_since.get_or_insert(t).elapsed() >= QUIET_FROM {
+                tr.quiet.look(&f.name, tr.job.as_ref().map(|j| j.name.as_str()), || inspect(&f.name).0);
+            }
+        } else {
+            (tr.work_since, tr.quiet) = (None, Default::default());
         }
         let Some((m, complete)) = known.get(&f.scope) else {
             // not read this time: the last word stays, and every waiting time begins again
@@ -2202,8 +2378,13 @@ fn tick(mem: &mut Memory) {
             tr.offline_since = None;
         }
     }
+    // several of one profile at once are one failure
+    for ((scope, profile), (f, what, lines)) in &ended {
+        does_not_start(&f.name, scope, profile, &f.setup, what, lines);
+    }
     let repos: HashSet<&String> = watched.iter().map(|(_, r, _)| r).collect();
     mem.progress.retain(|r, _| repos.contains(r));
+    watch::doing("GitHub: laufende Workflows / workflows in progress");
     read_progress(mem, watched.clone());
     for (s, r, _) in &watched {
         let jobs = queued.entry(s.path.clone()).or_default();
@@ -2272,11 +2453,38 @@ fn tick(mem: &mut Memory) {
         })
         .collect();
 
+    // where runners do not come up, and until when that waits
+    let mut paused: HashSet<Place> = HashSet::new();
+    {
+        let works = |place: &Place, x: &Failing| {
+            conts.iter().filter(|c| c.running && !c.stale && (&c.scope, &c.profile) == (&place.0, &place.1)).any(|c| {
+                let since = mem.tracks.get(&c.name).map_or(0, |tr| tr.started);
+                since >= x.at.saturating_sub(5) && (c.state() == "busy" || c.idle_for.is_some_and(|d| d >= SETTLED))
+            })
+        };
+        let mut s = shared();
+        s.failing.retain(|p, x| cfg.setup_of(&p.0, &p.1).as_ref() == Some(&x.setup) && now().saturating_sub(x.at) < FAILING_SHOWN && !works(p, x));
+        for (p, x) in &s.failing {
+            let wait = x.next.saturating_duration_since(Instant::now()).as_secs();
+            let next = if wait > 0 { format!("\nNächster Versuch in {wait} s / next try in {wait} s") } else { String::new() };
+            errors.entry(p.0.clone()).or_insert_with(|| format!("Runner startet nicht / runner does not start ({}, {}×, {}): {}{next}", p.1, x.times, x.what, x.end));
+            if wait > 0 {
+                paused.insert(p.clone());
+            }
+        }
+    }
+
+    for (scope, e) in watch::network_trouble() {
+        if cfg.scopes.iter().any(|s| s.path == scope) {
+            errors.entry(scope).or_insert(e);
+        }
+    }
     for (scope, e) in not_taken(&conts, &queued, now()) {
         errors.entry(scope).or_insert(e);
     }
 
     // the targets whose image is not there; a failed build is shown at the target
+    watch::doing("docker image ls");
     let images = profiles::refresh();
     let mut unbuilt: HashSet<Place> = HashSet::new();
     for s in &cfg.scopes {
@@ -2294,6 +2502,13 @@ fn tick(mem: &mut Memory) {
         }
     }
 
+    // these wait without taking a place, too; their image is there, so nothing is built
+    unbuilt.extend(paused);
+    let running = conts.iter().filter(|c| c.running).count();
+    let busy = conts.iter().filter(|c| c.running && c.state() == "busy").count();
+    if let Some(n) = load::limit(&cfg.auto_max, running, busy) {
+        cfg.max_runners = n;
+    }
     let actions = plan(&cfg, &conts, &queued, &failed, &unbuilt);
     let mut started: Vec<RunnerView> = Vec::new();
     let mut slots: HashMap<&str, Vec<u32>> = HashMap::new();
@@ -2319,6 +2534,7 @@ fn tick(mem: &mut Memory) {
                 match spawn(&cfg, &sc, profile, slot) {
                     Ok(name) => {
                         used.push(slot);
+                        watch::check_network(&name, scope);
                         event("info", format!("{name}: gestartet / started ({scope}, {profile})"));
                         let tr = Track::new(scope, profile, now());
                         started.push(tr.view(&name, "starting"));
@@ -2358,6 +2574,7 @@ fn tick(mem: &mut Memory) {
     let going = |c: &Cont| c.leaving || removals.contains(&c.name);
     // an ended one that goes is as good as gone
     let left: Vec<&Cont> = conts.iter().filter(|c| c.running || !going(c)).collect();
+    watch::doing("docker stats");
     let stats = container_stats(&left.iter().filter(|c| c.running).map(|c| c.name.as_str()).collect::<Vec<_>>());
     let mut view: Vec<RunnerView> = left
         .iter()
@@ -2372,6 +2589,8 @@ fn tick(mem: &mut Memory) {
         view.iter().filter(|v| v.scope == scope && v.profile == profile && matches!(v.state.as_str(), "starting" | "idle")).count()
     };
     let waiting = waiting_list(&cfg, &queued, supply);
+    let here = view.iter().filter(|v| !matches!(v.state.as_str(), "done" | "error")).map(|v| v.scope.as_str()).collect::<Vec<_>>();
+    load::demand(!cfg.paused && held_back(&cfg, &waiting, &here, &unbuilt));
     {
         // removed by hand while we were looking
         let h = store();
@@ -2414,12 +2633,15 @@ fn sweep(mem: &mut Memory) {
 
 /// Starts the background loop.
 pub fn start() {
+    watch::start();
+    load::start();
     std::thread::spawn(|| {
         let mut mem = Memory::new();
         let mut budget = Budget::new(EVENT_LOOKS);
         loop {
             EVENT.store(false, Ordering::SeqCst);
             tick(&mut mem);
+            watch::doing("");
             let wait = Duration::from_secs(config().poll_secs);
             let t = Instant::now();
             while t.elapsed() < wait && !KICK.swap(false, Ordering::SeqCst) {
@@ -2515,6 +2737,17 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_start_shows_the_end_of_the_output_and_waits_longer_each_time() {
+        assert_eq!([1, 2, 3, 5, 6, 60].map(try_again_in), [15, 30, 60, 240, 300, 300]);
+        let log = "2026-12-29T10:00:00.000000001Z Configuring\n2026-12-29T10:00:01.000000001Z \n2026-12-29T10:00:02.000000001Z   at x  \nno stamp here\n2026-12-29T10:00:03.000000001Z\n";
+        assert_eq!(last_lines(log), ["Configuring", "  at x", "no stamp here"]);
+        let long: String = (0..50).map(|n| format!("{n}\n")).collect();
+        let l = last_lines(&long);
+        assert_eq!((l.len(), l[0].as_str(), l[19].as_str()), (LAST_LINES, "30", "49"));
+        assert!(last_lines("").is_empty());
+    }
+
+    #[test]
     fn events_go_to_the_right_target() {
         let mut c = Config { scopes: vec![Scope::org("acme"), Scope::repo("O/App"), Scope::repo("acme/own")], ..Default::default() };
         let to = |c: &Config, r: &str| scope_of_event(c, r).map(|s| s.path.clone());
@@ -2593,7 +2826,7 @@ mod tests {
         assert_eq!(list(&|s| if s == "o/a" { 1 } else { 0 }), [200, 300, 400, 500]);
         assert_eq!(list(&|s| if s == "o/a" { 9 } else { 1 }), [400]);
         assert_eq!(
-            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7, profile: "go".into(), labels: vec![] }).unwrap(),
+            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7, profile: "go".into(), ..Default::default() }).unwrap(),
             json!({ "scope": "o/a", "repo": "o/a", "job": "build", "url": "u", "since": 7, "profile": "go" })
         );
     }
@@ -2658,14 +2891,14 @@ mod tests {
     #[test]
     fn jobs_from_github_and_from_the_log() {
         let jobs = json!({ "jobs": [
-            { "name": "build (1)", "status": "in_progress", "runner_name": "rm-1", "html_url": "https://github.com/o/a/1", "labels": ["self-hosted"] },
+            { "name": "build (1)", "status": "in_progress", "runner_name": "rm-1", "workflow_name": "CI", "html_url": "https://github.com/o/a/1", "labels": ["self-hosted"] },
             { "name": "other", "status": "in_progress", "runner_name": "GitHub Actions 2", "labels": ["ubuntu-latest"] },
             { "name": "build (2)", "status": "queued", "runner_name": null, "html_url": "https://github.com/o/a/2", "created_at": "2026-12-29T10:00:00Z", "labels": ["self-hosted", "linux"] },
             { "name": "build (3)", "status": "queued", "html_url": "https://github.com/o/a/3", "labels": ["self-hosted"] },
             { "name": "gpu", "status": "queued", "labels": ["self-hosted", "gpu"] },
         ] });
         let names: HashSet<String> = ["rm-1".to_string(), "rm-2".to_string()].into();
-        assert_eq!(jobs_of("o/a", &jobs, &names), [("rm-1".to_string(), Job { name: "build (1)".into(), repo: "o/a".into(), url: "https://github.com/o/a/1".into() })]);
+        assert_eq!(jobs_of("o/a", &jobs, &names), [("rm-1".to_string(), Job { name: "build (1)".into(), repo: "o/a".into(), url: "https://github.com/o/a/1".into(), workflow: "CI".into() })]);
         let w = queued_jobs("o", "o/a", &json!({ "created_at": "2026-12-29T09:00:00Z" }), &jobs, &cfg(1).routes("o/a"));
         assert_eq!(w.iter().map(|j| (j.job.as_str(), j.since)).collect::<Vec<_>>(), [("build (2)", 1798538400), ("build (3)", 1798534800)]);
         let log = "x Z 2026-12-29 10:00:00Z: Listening for Jobs\nx 2026-12-29 10:00:01Z: Running job: build it\nend";
@@ -2695,6 +2928,57 @@ mod tests {
     fn busy_runners_are_never_removed() {
         let c = [cont("b", "o/a", true, Some((true, true)), None, 9999)];
         assert!(plan(&cfg(3), &c, &q(&[]), &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn a_lower_maximum_lets_idle_runners_go() {
+        let of = |n: &str, idle| cont(n, "o/a", true, Some((true, false)), Some(idle), 999);
+        let busy = |n: &str| cont(n, "o/a", true, Some((true, true)), None, 999);
+        let goes = |n: &str| Action::Remove { name: n.into(), reason: OVER };
+        let none = HashSet::new();
+        // not all have to: the longest idle first
+        let all = [busy("b"), of("i1", 5), of("i2", 20)];
+        assert_eq!(plan(&cfg(3), &all, &q(&[]), &none), []);
+        assert_eq!(plan(&cfg(2), &all, &q(&[]), &none), [goes("i2")]);
+        assert_eq!(plan(&cfg(1), &all, &q(&[("o/a", 9)]), &none), [goes("i2"), goes("i1")]);
+        // jobs run to their end, and nothing starts before there are fewer
+        assert_eq!(plan(&cfg(1), &[busy("b"), busy("c")], &q(&[("o/a", 9)]), &none), []);
+        // one is on its way out already
+        let half = [busy("b"), Cont { leaving: true, ..of("i1", 5) }, of("i2", 20)];
+        assert_eq!(plan(&cfg(2), &half, &q(&[]), &none), []);
+        // one nobody waits for goes before the one a job waits for
+        let two = [of("i1", 20), Cont { scope: "org".into(), ..of("i2", 5) }];
+        assert_eq!(plan(&cfg(1), &two, &q(&[("o/a", 1)]), &none), [goes("i2")]);
+    }
+
+    #[test]
+    fn only_the_limit_holds_jobs_back() {
+        let wait = |n: usize, scope: &str| vec![WaitJob { scope: scope.into(), profile: "base".into(), ..Default::default() }; n];
+        let none = HashSet::new();
+        assert!(held_back(&cfg(2), &wait(1, "o/a"), &["o/a", "org"], &none));
+        // there is room, or nobody waits
+        assert!(!held_back(&cfg(3), &wait(1, "o/a"), &["o/a", "org"], &none));
+        assert!(!held_back(&cfg(2), &[], &["o/a", "org"], &none));
+        // the target's own maximum, a target that is off, an image that is not there
+        let own = with(2, "o/a", ScopeSettings { max_runners: Some(1), ..Default::default() });
+        assert!(!held_back(&own, &wait(5, "o/a"), &["o/a", "org"], &none));
+        assert!(held_back(&own, &wait(1, "org"), &["o/a", "org"], &none));
+        let off = with(2, "o/a", ScopeSettings { enabled: false, ..Default::default() });
+        assert!(!held_back(&off, &wait(5, "o/a"), &["org", "org"], &none));
+        assert!(!held_back(&cfg(2), &wait(5, "o/a"), &["org", "org"], &[("o/a".to_string(), "base".to_string())].into()));
+    }
+
+    #[test]
+    fn the_maximum_is_a_number_or_auto() {
+        let set = |v: &str| {
+            let mut c = Config::default();
+            c.set_max(v);
+            (c.auto_max.enabled, c.max_runners)
+        };
+        assert_eq!((set("7"), set("auto"), set("AUTO"), set("x")), ((false, 7), (true, 3), (true, 3), (false, 3)));
+        let auto = |min, max| Config { auto_max: AutoMax { enabled: true, min, max }, ..Config::default() }.validate();
+        assert!(auto(1, 8).is_ok() && auto(4, 4).is_ok());
+        assert!(auto(0, 8).is_err() && auto(5, 4).is_err() && auto(1, 65).is_err());
     }
 
     /// Every reason to remove a running container, against every sign of a job.
@@ -3079,7 +3363,7 @@ mod tests {
         assert!(bad(ScopeSettings { image: Some("".into()), ..Default::default() }));
         // a file from before, and a partial entry
         let old: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"max_runners":5}"#).unwrap();
-        assert_eq!((old.max_runners, old.scope_settings.len()), (5, 0));
+        assert_eq!((old.max_runners, old.auto_max.enabled, old.scope_settings.len()), (5, false, 0));
         let mut c: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"scope_settings":{"o/a":{"max_runners":1},"gone/x":{}}}"#).unwrap();
         assert_eq!(c.scope_settings["o/a"], ScopeSettings { max_runners: Some(1), ..Default::default() });
         c.drop_unknown_scopes();

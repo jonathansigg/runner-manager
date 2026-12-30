@@ -51,6 +51,41 @@ pub fn root() -> Result<&'static Path, &'static str> {
     r.as_ref().map(PathBuf::as_path).map_err(String::as_str)
 }
 
+/// Lets a runner that is not root write into its folder and ask the host's Docker: the folder is made by the
+/// manager, and the socket belongs to a group only the host knows. Returns the socket's group.
+pub fn open_to_user(dir: Option<&Path>) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if let Some(d) = dir {
+            let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o777));
+        }
+        // the same socket as on the host, with the same numbers
+        std::fs::metadata("/var/run/docker.sock").ok().map(|m| m.gid())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// IPv4 before IPv6 for the runner's programs (glibc's order of addresses, else as it is by default). In the host's
+/// network a runner has the host's IPv6 too, which docker's own network does not have; at home it is often half
+/// broken, and what has an IPv6 address then hangs (registry.npmjs.org) while GitHub, which has none, works.
+const ADDRESS_ORDER: &str = "precedence ::1/128 50\nprecedence ::/0 40\nprecedence 2002::/16 30\nprecedence ::/96 20\nprecedence ::ffff:0:0/96 100\n";
+
+/// The file for the runner's `/etc/gai.conf`. In the root, because docker needs a path of the host.
+pub fn address_order(root: &Path) -> Option<PathBuf> {
+    let p = root.join("gai.conf");
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(ADDRESS_ORDER) {
+        // a folder: docker makes one if the file was missing
+        let _ = std::fs::remove_dir(&p);
+        std::fs::write(&p, ADDRESS_ORDER).ok()?;
+    }
+    Some(p)
+}
+
 /// The folders under `root` that belong to runners that are gone. Nothing else is touched.
 fn left_behind(root: &Path, prefix: &str, alive: &HashSet<&str>) -> Vec<PathBuf> {
     let Ok(list) = std::fs::read_dir(root) else { return Vec::new() };

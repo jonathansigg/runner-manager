@@ -26,6 +26,7 @@ mod autoscale;
 mod caches;
 mod cleanup;
 mod cloudflare;
+mod load;
 mod profiles;
 mod probe;
 mod profile_import;
@@ -37,6 +38,7 @@ mod tunnel;
 mod task;
 mod ui_texts;
 mod vars;
+mod watch;
 #[cfg(feature = "gui")]
 mod wallpaper;
 #[cfg(feature = "gui")]

@@ -54,8 +54,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
   for the **idle timeout** is deregistered and removed; one with a job is never touched (see [below](#when-a-runner-is-removed)). Scale to zero.
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
-  Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it.
-- **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
+  Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it. Or let the manager choose it
+  by the load of the server: *Auto*, see [below](#auto-as-many-runners-as-the-server-can-carry).
+- **Web UI** – all jobs in a sidebar (running, waiting and finished ones with their result; filter by status or repository, a click opens the log), one rack per target that has runners, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
 - **Console and history** – each runner shows its state (starting, idle, busy, done, error, being removed), job, CPU and memory. A
   click opens the log of its job like GitHub shows it: steps with result and duration, the running one open, groups to fold, colours,
@@ -91,6 +92,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
     `./data:/data` in a compose file mean the checkout. The manager removes the folder after the runner. `RM_HOST_WORK` is
     an absolute path in `.env`; `install-nas.sh` sets it to its folder + `/work`, the default is `/opt/runner-manager/work`.
 
+  Programs in these runners try IPv4 before IPv6 (`/etc/gai.conf`): the host's IPv6 often leads nowhere at home, and then
+  installs hang while everything at github.com, which has no IPv6 address, works.
+
   The limits: jobs that run at the same time share the ports of the host, so two that publish 5432 collide, also with other
   programs of the NAS and the web UI's port. Use free ports (`-p 0:5432` and `docker compose port`), or set the maximum of the
   target to 1. A server a job starts on `0.0.0.0` can be reached from your LAN while it runs. Only the work folder has the
@@ -106,7 +110,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   gives the webhook an address on the internet without an open port in your router, and creates the webhook (event
   `workflow_job` only) at every active target. See [Webhook and tunnel](#webhook-and-tunnel).
 - **Nothing waits in silence** – a target shows why a job gets no runner: a profile that is not built, labels nobody has, a
-  runner that does not start, GitHub's rate limit, or an idle runner GitHub does not assign the job to (runner groups).
+  runner that does not start (with the end of its output), a runner that does not reach GitHub or the npm registry, GitHub's rate limit, or an
+  idle runner GitHub does not assign the job to (runner groups). If the manager itself waits for docker or GitHub for more than a minute, the page
+  says for what. A job without new output for 10 minutes is told as an event with its last lines; it goes on.
 - **Several profiles per target, chosen by label** – a target has one default profile and any number of others, each with
   a label for the workflow (the profile's id unless you change it). A job gets the profile whose label it asks for:
 
@@ -137,9 +143,17 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   whole volume; never while a runner of the target runs. Everybody who can run a job in a repository can write to its
   cache: switch it off for targets that run code of strangers. With `rust`, `node-rust` and `tauri` the build output is in
   `$CARGO_TARGET_DIR`, not in `./target`; set `CARGO_TARGET_DIR: target` in the workflow if it expects it there.
-  pnpm's store is `/cache/pnpm-store`; a workflow that uses `$RUNNER_TOOL_CACHE/pnpm-store` is in the same volume. Nx keeps an
-  index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
+  Nx keeps an index next to its results that parallel jobs must not share, so each runner of a target gets a numbered folder
   (`/cache/nx/1`, `/cache/nx/2`, ...) and the next one with that number goes on with it.
+- **pnpm and the tools of `setup-*`: a folder per parallel runner, too** – `/cache/pnpm/1`, `/cache/pnpm/2`, ... and
+  `/cache/tools/1`, ... (`$RUNNER_TOOL_CACHE`). pnpm 11 has the index of its store in one SQLite file; while one install writes there, the others
+  wait without a word. The store is set through the environment, which wins over `pnpm config set store-dir`, but not over
+  `--store-dir`, nor (pnpm 10) over `storeDir` in `pnpm-workspace.yaml`; a store in `$RUNNER_TOOL_CACHE` is separate anyway. What
+  npm, yarn and corepack download is still shared. Each place downloads everything once, and the cache needs room for it:
+  about the size of the store and the tools times the maximum of runners.
+  `node_modules` and the store are different mounts, so pnpm cannot link and **copies** each file (leave `package-import-method` as it
+  is: on Btrfs it may then still share the blocks). So the disk under `RM_HOST_WORK` and the one with docker's volumes decide how long an install
+  takes: put both on the fastest one, e.g. `RM_HOST_WORK=/volume1/docker/runner-manager/work` instead of the system's flash memory.
 - **Rust: a build folder per parallel runner** – the runners of a target have such a place number for Rust, too: `/cache/rust/1`,
   `/cache/rust/2`, ... with `target` and `home` (`$CARGO_HOME`: unpacked sources, `cargo install`). Only what cargo downloads is shared,
   under cargo's own lock. (Before, all of it was shared, and one job tidying up broke another one: `could not execute process rustc ...
@@ -175,6 +189,25 @@ header): it asks for an optional password, the maximum and the idle timeout, wri
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8080; the script picks a free one); the default build has both, `--serve` picks the server.
 
+### Auto: as many runners as the server can carry
+
+*Settings → Maximum runners in total → Auto*, or `RM_MAX_RUNNERS=auto` for the first start. You set a minimum (default 1) and a
+ceiling (default 8); the limit in between moves by one runner at a time. The header shows it with the reason, e.g. "Auto: 5 of max 8, CPU 43 %, no more needed".
+The maximum of a target still counts below it.
+
+The manager reads the host's `/proc/stat`, `/proc/loadavg` and `/proc/meminfo` every 5 seconds (a container sees the host's values there) and
+decides every 30 seconds with the mean of that time:
+
+| | When |
+|---|---|
+| One more | jobs wait that only the limit holds back, CPU below 60 %, at least 20 % (or 4 GB) of the memory available, load average at most 1.5 per core, and 60 seconds since the last change, 5 minutes if that was a step down |
+| One less | CPU above 85 %, or less than 10 % (or 1 GB) of the memory available, for 60 seconds, and 60 seconds since the last change |
+| No change | anything in between |
+
+A lower limit never ends a job: it takes effect when idle runners go and when the next job ends. After a start of the manager the limit begins at
+half the number of cores, or at the number of runners that are there. The thresholds are constants at the top of `src/load.rs`. Without a readable `/proc` the limit
+stays where it began.
+
 ### When a runner is removed
 
 The manager removes a runner by itself only if it is certain that it has no job. All of this must be true:
@@ -184,6 +217,8 @@ The manager removes a runner by itself only if it is certain that it has no job.
 - no job process (`Runner.Worker`) runs in the container (`docker top`). If Docker does not answer, the runner stays;
 - it was not seen with a job in the last 2 minutes;
 - both are still true right before the removal, and GitHub accepts the deregistration (it refuses for a runner with a job).
+
+A lower maximum works the same way: idle runners beyond it go at once, those with a job finish it, and nothing new starts until there are fewer.
 
 Only *Stop* in the web UI ends a runner with a job, after a question. Removals happen in the background and are repeated until they succeed;
 until then the runner shows *being removed* and keeps its place. **Events** has a line for each one with reason, state at GitHub, exit code

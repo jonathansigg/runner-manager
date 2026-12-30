@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 const VOLUME_PREFIX: &str = "rm-cache-";
@@ -20,6 +20,9 @@ const VOLUME_FORMAT: &str = "{{.Name}}|{{.Label \"runner-manager.scope\"}}";
 const MAX_GB: u64 = 10_000;
 /// A volume over its limit but in use is looked at again this soon; also when docker did not answer.
 const RETRY: Duration = Duration::from_secs(300);
+/// How long the start of a runner waits for the cleaner, and for each step that makes the volume ready.
+const MOUNT_WAIT: Duration = Duration::from_secs(3);
+const PREPARE_LIMIT: Duration = Duration::from_secs(60);
 /// The folders in a volume; jobs may run as any user, so everybody may write there. Nx 24 refuses a folder
 /// others can replace, so the ones above its own are sticky.
 ///
@@ -29,24 +32,24 @@ const RETRY: Duration = Duration::from_secs(300);
 /// `rustc ...`: No such file or directory". What was downloaded is shared through links, with the locks of cargo
 /// that belong to it.
 const MAKE_DIRS: &str = "umask 0; cd /cache || exit 1
-for d in npm pnpm-store yarn corepack cargo target pip toolcache go-mod go-build m2 nuget composer bundle pub ccache nx rust; do mkdir -p $d && chmod 0777 $d || exit 1; done
-chmod 1777 nx rust .
+for d in npm yarn corepack cargo target pip pnpm tools go-mod go-build m2 nuget composer bundle pub ccache nx rust; do mkdir -p $d && chmod 0777 $d || exit 1; done
+chmod 1777 nx rust pnpm tools .
 mkdir -p cargo/registry/cache cargo/registry/index cargo/git/db || exit 1
 : >> cargo/.package-cache; : >> cargo/.package-cache-mutate
 for r in rust/*; do
 [ -d \"$r\" ] || continue
-mkdir -p \"$r/target\" \"$r/home/registry\" \"$r/home/git\" || exit 1
+mkdir -p \"$r/target\" \"$r/home/registry\" \"$r/home/git\" \"pnpm/${r#rust/}\" \"tools/${r#rust/}\" || exit 1
 for f in registry/cache registry/index git/db .package-cache .package-cache-mutate; do
 [ -e \"$r/home/$f\" ] || [ -L \"$r/home/$f\" ] || ln -s \"/cache/cargo/$f\" \"$r/home/$f\"
 done
 done";
 /// Counts the changes of `MAKE_DIRS`: a volume of an earlier version gets the new folders.
-pub const LAYOUT: u32 = 4;
-/// What the runners of an earlier version left: the build output they shared.
+pub const LAYOUT: u32 = 5;
+/// What the runners of an earlier version left: the build output, pnpm's store and the tools they shared.
 const DROP_OLD: &str = "cd /cache || exit 1
-rm -rf target cargo/registry/src cargo/git/checkouts";
+rm -rf target cargo/registry/src cargo/git/checkouts pnpm-store toolcache";
 /// Every folder of a volume, the ones not changed for longest first. Those of the places one by one.
-const ALL_FOLDERS: &str = "ls -tr -d -- * .[!.]* nx/* rust/* 2>/dev/null | grep -vx -e nx -e rust";
+const ALL_FOLDERS: &str = "ls -tr -d -- * .[!.]* nx/* rust/* pnpm/* tools/* 2>/dev/null | grep -vx -e nx -e rust -e pnpm -e tools";
 
 /// Removes whole folders in the order `from` prints them, until at most $1 KiB are left; prints which. Whole
 /// folders, because a half emptied cargo registry breaks builds.
@@ -67,7 +70,7 @@ done"
 
 /// The folders of these places, in this order.
 fn folders_of(slots: &[u32]) -> String {
-    let all: Vec<String> = slots.iter().map(|n| format!("rust/{n} nx/{n}")).collect();
+    let all: Vec<String> = slots.iter().map(|n| format!("rust/{n} nx/{n} pnpm/{n} tools/{n}")).collect();
     format!("printf '%s\\n' {}", all.join(" "))
 }
 
@@ -112,23 +115,22 @@ impl CacheConfig {
 
 /// The variables that lead the tools to /cache. `cargo_target`: also the compiled crates. `slot`: the runner's place.
 ///
-/// Two folders are not shared by the runners of a target; each has a place number of its own, and the next one with
+/// Some folders are not shared by the runners of a target; each has a place number of its own, and the next one with
 /// this number goes on with its folders:
+/// - `pnpm/<place>`: pnpm 11 keeps its index in one SQLite file. While one install writes there, all others wait
+///   without a word and without an end (a lock held for 60 s made an install of 4 s take 63 s), and on a slow disk
+///   writing takes long;
+/// - `tools/<place>`: a setup-* action that does not find its tool deletes the folder before it unpacks it, also
+///   when another runner has just put it there and works with it. And workflows put pnpm's store in here;
 /// - `rust/<place>`, see `MAKE_DIRS`;
 /// - `nx/<place>`: since version 20 Nx finds results only through its index in the workspace data, and two jobs must
 ///   not share that at the same time (it also holds the project graph of the branch).
 pub fn env(cargo_target: bool, slot: u32) -> Vec<(&'static str, String)> {
     let mut v: Vec<(&'static str, String)> = [
         ("npm_config_cache", "/cache/npm"),
-        ("npm_config_store_dir", "/cache/pnpm-store"),
-        // pnpm 11 no longer reads npm_config_*
-        ("pnpm_config_store_dir", "/cache/pnpm-store"),
         ("YARN_CACHE_FOLDER", "/cache/yarn"),
         ("COREPACK_HOME", "/cache/corepack"),
         ("PIP_CACHE_DIR", "/cache/pip"),
-        ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
-        // the runner image sets it, and some installers of the setup-* actions prefer it: both must agree
-        ("AGENT_TOOLSDIRECTORY", "/cache/toolcache"),
         ("GOMODCACHE", "/cache/go-mod"),
         ("GOCACHE", "/cache/go-build"),
         // read by mvn 3.9 and newer. No GRADLE_USER_HOME: its locks do not work between containers, two
@@ -143,6 +145,14 @@ pub fn env(cargo_target: bool, slot: u32) -> Vec<(&'static str, String)> {
     ]
     .map(|(k, v)| (k, v.to_string()))
     .into();
+    // the first is for pnpm up to 10, the second for later ones. They win over `pnpm config set store-dir`
+    for k in ["npm_config_store_dir", "pnpm_config_store_dir"] {
+        v.push((k, format!("/cache/pnpm/{slot}")));
+    }
+    // the runner image sets the second, and some installers of the setup-* actions prefer it: both must agree
+    for k in ["RUNNER_TOOL_CACHE", "AGENT_TOOLSDIRECTORY"] {
+        v.push((k, format!("/cache/tools/{slot}")));
+    }
     v.push(("CARGO_HOME", format!("/cache/rust/{slot}/home")));
     if cargo_target {
         v.push(("CARGO_TARGET_DIR", format!("/cache/rust/{slot}/target")));
@@ -215,15 +225,40 @@ fn update<T>(f: impl FnOnce(&mut Records) -> T) -> T {
 }
 
 /// Held while a runner with a volume starts and while a volume is emptied: never both at once.
-pub fn mounting() -> MutexGuard<'static, ()> {
+fn mounting() -> MutexGuard<'static, ()> {
+    lock().lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn lock() -> &'static Mutex<()> {
     static M: Mutex<()> = Mutex::new(());
-    M.lock().unwrap_or_else(|e| e.into_inner())
+    &M
+}
+
+/// For the start of a runner: cleaning a big volume on a slow disk takes many minutes, and nobody shall wait for
+/// that. `None` = it is not over yet.
+pub fn try_mounting() -> Option<MutexGuard<'static, ()>> {
+    let t = Instant::now();
+    loop {
+        match lock().try_lock() {
+            Ok(g) => return Some(g),
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) if t.elapsed() < MOUNT_WAIT => std::thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::WouldBlock) => return None,
+        }
+    }
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
+    run_within(args, None)
+}
+
+fn run_within(args: &[&str], limit: Option<Duration>) -> Result<String, String> {
     let mut c = docker();
     c.args(args);
-    let o = sys::run(c, None)?;
+    let o = match limit {
+        Some(l) => sys::run_within(c, None, l)?,
+        None => sys::run(c, None)?,
+    };
     if o.ok {
         Ok(o.stdout)
     } else {
@@ -232,22 +267,22 @@ fn run(args: &[&str]) -> Result<String, String> {
 }
 
 /// A shell script as root in a short-lived container with the volume.
-fn in_volume(volume: &str, image: &str, script: &str, arg: &str) -> Result<String, String> {
-    run(&["run", "--rm", "--user", "root", "--network", "none", "--entrypoint", "sh", "-v", &format!("{volume}:/cache"), image, "-c", script, "sh", arg])
+fn in_volume(volume: &str, image: &str, script: &str, arg: &str, limit: Option<Duration>) -> Result<String, String> {
+    run_within(&["run", "--rm", "--user", "root", "--network", "none", "--entrypoint", "sh", "-v", &format!("{volume}:/cache"), image, "-c", script, "sh", arg], limit)
 }
 
-/// Makes the target's volume ready for a runner with this image at this place. Call with `mounting()` held.
+/// Makes the target's volume ready for a runner with this image at this place. Call with `try_mounting()` held.
 pub fn prepare(scope: &str, image: &str, slot: u32) -> Result<String, String> {
-    let volume = volume_name(scope);
+    let (volume, limit) = (volume_name(scope), Some(PREPARE_LIMIT));
     let ready = records().get(&volume).is_some_and(|r| r.layout == LAYOUT && r.slots.contains_key(&slot));
-    if ready && run(&["volume", "inspect", &volume]).is_ok() {
+    if ready && run_within(&["volume", "inspect", &volume], limit).is_ok() {
         return Ok(volume);
     }
-    run(&["volume", "create", "--label", "runner-manager=1", "--label", &format!("runner-manager.scope={scope}"), &volume])?;
-    in_volume(&volume, image, &format!("umask 0; mkdir -p \"/cache/rust/$1\" || exit 1\n{MAKE_DIRS}"), &slot.to_string())?;
+    run_within(&["volume", "create", "--label", "runner-manager=1", "--label", &format!("runner-manager.scope={scope}"), &volume], limit)?;
+    in_volume(&volume, image, &format!("umask 0; mkdir -p \"/cache/rust/$1\" || exit 1\n{MAKE_DIRS}"), &slot.to_string(), limit)?;
     update(|m| {
         let r = m.entry(volume.clone()).or_insert_with(|| Record { seen: now(), ..Default::default() });
-        r.old |= (1..4).contains(&r.layout);
+        r.old |= (1..LAYOUT).contains(&r.layout);
         (r.scope, r.image, r.layout) = (scope.into(), image.into(), LAYOUT);
         r.slots.insert(slot, now());
     });
@@ -384,7 +419,7 @@ fn remove(volume: &str) -> Result<(), String> {
 fn tidy(cfg: &Config, volume: &str, r: &Record, script: &str, arg: &str) -> bool {
     let script = format!("{script}\n{MAKE_DIRS}\ndu -sk . | cut -f1");
     for image in helper_images(cfg, Some(&r.image)) {
-        if let Ok(o) = in_volume(volume, &image, &script, arg) {
+        if let Ok(o) = in_volume(volume, &image, &script, arg, None) {
             let kb: f64 = o.lines().last().and_then(|l| l.trim().parse().ok()).unwrap_or(0.0);
             let gone: Vec<u32> = o.lines().filter_map(|l| l.strip_prefix("gone rust/")?.parse().ok()).collect();
             update(|m| {
@@ -403,7 +438,7 @@ fn tidy(cfg: &Config, volume: &str, r: &Record, script: &str, arg: &str) -> bool
 /// Makes room until at most `limit_mb` are left. Only while no runner uses the volume.
 fn trim(cfg: &Config, volume: &str, r: &Record, limit_mb: i64) -> Result<(), String> {
     // the date of a folder does not say when somebody last used what is deeper in it
-    let dates: String = r.slots.iter().map(|(n, t)| format!("touch -c -d @{t} rust/{n} nx/{n}\n")).collect();
+    let dates: String = r.slots.iter().map(|(n, t)| format!("touch -c -d @{t} rust/{n} nx/{n} pnpm/{n} tools/{n}\n")).collect();
     let script = format!("cd /cache || exit 1\n{dates}{}", trim_script(ALL_FOLDERS));
     if tidy(cfg, volume, r, &script, &(limit_mb * 1024).to_string()) {
         return Ok(());
@@ -481,7 +516,7 @@ fn check(forced: bool) -> Result<bool, String> {
                 if idle && r.old {
                     let done = tidy(&cfg, v, &r, DROP_OLD, "");
                     update(|m| m.get_mut(v).map(|r| r.old = !done));
-                    (Ok(()), "gemeinsamer Rust-Build-Ordner von früher / Rust build folder shared by earlier versions".to_string())
+                    (Ok(()), "gemeinsame Ordner von früher (Rust-Build, pnpm, Werkzeuge) / folders shared by earlier versions (Rust build, pnpm, tools)".to_string())
                 } else if !stale.is_empty() {
                     (trim_places(&cfg, v, &r, &stale, -1), format!("Runner-Plätze / runner places {}, > {} Tage unbenutzt / days unused", list(&stale), cfg.cache.unused_days))
                 } else if too_big && !free.is_empty() {
@@ -607,12 +642,14 @@ mod tests {
         let e: BTreeMap<_, _> = env(false, 2).into_iter().collect();
         for (k, v) in [
             ("npm_config_cache", "/cache/npm"),
-            ("npm_config_store_dir", "/cache/pnpm-store"),
+            ("npm_config_store_dir", "/cache/pnpm/2"),
+            ("pnpm_config_store_dir", "/cache/pnpm/2"),
             ("YARN_CACHE_FOLDER", "/cache/yarn"),
             ("CARGO_HOME", "/cache/rust/2/home"),
             ("NX_CACHE_DIRECTORY", "/cache/nx/2/cache"),
             ("PIP_CACHE_DIR", "/cache/pip"),
-            ("RUNNER_TOOL_CACHE", "/cache/toolcache"),
+            ("RUNNER_TOOL_CACHE", "/cache/tools/2"),
+            ("AGENT_TOOLSDIRECTORY", "/cache/tools/2"),
             ("GOMODCACHE", "/cache/go-mod"),
             ("COMPOSER_CACHE_DIR", "/cache/composer"),
         ] {
@@ -689,7 +726,7 @@ mod tests {
         // making room at place 2 while place 1 works
         write("nx/2/x");
         let out = run_in(&d, &format!("{}\n{MAKE_DIRS}", trim_script(&folders_of(&[2, 7]))), "0");
-        assert_eq!(out.lines().collect::<Vec<_>>(), ["gone rust/2", "gone nx/2"]);
+        assert_eq!(out.lines().collect::<Vec<_>>(), ["gone rust/2", "gone nx/2", "gone pnpm/2", "gone tools/2"]);
         assert!(there("rust/1/target/debug/x") && there("cargo/registry/cache/i/a-1.0.crate") && !there("rust/2"));
         // enough is left: nothing goes
         assert_eq!(run_in(&d, &trim_script(&folders_of(&[1])), "999999"), "");
@@ -702,8 +739,11 @@ mod tests {
 
         // what earlier versions shared
         write("target/debug/y");
+        write("pnpm-store/v10/files/z");
+        write("toolcache/node/z");
         write("cargo/registry/src/i/z");
         run_in(&d, &format!("{DROP_OLD}\n{MAKE_DIRS}"), "");
+        assert!(!there("pnpm-store") && !there("toolcache") && there("pnpm/1") && there("tools/1"));
         assert!(!there("target/debug") && !there("cargo/registry/src") && there("target") && there("cargo/registry/cache/i/b.crate"));
         let _ = std::fs::remove_dir_all(&d);
     }

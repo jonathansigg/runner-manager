@@ -948,7 +948,7 @@ fn work() {
 }
 
 /// The user the base image runs as, "" = not set (root).
-fn image_user(image: &str) -> Result<String, String> {
+pub(crate) fn image_user(image: &str) -> Result<String, String> {
     let mut c = docker();
     c.args(["image", "inspect", "--format", "{{.Config.User}}", image]);
     let o = sys::run(c, None)?;

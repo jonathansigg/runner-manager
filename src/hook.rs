@@ -101,7 +101,7 @@ impl Inbox {
                 let text = |k: &str| v["workflow_job"][k].as_str().unwrap_or("").to_string();
                 let runner = text("runner_name");
                 if !runner.is_empty() && !self.taken.iter().any(|(r, _)| *r == runner) {
-                    self.taken.push_front((runner, crate::history::Job { name: text("name"), repo: repo.into(), url: text("html_url") }));
+                    self.taken.push_front((runner, crate::history::Job { name: text("name"), repo: repo.into(), url: text("html_url"), workflow: text("workflow_name") }));
                     self.taken.truncate(MAX_GONE);
                 }
                 self.jobs.retain(|j| j.id != id);
