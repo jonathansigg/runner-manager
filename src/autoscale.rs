@@ -13,6 +13,7 @@ use crate::gh_login;
 use crate::history::{self, store, Entry, Job, Outcome};
 use crate::profiles::{self, Profile, Recipe};
 use crate::caches::{self, CacheConfig};
+use crate::load::{self, AutoMax};
 use crate::tunnel::{self, WebhookConfig};
 use crate::{hook, joblog, redact, sys, watch, work};
 use serde::{Deserialize, Serialize};
@@ -156,6 +157,8 @@ pub struct Config {
     pub labels: String,
     /// The most runner containers at the same time, over all scopes.
     pub max_runners: u32,
+    /// Instead of that number: as many as the host can carry (load.rs).
+    pub auto_max: AutoMax,
     /// An idle runner is removed after this many seconds without a job.
     pub idle_timeout_secs: u64,
     /// Seconds between two looks at GitHub and Docker.
@@ -184,6 +187,7 @@ impl Default for Config {
             image: "myoung34/github-runner:latest".into(),
             labels: "docker".into(),
             max_runners: 3,
+            auto_max: AutoMax::default(),
             idle_timeout_secs: 300,
             poll_secs: 30,
             paused: false,
@@ -256,6 +260,10 @@ impl Config {
         check_image(&self.image)?;
         check_labels(&self.labels)?;
         check_max_runners(self.max_runners)?;
+        check_max_runners(self.auto_max.min).and(check_max_runners(self.auto_max.max)).map_err(|e| format!("Auto: {e}"))?;
+        if self.auto_max.min > self.auto_max.max {
+            return Err("Auto: Minimum über der Obergrenze / minimum above the ceiling".into());
+        }
         check_idle_timeout(self.idle_timeout_secs)?;
         for (path, s) in &self.scope_settings {
             s.validate().map_err(|e| format!("{path}: {e}"))?;
@@ -445,6 +453,12 @@ impl Config {
         }
     }
 
+    /// RM_MAX_RUNNERS: a number or "auto".
+    fn set_max(&mut self, v: &str) {
+        self.auto_max.enabled = v.eq_ignore_ascii_case("auto");
+        self.max_runners = v.parse().unwrap_or(self.max_runners);
+    }
+
     /// First start without a config file: values from the environment (docker-compose).
     /// RM_SCOPES is a comma list; `owner/repo` is a repository, a name without `/` an organization.
     pub fn from_env() -> Config {
@@ -462,8 +476,8 @@ impl Config {
         if let Some(v) = env("RM_LABELS") {
             c.labels = v;
         }
-        if let Some(n) = env("RM_MAX_RUNNERS").and_then(|v| v.parse().ok()) {
-            c.max_runners = n;
+        if let Some(v) = env("RM_MAX_RUNNERS") {
+            c.set_max(&v);
         }
         if let Some(n) = env("RM_IDLE_TIMEOUT").and_then(|v| v.parse().ok()) {
             c.idle_timeout_secs = n;
@@ -703,12 +717,13 @@ const OFFLINE: &str = "bei GitHub offline / offline at GitHub";
 const IDLE: &str = "Leerlauf / idle";
 const STALE: &str = "Einstellungen geändert / settings changed";
 const REPLACED: &str = "macht Platz für ein anderes Profil / makes room for another profile";
+const OVER: &str = "mehr als erlaubt / more than allowed";
 const BY_HAND: &str = "von Hand / by hand";
 
 /// What the history says about a removal.
 fn outcome(reason: &str, exit: Option<i32>) -> Outcome {
     match reason {
-        IDLE | STALE | REPLACED => Outcome::Idle,
+        IDLE | STALE | REPLACED | OVER => Outcome::Idle,
         NEVER_REGISTERED => Outcome::NeverRegistered,
         BY_HAND => Outcome::Manual,
         REGISTRATION_LOST | OFFLINE => Outcome::Error,
@@ -873,6 +888,13 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
     }
     spare.sort_by_key(|c| c.idle_for);
     let over = taken.saturating_sub(cfg.max_runners as usize);
+    // the maximum was lowered: idle ones go, those nobody waits for first; jobs run to their end
+    let mut idle: Vec<&Cont> = alive.iter().copied().filter(|c| c.idle_for.is_some() && c.free() && !c.held && !failed.contains(&c.scope)).collect();
+    idle.sort_by_key(|c| (spare.iter().any(|s| s.name == c.name), c.idle_for));
+    for c in idle.iter().rev().take(alive.len().saturating_sub(cfg.max_runners as usize)) {
+        actions.push(Action::Remove { name: c.name.clone(), reason: OVER });
+        spare.retain(|s| s.name != c.name);
+    }
     for j in &waiting {
         if failed.contains(&j.scope) || !cfg.enabled_for(&j.scope) {
             continue;
@@ -904,6 +926,18 @@ pub fn plan(cfg: &Config, conts: &[Cont], queued: &Queue, failed: &HashSet<Strin
         room -= 1;
     }
     actions
+}
+
+/// Whether jobs wait that would get a runner if more were allowed over all scopes: not those of a scope that
+/// is off or at its own maximum, or whose image is not there. `here`: the scopes of the runners there are.
+fn held_back(cfg: &Config, waiting: &[WaitJob], here: &[&str], unbuilt: &HashSet<Place>) -> bool {
+    let own = |s: &str| cfg.scope_settings.get(s).and_then(|s| s.max_runners).unwrap_or(MAX_RUNNERS_CEILING) as usize;
+    let could = |j: &&WaitJob| {
+        cfg.enabled_for(&j.scope)
+            && !unbuilt.contains(&(j.scope.clone(), j.profile.clone()))
+            && here.iter().filter(|s| **s == j.scope).count() < own(&j.scope)
+    };
+    waiting.iter().filter(could).count() > (cfg.max_runners as usize).saturating_sub(here.len())
 }
 
 // ---- shared state ------------------------------------------------------------------------
@@ -1111,6 +1145,7 @@ pub fn snapshot() -> Value {
         // why jobs with the host's Docker cannot mount their folders; "" = they can
         "work_error": work::root().err().unwrap_or(""),
         "errors": errors,
+        "auto": load::snapshot(&s.cfg.auto_max),
         "visibility": s.visibility,
         "profiles": profiles,
         "caches": caches,
@@ -2156,7 +2191,7 @@ fn look_at_visibility(cfg: &Config, mem: &mut Memory) -> BTreeMap<String, Visibi
 
 /// One look and its consequences.
 fn tick(mem: &mut Memory) {
-    let cfg = config();
+    let mut cfg = config();
     watch::doing("docker ps");
     let found = match list_containers() {
         Ok(f) => f,
@@ -2465,6 +2500,11 @@ fn tick(mem: &mut Memory) {
 
     // these wait without taking a place, too; their image is there, so nothing is built
     unbuilt.extend(paused);
+    let running = conts.iter().filter(|c| c.running).count();
+    let busy = conts.iter().filter(|c| c.running && c.state() == "busy").count();
+    if let Some(n) = load::limit(&cfg.auto_max, running, busy) {
+        cfg.max_runners = n;
+    }
     let actions = plan(&cfg, &conts, &queued, &failed, &unbuilt);
     let mut started: Vec<RunnerView> = Vec::new();
     let mut slots: HashMap<&str, Vec<u32>> = HashMap::new();
@@ -2545,6 +2585,8 @@ fn tick(mem: &mut Memory) {
         view.iter().filter(|v| v.scope == scope && v.profile == profile && matches!(v.state.as_str(), "starting" | "idle")).count()
     };
     let waiting = waiting_list(&cfg, &queued, supply);
+    let here = view.iter().filter(|v| !matches!(v.state.as_str(), "done" | "error")).map(|v| v.scope.as_str()).collect::<Vec<_>>();
+    load::demand(!cfg.paused && held_back(&cfg, &waiting, &here, &unbuilt));
     {
         // removed by hand while we were looking
         let h = store();
@@ -2588,6 +2630,7 @@ fn sweep(mem: &mut Memory) {
 /// Starts the background loop.
 pub fn start() {
     watch::start();
+    load::start();
     std::thread::spawn(|| {
         let mut mem = Memory::new();
         let mut budget = Budget::new(EVENT_LOOKS);
@@ -2881,6 +2924,57 @@ mod tests {
     fn busy_runners_are_never_removed() {
         let c = [cont("b", "o/a", true, Some((true, true)), None, 9999)];
         assert!(plan(&cfg(3), &c, &q(&[]), &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn a_lower_maximum_lets_idle_runners_go() {
+        let of = |n: &str, idle| cont(n, "o/a", true, Some((true, false)), Some(idle), 999);
+        let busy = |n: &str| cont(n, "o/a", true, Some((true, true)), None, 999);
+        let goes = |n: &str| Action::Remove { name: n.into(), reason: OVER };
+        let none = HashSet::new();
+        // not all have to: the longest idle first
+        let all = [busy("b"), of("i1", 5), of("i2", 20)];
+        assert_eq!(plan(&cfg(3), &all, &q(&[]), &none), []);
+        assert_eq!(plan(&cfg(2), &all, &q(&[]), &none), [goes("i2")]);
+        assert_eq!(plan(&cfg(1), &all, &q(&[("o/a", 9)]), &none), [goes("i2"), goes("i1")]);
+        // jobs run to their end, and nothing starts before there are fewer
+        assert_eq!(plan(&cfg(1), &[busy("b"), busy("c")], &q(&[("o/a", 9)]), &none), []);
+        // one is on its way out already
+        let half = [busy("b"), Cont { leaving: true, ..of("i1", 5) }, of("i2", 20)];
+        assert_eq!(plan(&cfg(2), &half, &q(&[]), &none), []);
+        // one nobody waits for goes before the one a job waits for
+        let two = [of("i1", 20), Cont { scope: "org".into(), ..of("i2", 5) }];
+        assert_eq!(plan(&cfg(1), &two, &q(&[("o/a", 1)]), &none), [goes("i2")]);
+    }
+
+    #[test]
+    fn only_the_limit_holds_jobs_back() {
+        let wait = |n: usize, scope: &str| vec![WaitJob { scope: scope.into(), profile: "base".into(), ..Default::default() }; n];
+        let none = HashSet::new();
+        assert!(held_back(&cfg(2), &wait(1, "o/a"), &["o/a", "org"], &none));
+        // there is room, or nobody waits
+        assert!(!held_back(&cfg(3), &wait(1, "o/a"), &["o/a", "org"], &none));
+        assert!(!held_back(&cfg(2), &[], &["o/a", "org"], &none));
+        // the target's own maximum, a target that is off, an image that is not there
+        let own = with(2, "o/a", ScopeSettings { max_runners: Some(1), ..Default::default() });
+        assert!(!held_back(&own, &wait(5, "o/a"), &["o/a", "org"], &none));
+        assert!(held_back(&own, &wait(1, "org"), &["o/a", "org"], &none));
+        let off = with(2, "o/a", ScopeSettings { enabled: false, ..Default::default() });
+        assert!(!held_back(&off, &wait(5, "o/a"), &["org", "org"], &none));
+        assert!(!held_back(&cfg(2), &wait(5, "o/a"), &["org", "org"], &[("o/a".to_string(), "base".to_string())].into()));
+    }
+
+    #[test]
+    fn the_maximum_is_a_number_or_auto() {
+        let set = |v: &str| {
+            let mut c = Config::default();
+            c.set_max(v);
+            (c.auto_max.enabled, c.max_runners)
+        };
+        assert_eq!((set("7"), set("auto"), set("AUTO"), set("x")), ((false, 7), (true, 3), (true, 3), (false, 3)));
+        let auto = |min, max| Config { auto_max: AutoMax { enabled: true, min, max }, ..Config::default() }.validate();
+        assert!(auto(1, 8).is_ok() && auto(4, 4).is_ok());
+        assert!(auto(0, 8).is_err() && auto(5, 4).is_err() && auto(1, 65).is_err());
     }
 
     /// Every reason to remove a running container, against every sign of a job.
@@ -3265,7 +3359,7 @@ mod tests {
         assert!(bad(ScopeSettings { image: Some("".into()), ..Default::default() }));
         // a file from before, and a partial entry
         let old: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"max_runners":5}"#).unwrap();
-        assert_eq!((old.max_runners, old.scope_settings.len()), (5, 0));
+        assert_eq!((old.max_runners, old.auto_max.enabled, old.scope_settings.len()), (5, false, 0));
         let mut c: Config = serde_json::from_str(r#"{"scopes":[{"kind":"repo","path":"o/a"}],"scope_settings":{"o/a":{"max_runners":1},"gone/x":{}}}"#).unwrap();
         assert_eq!(c.scope_settings["o/a"], ScopeSettings { max_runners: Some(1), ..Default::default() });
         c.drop_unknown_scopes();

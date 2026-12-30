@@ -55,7 +55,7 @@ cd "$DIR"
 if [ ! -f .env ]; then
   printf 'Passwort für die Web-Oberfläche (Benutzer: admin), leer = kein Login, unsichtbar: '
   read -rs RM_PASSWORD </dev/tty; echo
-  printf 'Maximale Runner [3]: '; read -r MAXR </dev/tty
+  printf 'Maximale Runner, Zahl oder auto [3]: '; read -r MAXR </dev/tty
   printf 'Leerlauf-Timeout in Sekunden [300]: '; read -r IDLE </dev/tty
   umask 077
   { echo "RM_PASSWORD=$RM_PASSWORD"; echo "RM_MAX_RUNNERS=${MAXR:-3}"; echo "RM_IDLE_TIMEOUT=${IDLE:-300}"; } > .env

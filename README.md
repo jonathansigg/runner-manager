@@ -54,8 +54,9 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   ephemeral containers (one job each), never more than **max runners** in total. A runner that stays idle
   for the **idle timeout** is deregistered and removed; one with a job is never touched (see [below](#when-a-runner-is-removed)). Scale to zero.
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
-  Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it.
-- **Web UI** – runners, waiting jobs, events, pause/resume, and all settings (targets, maximum, idle timeout,
+  Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it. Or let the manager choose it
+  by the load of the server: *Auto*, see [below](#auto-as-many-runners-as-the-server-can-carry).
+- **Web UI** – one rack per target with a row per runner, waiting jobs behind their number, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
 - **Console and history** – each runner shows its state (starting, idle, busy, done, error, being removed), job, CPU and memory. A
   click opens the log of its job like GitHub shows it: steps with result and duration, the running one open, groups to fold, colours,
@@ -188,6 +189,25 @@ header): it asks for an optional password, the maximum and the idle timeout, wri
 new code, `--uninstall` removes it. (A `.upk` for *Manual install* needs a UGREEN developer signature, so it is not offered.) `cargo build --release --no-default-features` builds the server binary
 without the desktop window (the web UI's host port is `RM_PORT` in `.env`, default 8080; the script picks a free one); the default build has both, `--serve` picks the server.
 
+### Auto: as many runners as the server can carry
+
+*Settings → Maximum runners in total → Auto*, or `RM_MAX_RUNNERS=auto` for the first start. You set a minimum (default 1) and a
+ceiling (default 8); the limit in between moves by one runner at a time. The header shows it with the reason, e.g. "Auto: 5 of max 8, CPU 43 %, no more needed".
+The maximum of a target still counts below it.
+
+The manager reads the host's `/proc/stat`, `/proc/loadavg` and `/proc/meminfo` every 5 seconds (a container sees the host's values there) and
+decides every 30 seconds with the mean of that time:
+
+| | When |
+|---|---|
+| One more | jobs wait that only the limit holds back, CPU below 60 %, at least 20 % (or 4 GB) of the memory available, load average at most 1.5 per core, and 60 seconds since the last change, 5 minutes if that was a step down |
+| One less | CPU above 85 %, or less than 10 % (or 1 GB) of the memory available, for 60 seconds, and 60 seconds since the last change |
+| No change | anything in between |
+
+A lower limit never ends a job: it takes effect when idle runners go and when the next job ends. After a start of the manager the limit begins at
+half the number of cores, or at the number of runners that are there. The thresholds are constants at the top of `src/load.rs`. Without a readable `/proc` the limit
+stays where it began.
+
 ### When a runner is removed
 
 The manager removes a runner by itself only if it is certain that it has no job. All of this must be true:
@@ -197,6 +217,8 @@ The manager removes a runner by itself only if it is certain that it has no job.
 - no job process (`Runner.Worker`) runs in the container (`docker top`). If Docker does not answer, the runner stays;
 - it was not seen with a job in the last 2 minutes;
 - both are still true right before the removal, and GitHub accepts the deregistration (it refuses for a runner with a job).
+
+A lower maximum works the same way: idle runners beyond it go at once, those with a job finish it, and nothing new starts until there are fewer.
 
 Only *Stop* in the web UI ends a runner with a job, after a question. Removals happen in the background and are repeated until they succeed;
 until then the runner shows *being removed* and keeps its place. **Events** has a line for each one with reason, state at GitHub, exit code

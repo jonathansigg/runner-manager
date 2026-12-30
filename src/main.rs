@@ -26,6 +26,7 @@ mod autoscale;
 mod caches;
 mod cleanup;
 mod cloudflare;
+mod load;
 mod profiles;
 mod probe;
 mod profile_import;

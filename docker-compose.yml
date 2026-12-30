@@ -16,7 +16,7 @@ services:
       RM_PASSWORD: ${RM_PASSWORD:-}          # empty = no login (trusted LAN only)
       # first start only (afterwards the web UI's settings in /data win):
       RM_SCOPES: ${RM_SCOPES:-}              # optional: owner/repo or org name, comma separated
-      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once
+      RM_MAX_RUNNERS: ${RM_MAX_RUNNERS:-3}   # most runner containers at once, or "auto": by the load of the host
       RM_IDLE_TIMEOUT: ${RM_IDLE_TIMEOUT:-300}
       RM_HOST_WORK: ${RM_HOST_WORK:-/opt/runner-manager/work}
     volumes:

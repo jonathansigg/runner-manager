@@ -8,64 +8,35 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#0a1722" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#d9e6ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1518" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)">
 <style>
-@property --z{syntax:"<length>";inherits:true;initial-value:0px}
-@property --gl{syntax:"<length>";inherits:true;initial-value:0px}
-@property --led{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --shell1{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --shell2{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --shell3{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --bay{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --wall1{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --wall2{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --floor1{syntax:"<color>";inherits:true;initial-value:transparent}
-@property --floor2{syntax:"<color>";inherits:true;initial-value:transparent}
 :root{
   color-scheme:dark;
-  --base:#0a1722;--glow1:rgba(62,112,224,.42);--glow2:rgba(24,150,168,.34);--glow3:rgba(40,176,128,.26);
-  --fg:#eaf4f7;--dim:#9bb5c1;
-  --glass:rgba(31,60,80,.46);--glass2:rgba(56,96,120,.30);--solid:#14293a;
-  --edge:rgba(190,228,242,.17);--lip:rgba(225,246,255,.24);--line:rgba(170,210,226,.14);
-  --well:rgba(4,14,22,.42);--wellline:rgba(160,205,224,.18);
-  --shade:rgba(1,8,14,.52);--key:#234357;--keylow:#0d2230;
-  --blue:#7aa8ff;--teal:#45c6d2;--green:#4fd6a0;--amber:#f5bd5c;--red:#ff8f88;
-  --fa:#2f66d6;--fb:#0f7f90;--flow:#0b4a68;
-  --thumb:rgba(140,196,216,.38);--thumbh:rgba(140,206,226,.65);
-  --shell1:#33515f;--shell2:#1d3442;--shell3:#0f212c;--bay:#050d13;--rim:var(--lip);--foot:#9fc0cd;
-  --wall1:#12293a;--wall2:#17374a;--floor1:#0d2331;--floor2:#0a1a26;
-  --display:ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Inter Display",Inter,system-ui,sans-serif;
-  --text:"Segoe UI Variable Text",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --base:#0f1518;--glass:#161e22;--glass2:#202a2f;--solid:#141b1f;--well:#0c1114;--key:#253138;
+  --fg:#e4ebee;--dim:#94a5ad;--edge:#2a363c;--line:#232e33;--wellline:#33424a;--shade:rgba(0,0,0,.45);
+  --accent:#2f6fd0;--blue:#82adff;--teal:#4cc3cf;--green:#4fce9a;--amber:#f2a93b;--red:#ff8a83;
+  --thumb:#3b4a52;--thumbh:#566872;
+  --display:Inter,"Segoe UI Variable Display",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --text:Inter,"Segoe UI Variable Text",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
-  --spring:cubic-bezier(.2,1.1,.3,1);
 }
 @media(prefers-color-scheme:light){:root{
   color-scheme:light;
-  --base:#d9e6ee;--glow1:rgba(96,146,245,.42);--glow2:rgba(64,190,205,.36);--glow3:rgba(80,206,160,.32);
-  --fg:#0f2c3b;--dim:#456170;
-  --glass:rgba(255,255,255,.60);--glass2:rgba(255,255,255,.62);--solid:#f6fafc;
-  --edge:rgba(255,255,255,.85);--lip:#fff;--line:rgba(20,66,90,.13);
-  --well:rgba(255,255,255,.72);--wellline:rgba(20,66,90,.24);
-  --shade:rgba(28,70,96,.22);--key:#fbfdfe;--keylow:#b3c8d4;
-  --blue:#2559c4;--teal:#0b7584;--green:#0f7550;--amber:#8f5300;--red:#bb2f2f;
-  --thumb:rgba(28,84,110,.32);--thumbh:rgba(28,84,110,.55);
-  --shell1:#f4fafc;--shell2:#c3d6e0;--shell3:#9db7c5;--bay:#1c2a33;--foot:#3f5b69;
-  --wall1:#e9f2f6;--wall2:#dbe8ee;--floor1:#c2d4dd;--floor2:#d3e1e8;
+  --base:#eef1f3;--glass:#fff;--glass2:#edf1f3;--solid:#fff;--well:#f5f7f8;--key:#e6ebee;
+  --fg:#16232a;--dim:#55666f;--edge:#d3dbdf;--line:#e2e7ea;--wellline:#c0cbd1;--shade:rgba(20,40,52,.18);
+  --accent:#2559c4;--blue:#2559c4;--teal:#0b7584;--green:#0f7550;--amber:#935400;--red:#bb2f2f;
+  --thumb:#b9c5cb;--thumbh:#8fa0a9;
 }}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html{background:var(--base)}
-body{margin:0;color:var(--fg);font:15px/1.5 var(--text);min-height:100vh;-webkit-text-size-adjust:100%}
-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
-  radial-gradient(56vmax 46vmax at 6% -6%,var(--glow1),transparent 70%),
-  radial-gradient(52vmax 48vmax at 96% 12%,var(--glow2),transparent 70%),
-  radial-gradient(60vmax 44vmax at 58% 108%,var(--glow3),transparent 70%),var(--base)}
+body{margin:0;color:var(--fg);font:14px/1.5 var(--text);min-height:100vh;-webkit-text-size-adjust:100%}
 h1,h2,h3,p{margin:0}
-h1,h2,h3{font-family:var(--display);line-height:1.2;text-wrap:balance}
+h1,h2,h3{font-family:var(--display);line-height:1.25;text-wrap:balance}
 button,input,textarea{font:inherit;color:inherit}
-svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-:focus-visible{outline:2.5px solid var(--teal);outline-offset:2px}
+svg.i{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 
 /* scrollbars: own look everywhere, the thin standard ones where ::-webkit-scrollbar is unknown */
 ::-webkit-scrollbar{width:10px;height:10px}
@@ -75,275 +46,119 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--thumb) transparent}}
 .scroll{overflow:auto;overscroll-behavior:contain}
 
-main{max-width:1860px;margin:0 auto;padding:0 max(18px,env(safe-area-inset-left)) 18px;display:grid;gap:18px;--top:80px}
-
-/* glass and depth */
-.panel{position:relative;background:linear-gradient(160deg,var(--glass2),transparent 46%),var(--glass);border:1px solid var(--edge);border-radius:24px;
-  box-shadow:inset 0 1px 0 var(--lip),0 2px 4px var(--shade),0 28px 48px -26px var(--shade);-webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3);padding:22px;min-width:0}
-.panel>header{display:flex;align-items:baseline;gap:6px 14px;flex-wrap:wrap;margin-bottom:14px}
-h2{font-size:20px;font-weight:650;letter-spacing:-.01em}
+main{max-width:1860px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left)) 24px}
+.panel{background:var(--glass);border:1px solid var(--edge);border-radius:10px;padding:20px;min-width:0}
+h2{font-size:17px;font-weight:650}
 .dim{color:var(--dim)}.small{font-size:13px}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:0;border-radius:12px;cursor:pointer;font-weight:600;font-size:14px;white-space:nowrap;text-decoration:none;color:var(--fg);
-  background:linear-gradient(180deg,var(--lip),transparent 60%) padding-box,var(--key);background-blend-mode:soft-light;box-shadow:inset 0 1px 0 var(--lip),0 3px 0 var(--keylow),0 8px 14px -6px var(--shade);transition:transform .13s,box-shadow .13s,filter .13s}
-.btn:hover{filter:brightness(1.07);transform:translateY(-1px);box-shadow:inset 0 1px 0 var(--lip),0 4px 0 var(--keylow),0 13px 18px -7px var(--shade)}
-.btn:active{transform:translateY(3px);box-shadow:inset 0 1px 0 var(--lip),0 0 0 var(--keylow),0 2px 4px var(--shade)}
-.btn:disabled{opacity:.55;cursor:default;transform:none;filter:none}
-.btn.prime{color:#fff;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 3px 0 var(--flow),0 12px 20px -8px var(--fa)}
-.btn.prime:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 4px 0 var(--flow),0 16px 24px -8px var(--fa)}
-.btn.prime:active{box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 0 var(--flow)}
-.btn.big{min-height:50px;padding:0 22px;font-size:16px;border-radius:15px}
-.btn.danger{color:#fff;background:linear-gradient(100deg,#c83c3c,#a92a4a);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #6d1a2c,0 10px 18px -8px #a92a4a}
-.quiet{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 11px;border:0;border-radius:10px;background:transparent;color:var(--dim);cursor:pointer;white-space:nowrap;font-weight:550;font-size:14px;transition:background .15s,color .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 14px;border:1px solid var(--edge);border-radius:7px;cursor:pointer;font-weight:600;font-size:14px;white-space:nowrap;text-decoration:none;color:var(--fg);background:var(--key)}
+.btn:hover{border-color:var(--wellline);filter:brightness(1.08)}
+.btn:disabled{opacity:.55;cursor:default;filter:none}
+.btn.prime{color:#fff;background:var(--accent);border-color:transparent}
+.btn.big{min-height:42px;padding:0 18px;font-size:15px}
+.btn.danger{color:#fff;background:#b93434;border-color:transparent}
+.quiet{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:var(--dim);cursor:pointer;white-space:nowrap;font-weight:550;font-size:14px}
 .quiet:hover{background:var(--glass2);color:var(--fg)}
 .quiet.bad:hover{color:var(--red)}
 .spin svg{animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-.pill{display:inline-flex;align-items:center;gap:7px;min-height:26px;padding:0 11px 0 9px;border-radius:99px;font-size:13px;font-weight:550;background:var(--glass2);border:1px solid var(--line);color:var(--c,var(--dim));white-space:nowrap}
-.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor}
-.pill.plain{padding:0 10px;font-weight:500}.pill.plain::before{display:none}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0 9px 0 8px;border-radius:99px;font-size:12.5px;font-weight:550;border:1px solid var(--edge);color:var(--c,var(--dim));white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.plain{padding:0 9px;font-weight:500}.pill.plain::before{display:none}
 .ok,.idle,.done{--c:var(--green)}.bad,.error{--c:var(--red)}.warn,.starting,.busy{--c:var(--amber)}.run{--c:var(--blue)}
 
-input:not([type=checkbox]),textarea{width:100%;background:var(--well);border:1px solid var(--wellline);border-radius:12px;padding:9px 12px;min-height:42px;box-shadow:inset 0 2px 5px -1px var(--shade);transition:border-color .15s}
+input:not([type=checkbox]),textarea{width:100%;background:var(--well);border:1px solid var(--wellline);border-radius:7px;padding:7px 11px;min-height:38px}
 input::placeholder{text-overflow:ellipsis}input::placeholder,textarea::placeholder{color:var(--dim);opacity:.85}
-input:not([type=checkbox]):focus,textarea:focus{outline:2.5px solid var(--teal);outline-offset:0;border-color:transparent}
+input:not([type=checkbox]):focus,textarea:focus{outline:2px solid var(--teal);outline-offset:0;border-color:transparent}
 textarea{min-height:88px;resize:vertical;font:13px/1.55 var(--mono);display:block}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}input[type=number]::-webkit-inner-spin-button{display:none}
 input[type=search]::-webkit-search-cancel-button{display:none}
-input[type=checkbox]{appearance:none;-webkit-appearance:none;margin:0;flex:none;width:22px;height:22px;border-radius:7px;background:var(--well);border:1px solid var(--wellline);box-shadow:inset 0 2px 4px -1px var(--shade);cursor:pointer;display:grid;place-items:center;transition:background .15s}
-input[type=checkbox]::after{content:"";width:11px;height:6px;border:solid #fff;border-width:0 0 2.4px 2.4px;transform:translateY(-1.5px) rotate(-45deg) scale(0);transition:transform .18s var(--spring)}
-input[type=checkbox]:checked{background:linear-gradient(135deg,var(--fa),var(--fb));border-color:transparent;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 2px 0 var(--flow)}
-input[type=checkbox]:checked::after{transform:translateY(-1.5px) rotate(-45deg) scale(1)}
-input[type=checkbox].switch{width:48px;height:28px;border-radius:99px;place-items:center start;padding:0 3px}
-input[type=checkbox].switch::after{width:20px;height:20px;border:0;border-radius:50%;background:linear-gradient(180deg,#fff,#cfdde4);box-shadow:0 2px 4px rgba(0,16,28,.5);transform:none;transition:transform .22s var(--spring)}
-input[type=checkbox].switch:checked{background:linear-gradient(100deg,#1c8f9b,#24a679);box-shadow:inset 0 2px 5px -1px rgba(0,40,40,.6)}
-input[type=checkbox].switch:checked::after{transform:translateX(20px)}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;margin:0;flex:none;width:20px;height:20px;border-radius:5px;background:var(--well);border:1px solid var(--wellline);cursor:pointer;display:grid;place-items:center}
+input[type=checkbox]::after{content:"";width:10px;height:5px;border:solid #fff;border-width:0 0 2.2px 2.2px;transform:translateY(-1.5px) rotate(-45deg);opacity:0}
+input[type=checkbox]:checked{background:var(--accent);border-color:transparent}
+input[type=checkbox]:checked::after{opacity:1}
+input[type=checkbox].switch{width:40px;height:23px;border-radius:99px;place-items:center start;padding:0 2px}
+input[type=checkbox].switch::after{width:17px;height:17px;border:0;border-radius:50%;background:var(--dim);opacity:1;transform:none;transition:transform .15s}
+input[type=checkbox].switch:checked{background:#1d8a63}
+input[type=checkbox].switch:checked::after{background:#fff;transform:translateX(17px)}
 input:disabled{opacity:.55;cursor:default}
 
 .msg{font-size:14px;color:var(--c);overflow-wrap:anywhere;white-space:pre-line}.msg:empty{display:none}
 
-/* top bar */
-.top{min-width:0;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:0 -18px -10px;padding:12px 22px;transition:background .2s,box-shadow .2s}
-.top.stuck{background:color-mix(in srgb,var(--base) 78%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);box-shadow:0 1px 0 var(--line),0 14px 24px -18px var(--shade)}
-/* the menu: what used to stand below the racks opens from here */
-.menu{display:flex;gap:2px;padding:4px;border-radius:15px;background:var(--glass);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 8px 14px -10px var(--shade);overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;max-width:100%}.menu::-webkit-scrollbar{display:none}
-.menu button{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border:0;border-radius:11px;background:none;color:var(--dim);font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
-.menu button:hover{background:var(--glass2);color:var(--fg)}.menu button:active{background:var(--well)}
+/* top bar: name, windows, how GitHub and Docker are, pause */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;margin:0 -16px;padding:7px 16px;background:var(--base)}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap;font:650 15px/1 var(--display)}
+.brand img{width:24px;height:24px}
+.menu{display:flex;min-width:0;margin-right:auto;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}.menu::-webkit-scrollbar{display:none}
+.menu button{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--dim);font-weight:550;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.menu button:hover{background:var(--glass2);color:var(--fg)}
+.menu svg{display:none}
 .menu .n{display:flex;gap:3px}.menu .n:empty{display:none}
-.menu em{min-width:20px;height:20px;padding:0 6px;display:grid;place-items:center;border-radius:99px;font:650 11.5px/1 var(--text);font-variant-numeric:tabular-nums;color:var(--c);background:color-mix(in srgb,var(--c) 19%,transparent)}
-.top>.menu{order:1;min-width:0}.top>.pills{order:2}.top>#b_logout{order:3;width:40px;padding:0;margin-left:-6px}
-@media(max-width:1640px) and (min-width:1400px){.top{column-gap:10px}.top .brand{font-size:17px;gap:9px}.menu button{padding:0 8px;gap:6px;font-size:13.5px}.top .pills{gap:5px}.top .pill{padding:0 9px;font-size:12.5px}}
-@media(max-width:1399px){.top>.menu{order:4;width:100%}.menu button{flex:1 0 auto;justify-content:center}}
-@media(max-width:960px) and (min-width:701px){.menu button{padding:0 8px}.menu svg{display:none}}
-.brand{display:flex;align-items:center;gap:12px;margin-right:auto;white-space:nowrap;font:650 19px/1 var(--display);letter-spacing:-.01em}
-.brand img{width:40px;height:40px;filter:drop-shadow(0 6px 8px var(--shade))}
-.pills{display:flex;gap:8px;flex-wrap:wrap}
+.menu em{min-width:17px;height:17px;padding:0 5px;display:grid;place-items:center;border-radius:99px;font:650 11px/1 var(--text);font-variant-numeric:tabular-nums;color:var(--c);background:color-mix(in srgb,var(--c) 17%,transparent)}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+#b_pause{min-height:30px;padding:0 11px;font-size:13px}#b_pause svg{width:15px;height:15px}
+#b_pause[aria-pressed=true]{color:#1d1200;background:#f2a93b;border-color:transparent}
+#b_logout{width:32px;min-height:30px;padding:0;margin-left:-6px}
+@media(max-width:1239px){.top>.menu{order:9;width:100%;margin:0 -9px}.top>.pills{margin-left:auto}}
 
-/* ---- stage: the rack in its room, status and waiting list beside it ---- */
-.hero{--rise:0px;--rows:4;--sh:clamp(620px + var(--rise),calc(100svh - var(--top) - 28px),1180px);
-  /* what name plates, feet and margins leave, shared by the bays of the tallest rack */
-  --uh:clamp(46px,calc((var(--sh) - 215px - var(--rise))/var(--rows) - 4px),104px);display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,20vw,340px);grid-template-areas:"room say" "room line";grid-template-rows:auto minmax(0,1fr);height:var(--sh);gap:18px 22px}
-.out .hero{grid-template-columns:minmax(0,1fr) 440px;grid-template-areas:"room say";grid-template-rows:minmax(0,1fr)}
-.say{grid-area:say;padding:12px 4px 0}
-.say h1{font-size:clamp(27px,2.5vw,34px);font-weight:680;letter-spacing:-.024em;line-height:1.12}
-.say>.dim{margin-top:8px}
-.acts{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+/* one line about everything: places, waiting jobs, last look */
+.status{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:40px;padding:2px 0 8px}
+.status>button{min-height:30px;font-size:13.5px}
+#b_slots{gap:8px;margin-left:-9px;font-variant-numeric:tabular-nums;white-space:normal;text-align:left;justify-content:flex-start}
+#auto:empty{display:none}#b_slots b{flex:none;font-weight:650;color:var(--fg)}#b_slots.full b{color:var(--amber)}
+#b_line{border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);color:var(--amber);font-weight:600;font-variant-numeric:tabular-nums}#b_line:hover{color:var(--amber)}
+.status .checked{display:flex;align-items:center;gap:2px;margin-left:auto}#b_refresh{width:32px;padding:0}
+#errors{display:grid;gap:4px;margin-bottom:10px}#errors:empty{display:none}
 
-/* waiting list */
-#line{grid-area:line;display:flex;flex-direction:column;min-height:0;padding:18px 18px 12px}
-#line>header{margin-bottom:6px}
-.queue{flex:0 1 auto;min-height:0;list-style:none;margin:0 -10px 0 0;padding:0 10px 0 0}
-.queue li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:9px 0;border-top:1px solid var(--line);animation:slip .4s ease-out}
-.queue li:first-child{border-top:0}
-@keyframes slip{from{opacity:0;transform:translateX(-16px)}}
-.queue b{min-width:32px;height:32px;padding:0 7px;border-radius:10px;display:grid;place-items:center;font:650 15px/1 var(--display);font-variant-numeric:tabular-nums;color:var(--amber);background:var(--glass2);box-shadow:inset 0 1px 0 var(--lip),0 3px 8px -3px var(--shade)}
-.queue div{min-width:0}.queue div>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.queue a,.queue div span{font-size:14.5px;font-weight:600;color:var(--fg);text-decoration:none}.queue a:hover{text-decoration:underline}
-.queue time{font-size:14px;font-variant-numeric:tabular-nums;color:var(--dim)}
+/* waiting list, folded away behind its number */
+#line{margin-bottom:12px;padding:4px 12px}
+.queue{list-style:none;margin:0;padding:0;max-height:min(300px,42vh);display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:0 24px}
+.queue li{display:flex;align-items:center;gap:8px;min-width:0;height:27px;font-size:13px}
+.queue b{flex:none;min-width:18px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;color:var(--amber)}
+.queue div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queue a,.queue div span{font-weight:550;color:var(--fg);text-decoration:none}.queue a:hover{text-decoration:underline}.queue small{margin-left:7px;font-size:12px}
+.queue time{flex:none;font-variant-numeric:tabular-nums;color:var(--dim)}
 
-.room{color:var(--fg);grid-area:room;position:relative;isolation:isolate;min-width:0;border-radius:28px;overflow:hidden;border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 28px 48px -26px var(--shade);--px:0;--py:0;--side:204px;
-  background:linear-gradient(180deg,var(--wall1),var(--wall2) calc(100% - 84px),var(--floor1) calc(100% - 84px),var(--floor2));
-  transition:--shell1 .7s,--shell2 .7s,--shell3 .7s,--bay .7s,--wall1 .7s,--wall2 .7s,--floor1 .7s,--floor2 .7s,--fg .7s,--dim .7s}
-/* parallax: --px and --py run from -1 to 1 with pointer and scrolling, every layer moves its own few pixels */
-.wall{position:absolute;z-index:-2;inset:-30px -40px 84px;pointer-events:none;translate:calc(var(--px)*-16px - var(--sx,0px)) calc(var(--py)*-10px);transition:opacity .7s;
-  background:radial-gradient(44% 60% at 42% 46%,var(--glow2),transparent),repeating-linear-gradient(90deg,transparent 0 158px,var(--line) 158px 160px),linear-gradient(180deg,transparent 33%,var(--line) 33% calc(33% + 2px),transparent calc(33% + 2px) 70%,var(--line) 70% calc(70% + 2px),transparent calc(70% + 2px));right:-400px}
-.rail{position:absolute;z-index:-1;left:-20px;right:calc(var(--side) - 6px);bottom:112px;height:16px;border-radius:0 5px 5px 0;background:linear-gradient(180deg,var(--shell1),var(--shell2) 50%,var(--shell3));box-shadow:inset 0 1px 0 var(--rim),0 5px 8px -2px var(--shade)}
-.rail i{position:absolute;inset:7px 10px 7px 0;border-radius:9px;background:#4fd6a0;box-shadow:0 0 9px #4fd6a0;transition:background .3s,box-shadow .3s}
-.hud{position:absolute;z-index:6;left:22px;right:22px;top:16px;display:flex;align-items:center;gap:8px}
-.hud .quiet{width:34px;min-height:34px;padding:0;margin-right:6px;flex:none}
-.lcd{flex:none;padding:0 13px;height:34px;display:flex;align-items:center;gap:10px;border-radius:8px;font:600 14px/1 var(--mono);letter-spacing:-.02em;white-space:nowrap;color:#8fe9e2;background:#06131b;box-shadow:inset 0 1px 5px #000,0 1px 0 var(--rim);text-shadow:0 0 8px rgba(90,220,215,.6);transition:color .3s,text-shadow .3s}
-.lcd.full{color:#ffc46b;text-shadow:0 0 8px rgba(255,170,60,.6)}
-.lamp{flex:none;width:8px;height:8px;border-radius:50%;background:#4fd6a0;box-shadow:0 0 10px #4fd6a0,inset 0 1px 1px rgba(255,255,255,.6);transition:background .3s,box-shadow .3s}
-.racks{position:absolute;inset:0 var(--side) 0 0;display:flex;align-items:flex-end;gap:20px;padding:0 18px 46px 26px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:26px;
-  --l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent)}
-:is(.racks,.rtabs).more-l{--l:44px}:is(.racks,.rtabs).more-r{--r:44px}
-.racks>:first-child{margin-left:auto}.racks>:last-child{margin-right:auto}
-
-/* one tab per target: its light, its name, runners of bays */
-.rtabs{position:relative;display:flex;gap:6px;min-width:0;flex:1;--l:0px;--r:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--l),#000 calc(100% - var(--r)),transparent);overflow-x:auto;scrollbar-width:none;padding:4px;margin:-4px 0;overscroll-behavior-x:contain}.rtabs::-webkit-scrollbar{display:none}
-.rtab{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 11px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--dim);font-size:13.5px;font-weight:600;cursor:pointer;max-width:230px;--led:#6d8390;transition:background .2s,color .2s,border-color .2s,box-shadow .2s}
-.rtab.busy{--led:#ff9d2e}.rtab.idle{--led:#3ddf9b}.rtab.error{--led:#ff5b54}
-.rtab i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--led)}
-.rtab:is(.busy,.idle,.error) i{box-shadow:0 0 9px 1px var(--led)}.rtab.busy i{animation:pulse 1.5s ease-in-out infinite}
-.rtab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rtab small{flex:none;min-width:30px;padding:0 6px;height:22px;display:grid;place-items:center;border-radius:7px;font:600 11.5px/1 var(--mono);background:var(--well);color:inherit}
-.rtab.live{color:var(--fg);border-color:color-mix(in srgb,var(--led) 55%,transparent);background:color-mix(in srgb,var(--led) 13%,var(--glass))}
-.rtab:hover{color:var(--fg);background:var(--glass2)}
-.rtab[aria-current=true]{color:#fff;border-color:transparent;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 5px 10px -5px var(--shade)}
-.rtab[aria-current=true] small{background:rgba(0,18,32,.34)}
-
-.off .rtabs{--fg:#eaf4f7;--dim:#9db4bf;--line:rgba(190,226,240,.16);--glass:rgba(190,226,240,.07);--glass2:rgba(190,226,240,.14);--well:rgba(0,0,0,.42)}
-
-/* a target is a stack: its racks stand behind each other. --d is the depth, the values after it follow from it */
-.stack{position:relative;flex:1 0 calc(246px + var(--wide,0px));max-width:calc(400px + var(--wide,0px));padding-right:var(--wide,0px);display:grid;align-items:end;scroll-snap-align:start}
-.stack.fresh{animation:rise .5s ease-out backwards}
-.stack.moving{z-index:5}.stack:has(.arrive,.out){z-index:4}
-@keyframes rise{from{opacity:0;transform:translateY(26px)}}
-.rack{--d:0;--dx:0px;--dy:0px;--ds:1;grid-area:1/1;min-width:0;position:relative;z-index:calc(9 - var(--d));isolation:isolate;transform-origin:100% 0;transform:translate(var(--dx),var(--dy)) scale(var(--ds));translate:calc(var(--px)*var(--d)*-6px) calc(var(--py)*var(--d)*-4px);transition:transform .6s cubic-bezier(.3,.8,.3,1),filter .6s,opacity .3s}
-.rack.back{filter:blur(.6px)}.rack.far{visibility:hidden;opacity:0}
-.raise{position:absolute;z-index:6;inset:0 0 9px;border:0;padding:0;border-radius:9px;background:#040d14;opacity:0;pointer-events:none;transition:opacity .5s;cursor:pointer}
-.back .raise{opacity:calc(.3 + var(--d)*.13);pointer-events:auto}
-.back:hover{filter:none}.back .raise:hover,.back .raise:focus-visible{opacity:.16}
-.rack::before{content:"";position:absolute;z-index:-1;inset:3px 3px 12px;border-radius:10px;background:linear-gradient(180deg,var(--shell2),var(--shell3));box-shadow:inset 0 0 0 1px var(--rim);translate:calc(var(--px)*-9px) calc(var(--py)*-6px - 5px)}
-.rack::after{content:"";position:absolute;z-index:-2;left:-2%;right:-2%;bottom:-20px;height:48px;border-radius:50%;background:radial-gradient(closest-side,var(--shade),transparent);translate:calc(var(--px)*-9px) 0}
-.frame{position:relative;border-radius:9px;padding:0 14px;background:linear-gradient(180deg,var(--shell1),var(--shell2));box-shadow:inset 0 0 0 1px var(--rim),inset 0 2px 0 var(--rim),0 18px 30px -14px var(--shade)}
-.frame::before,.frame::after{content:"";position:absolute;top:50px;bottom:30px;width:6px;background:repeating-linear-gradient(180deg,rgba(0,12,20,.62) 0 6px,transparent 6px 13px)}
-.frame::before{left:4px}.frame::after{right:4px}
-.ping0 .rack:not(.back) .frame{animation:ping 1.4s ease-out}
-.sign{display:flex;align-items:center;gap:10px;width:100%;height:46px;padding:0 2px;border:0;background:none;color:inherit;cursor:pointer;text-align:left;min-width:0}
-.sign>span{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:34px;padding:0 11px;border-radius:6px;color:#eaf4f7;background:linear-gradient(180deg,#2b3a44,#1a262e);box-shadow:inset 0 0 0 1px rgba(255,255,255,.13),inset 0 1px 0 rgba(255,255,255,.2),0 2px 5px var(--shade);translate:calc(var(--px)*2.5px) calc(var(--py)*1.5px);transition:background .2s}
-.sign:hover>span{background:linear-gradient(180deg,#36505f,#223542)}
-.sign:disabled{cursor:default}
-.sign svg{width:17px;height:17px;color:#7fd3dc}
-.sign b{flex:1;min-width:0;font:650 15.5px/1.2 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sign small{flex:none;font:600 12px/1 var(--mono);color:#a9c3ce}
-.bay{position:relative;display:grid;grid-auto-rows:var(--uh);gap:4px;padding:5px;border-radius:4px;background:var(--bay);box-shadow:inset 0 5px 16px rgba(0,0,0,.75),inset 0 0 0 1px rgba(0,0,0,.5)}
-/* a free bay: a dark hole with rails, and the back wall deeper inside */
-.slot{position:relative;overflow:hidden;border-radius:3px;display:grid;place-items:center;align-content:center;color:rgba(190,226,240,.46);background:linear-gradient(180deg,rgba(0,5,10,.9),rgba(0,8,14,.55));box-shadow:inset 0 7px 11px -3px rgba(0,0,0,.8),inset 0 -1px 0 rgba(170,215,232,.13)}
-.slot::before{content:"";position:absolute;inset:15% 8%;border-radius:3px;background:radial-gradient(circle,rgba(150,200,220,.15) 0 1.2px,transparent 1.7px) 50% 50%/8px 8px,rgba(130,180,200,.035);box-shadow:0 0 0 1px rgba(150,200,220,.07);translate:calc(var(--px)*-7px) calc(var(--py)*-4px)}
-.slot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(190,226,240,.16) 0 2px,transparent 2px calc(100% - 2px),rgba(190,226,240,.16) calc(100% - 2px))}
-.slot b{position:relative;font:500 12.5px/1 var(--mono)}
-.slot span{position:relative;display:none;align-items:center;gap:6px;font-size:12px;font-weight:550}.slot svg{width:14px;height:14px}
-.slot.lock{background:repeating-linear-gradient(135deg,rgba(255,196,107,.055) 0 8px,transparent 8px 18px),linear-gradient(180deg,rgba(0,5,10,.92),rgba(0,8,14,.7))}
-.slot.lock::before{opacity:0}.slot.lock b{display:none}.slot.lock span{display:flex;color:rgba(255,212,150,.72)}
-/* a cover plate where the last rack of a target has no bay */
-.blank{border-radius:3px;background:repeating-linear-gradient(90deg,rgba(0,0,0,.42) 0 3px,transparent 3px 9px) 50% 50%/46% 34% no-repeat,linear-gradient(180deg,#38434a,#232c32 14%,#171d22);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 1px rgba(0,0,0,.5)}
-.foot{height:28px;display:flex;align-items:center;gap:11px;padding:0 5px;font:600 12px/1 var(--mono);color:var(--foot)}
-.vents{flex:1;height:9px;border-radius:2px;background:repeating-linear-gradient(90deg,rgba(0,20,32,.34) 0 3px,transparent 3px 8px)}
-.legs{display:flex;justify-content:space-between;padding:0 24px;height:9px}.legs i{width:34px;height:9px;border-radius:0 0 4px 4px;background:linear-gradient(180deg,#0b1319,#27343c)}
-
-/* a unit is a graphite 1U server box. --led is its state: orange works, green is fine, red failed.
-   How much its display shows depends on the height that is left for it. */
-.unit{position:absolute;z-index:1;left:5px;right:5px;top:calc(5px + var(--r)*(var(--uh) + 4px));height:var(--uh);container-type:size;--lag:0s;cursor:pointer;color:#dfe8ec;translate:calc(var(--px)*2px) calc(var(--py)*1.5px);transition:--led .3s var(--lag),--gl .45s var(--lag)}
-.unit.starting,.unit.busy{--led:#ff9d2e;--gl:22px}.unit.starting{--gl:10px}
-.unit.idle,.unit.done{--led:#3ddf9b;--gl:16px}.unit.done{--gl:7px}
-.unit.error{--led:#ff5b54;--gl:22px}.unit.removing{--led:#8fabb7;--gl:7px}.unit.removing .box{opacity:.72}
-.unit.exited{--led:#8fa3ad;--gl:0px}
-.powering .unit{--lag:calc(var(--n)*95ms)}
-.box{position:absolute;inset:0;display:flex;align-items:stretch;gap:7px;padding:5px 15px 8px;border-radius:4px;
-  background:repeating-linear-gradient(90deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px),linear-gradient(180deg,#59646c 0,#39434a 2px,#2a3238 9%,#1d2328 60%,#13181c);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 0 -1px 0 #05080a,inset 0 0 0 1px rgba(255,255,255,.07),0 2px 4px rgba(0,0,0,.6),0 0 var(--gl) -3px var(--led);transition:filter .45s var(--lag),scale .2s ease-out}
-/* screws on the mounting ears */
-.box::before,.box::after{content:"";position:absolute;top:0;bottom:0;width:11px;background:radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% 4px/11px 11px no-repeat,radial-gradient(circle,#0a0e11 0 1.6px,#87949c 2px 3px,#20272c 3.6px,transparent 4px) 50% calc(100% - 5px)/11px 11px no-repeat}
-.box::before{left:1px;border-right:1px solid rgba(0,0,0,.5)}.box::after{right:1px;border-left:1px solid rgba(0,0,0,.5)}
-@media(hover:hover){.unit:hover .box{scale:1.018;filter:brightness(1.14)}}
-.hit{position:absolute;inset:0;z-index:2;padding:0;border:0;border-radius:4px;background:none;cursor:pointer}
-.hit:focus-visible{outline:2.5px solid #fff;outline-offset:1px}
-/* two drive bays, a vent grille where there is room for it */
-.bezel{flex:none;display:flex;gap:3px;margin-left:2px}
-.bezel u{width:12px;border-radius:2px;background:linear-gradient(180deg,#3d474e,#20272c 30%,#14191d);box-shadow:inset 0 0 0 1px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.22);display:grid;place-items:end center;padding-bottom:4px}
-.bezel u::before{content:"";width:4px;height:4px;border-radius:1px;background:var(--led);box-shadow:0 0 4px var(--led)}
-.grille{flex:0 1 44px;display:none;border-radius:3px;background:radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 0 0/6px 6px,radial-gradient(circle at 50% 50%,#04070a 0 1.5px,transparent 2px) 3px 3px/6px 6px,#262e34;box-shadow:inset 0 1px 3px rgba(0,0,0,.7)}
-.sidebar{flex:none;width:28px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly}
-.leds{display:flex;gap:4px}
-.leds i{width:6px;height:6px;border-radius:50%;background:var(--led);box-shadow:0 0 7px var(--led)}
-.starting .leds i{animation:pulse 1.5s ease-in-out infinite}
-.starting .leds i+i{animation-delay:.2s}
-.busy .leds i,.busy .bezel u::before{animation:blink .9s steps(2,jump-none) infinite}.busy .leds i+i,.busy .bezel u:nth-child(2n)::before{animation-delay:-.37s;animation-duration:.61s}
-.error .leds i{animation:blink 1.2s steps(2,jump-none) infinite}
-@keyframes blink{50%{opacity:.2}}
-/* opacity only: a shadow that changes is painted anew in every frame, and takes the whole page with it */
-@keyframes pulse{50%{opacity:.22}}
-/* nobody sees it: out of view, or behind a window */
-.still :is(.rtab,.leds) i,.still :is(.bezel u,.flow)::before,.asleep .leds i,.asleep :is(.bezel u,.flow)::before{animation-play-state:paused!important}
-/* the display */
-.disp{flex:1;min-width:0;padding:1px 7px;border-radius:4px;display:grid;align-content:space-evenly;background:linear-gradient(115deg,rgba(255,255,255,.09),transparent 34%),color-mix(in srgb,var(--led) 13%,#05090c);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--led) 34%,#05090c),inset 0 2px 6px rgba(0,0,0,.7);transition:background .3s,box-shadow .3s}
-.disp>*{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap;line-height:15px}
-.disp b,.disp small{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.disp b{flex:1;font:650 13.5px/16px var(--text);color:color-mix(in srgb,var(--led) 76%,#fff)}
-.disp time{font:550 12px/1 var(--text);font-variant-numeric:tabular-nums;color:#cfdce2}
-.disp .job{flex:1;font-size:12px;font-weight:550}.disp .job.late{color:#ffb454}#runners td.late{color:var(--amber);font-weight:600}.disp .job:empty,.disp .job:not(:empty)+.id{display:none}
-.disp .id{flex:1;font:500 11px/15px var(--mono);color:#9fb3bc;letter-spacing:-.02em}
-.disp .pct,.gauge{font-size:11.5px;font-variant-numeric:tabular-nums;color:#b9c9d0}
-.disp .gauge{display:none}
-.gauge s{flex:1;height:5px;border-radius:9px;background:rgba(255,255,255,.13);overflow:hidden}
-.gauge s::before{content:"";display:block;height:100%;border-radius:9px;background:var(--led);transform:translateX(calc(var(--load,0)*1% - 100%));transition:transform .9s ease-out}
-.pwr{flex:none;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;color:var(--led);background:radial-gradient(circle at 40% 30%,#424c53,#1a2025 72%);box-shadow:0 0 0 1.5px #0a0e11,0 0 0 2.5px color-mix(in srgb,var(--led) 70%,#0a0e11),0 0 9px 1px color-mix(in srgb,var(--led) 40%,transparent)}
-.pwr svg{width:11px;height:11px;stroke-width:2.8}
-@container (min-height:60px){.disp .gauge{display:flex}.pwr{width:23px;height:23px}.pwr svg{width:13px;height:13px}}
-@container (min-height:80px){.box{padding-top:7px;padding-bottom:10px}.sidebar{width:32px}.pwr{width:29px;height:29px}.pwr svg{width:16px;height:16px}}
-@container (min-height:80px) and (min-width:240px){.disp b{font-size:14.5px;line-height:18px}.disp time,.disp .job{font-size:12.5px}}
-@container (min-width:310px){.grille{display:block}.bezel u{width:15px}.disp .job:not(:empty)+.id{display:block;flex:none}}
-@container (max-width:226px){.bezel u+u{display:none}}
-/* light bar along the lower edge */
-.flow{position:absolute;left:15px;right:15px;bottom:3px;height:2px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--led) 78%,transparent)}
-.busy .flow::before{content:"";display:block;width:38%;height:100%;background:linear-gradient(90deg,transparent,#fff,transparent);animation:flow 1.6s linear infinite}
-@keyframes flow{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
-/* in, out, and the quiet version for units that were already there when the page opened */
-.unit.arrive{animation:popin .85s cubic-bezier(.3,.9,.35,1) var(--wait,0s) backwards}.arrive .box{animation:glow 2s ease-out var(--wait,0s)}
-.unit.enter{animation:enter .5s ease-out calc(.15s + var(--n)*60ms) backwards}
-.unit.out{pointer-events:none;z-index:3;animation:popout .6s cubic-bezier(.5,0,.8,.5) forwards}
-@keyframes popin{
-  0%{transform:translateY(22px) scale(1.34);opacity:0}
-  30%{transform:translateY(12px) scale(1.17);opacity:1}
-  64%{transform:scale(.965)}
-  82%{transform:scale(1.014)}}
-@keyframes glow{0%,45%{box-shadow:inset 0 0 0 1.5px #fff,0 0 0 1px var(--led),0 0 60px 14px var(--led)}}
-@keyframes enter{from{transform:scale(1.07);opacity:0}}
-@keyframes popout{45%{transform:translateY(6px) scale(1.14);opacity:1}100%{transform:translateY(60px) scale(1.18);opacity:0}}
-
-/* power: wall socket, plug and the switch */
-.supply{position:absolute;z-index:0;right:0;top:0;bottom:0;width:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;pointer-events:none;text-align:center;padding-bottom:56px}
-.supply>*{pointer-events:auto}
-#plugs{flex:none;width:212px;height:250px;overflow:visible;pointer-events:none}
-#plugs .wire1{fill:none;stroke:#0c161c;stroke-width:9;stroke-linecap:round}#plugs .wire2{fill:none;stroke:#4a606c;stroke-width:3.5;stroke-linecap:round;transform:translate(-1px,-1.5px)}
-#spark{opacity:0;stroke:#ffe7a0;stroke-width:3;stroke-linecap:round;transform-origin:150px 74px}
-#spark.go{animation:spark .42s ease-out}
-@keyframes spark{0%{opacity:0;transform:scale(.3)}18%{opacity:1;transform:scale(1.15)}40%{opacity:.35;transform:scale(.8) rotate(18deg)}55%{opacity:1;transform:scale(1.3) rotate(24deg)}100%{opacity:0;transform:scale(1.65) rotate(30deg)}}
-.led-w{fill:#4fd6a0;filter:drop-shadow(0 0 4px #4fd6a0)}
-.power{flex:none;position:relative;width:96px;height:96px;padding:0;border:0;border-radius:50%;cursor:pointer;display:grid;place-items:center;color:var(--pc);--pc:#0f8f68;background:radial-gradient(circle at 36% 26%,#fff,#e2eef2 66%,#bdd2db);box-shadow:inset 0 1px 0 #fff,0 0 0 7px rgba(6,24,34,.55),0 0 0 9.5px var(--pc),0 0 30px 6px color-mix(in srgb,var(--pc) 55%,transparent),0 14px 24px 4px var(--shade);transition:transform .14s,box-shadow .4s,color .4s}
-.power svg{width:44px;height:44px;stroke-width:2.4}
-.power:hover{transform:scale(1.04)}.power:active{transform:scale(.95)}
-.power:focus-visible{outline-offset:13px}
-.power+b{margin-top:16px;font:650 17px/1.2 var(--display)}
-.supply p{max-width:164px;line-height:1.35}
-.off{--shell1:#1a2b35;--shell2:#101d25;--shell3:#091218;--bay:#03080c;--rim:rgba(190,228,242,.09);--wall1:#070f15;--wall2:#0a141b;--floor1:#060c11;--floor2:#04080c;--fg:#dbe9ee;--dim:#8ea7b2;--foot:#5f7884;--teal:#45c6d2;--edge:rgba(190,228,242,.12);--lip:rgba(225,246,255,.10);--line:rgba(190,228,242,.035);--shade:rgba(0,0,0,.6)}
-.off .wall{--glow2:transparent}
-.off .lamp,.off .led-w,.off .rail i{background:#26343c;box-shadow:none;fill:#26343c;filter:none}
-.off .lcd{color:#7f9aa6;text-shadow:none}
-.off .sign>span,.off .blank{filter:brightness(.62)}
-.off .unit:not(.busy,.starting){--led:#33434c;--gl:0px}
-.off .unit:not(.busy,.starting) .box{filter:brightness(.6)}
-.off .unit:not(.busy,.starting) .disp :is(b,small,time,span){color:#8fa3ad}
-.off .unit:not(.busy,.starting) i{animation:none;box-shadow:none}
-.off .power{--pc:#f0a63c;color:#a35c00}
-.off .busy .disp div{gap:4px}.off .busy .disp b{font-size:11.5px;letter-spacing:-.01em}.off .busy .disp b span{padding:1px 6px;border-radius:99px;background:var(--led);color:#1d1000}
-.powering:not(.off) .leds i{animation:boot .16s steps(2,jump-none) calc(var(--n)*95ms) 4}
-@keyframes boot{50%{opacity:.1}}
+/* ---- the racks: one per target, eight places high ---- */
+.racks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px;align-items:start}
+.rack{min-width:0;border:1px solid var(--edge);border-radius:8px;overflow:hidden;background:var(--glass)}
+.sign{display:flex;align-items:center;gap:7px;width:100%;height:32px;padding:0 9px;border:0;border-bottom:1px solid var(--edge);background:none;color:inherit;cursor:pointer;text-align:left}
+.sign:hover{background:var(--glass2)}.sign:disabled{cursor:default;background:none}
+.sign svg{width:15px;height:15px;color:var(--dim)}
+.sign b{flex:1;min-width:0;font:600 13.5px/1.2 var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sign em{flex:none;font:650 12px/1 var(--text);color:var(--red)}
+.sign small{flex:none;font:500 12px/1 var(--text);font-variant-numeric:tabular-nums;color:var(--dim)}
+.bay{display:grid;gap:1px;background:var(--line)}
+.slot{display:flex;align-items:stretch;min-width:0;height:40px;background:var(--well);color:var(--dim)}
+.slot>i{flex:none;width:21px;display:grid;place-items:center;font:500 10.5px/1 var(--text);font-variant-numeric:tabular-nums;opacity:.75}
+.slot.lock>i,.off .slot:not(.used)>i{opacity:.35}
+/* a unit: orange works, green is fine, red failed */
+.unit{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:0 8px;padding:0 9px 0 8px;border:0;border-left:3px solid var(--led);background:color-mix(in srgb,var(--led) 11%,var(--glass));color:var(--fg);text-align:left;cursor:pointer;--led:#7b8d96}
+.unit:hover{background:color-mix(in srgb,var(--led) 20%,var(--glass))}.unit:focus-visible{outline-offset:-2px}
+.unit.starting,.unit.busy{--led:#ef8f1f}.unit.idle,.unit.done{--led:#2fb981}.unit.error{--led:#e5484d}.unit.removing{opacity:.6}
+.unit>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.unit b{font:600 13px/17px var(--text);color:var(--c,var(--dim))}
+.unit time,.unit .use{font-size:12px;line-height:17px;font-variant-numeric:tabular-nums;color:var(--dim);text-align:right}
+.unit .job{font-size:12px;line-height:16px}.unit .use{font-size:11.5px;line-height:16px}
+.unit .late,#runners td.late{color:var(--amber);font-weight:600}
+.unit.arrive{animation:arrive .3s ease-out}
+@keyframes arrive{from{opacity:0}}
+@keyframes pulse{50%{opacity:.25}}
+.none{display:grid;gap:12px;justify-items:start;padding:20px 0}
+@keyframes ping{0%,40%{outline:2px solid var(--teal);outline-offset:2px}100%{outline:2px solid transparent;outline-offset:6px}}
 
 /* sign in */
-.login{grid-area:say;align-self:center;padding:28px}
-.login h1{font-size:clamp(26px,3vw,33px);letter-spacing:-.022em;font-weight:680}
-.login p{margin-top:10px}
-.login .acts{margin-top:20px}
-.keys{display:flex;gap:6px;margin:20px 0 4px;perspective:700px;user-select:all}
-.keys span{flex:1 1 0;min-width:0;max-width:44px;height:52px;display:grid;place-items:center;border-radius:11px;font:650 25px/1 var(--mono);background:linear-gradient(180deg,var(--lip),transparent 55%),var(--key);background-blend-mode:soft-light;box-shadow:inset 0 1px 0 var(--lip),0 4px 0 var(--keylow),0 12px 16px -7px var(--shade);transform:rotateX(14deg);animation:key .45s var(--spring) backwards;animation-delay:calc(var(--n)*32ms)}
-.keys span.dash{flex:0 0 11px;background:none;box-shadow:none;color:var(--dim)}
-@keyframes key{from{transform:rotateX(80deg) translateY(-22px);opacity:0}}
+.login{max-width:470px;margin:28px auto}
+.login h1{font-size:22px;font-weight:650}
+.login p{margin-top:8px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.keys{display:flex;gap:5px;margin:18px 0 4px;user-select:all}
+.keys span{flex:1 1 0;min-width:0;max-width:42px;height:46px;display:grid;place-items:center;border-radius:7px;font:650 22px/1 var(--mono);background:var(--well);border:1px solid var(--wellline)}
+.keys span.dash{flex:0 0 11px;background:none;border:0;color:var(--dim)}
 .waiting{display:flex;align-items:center;gap:10px}
-.waiting::before{content:"";width:16px;height:16px;flex:none;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--teal);animation:spin .9s linear infinite}
-details{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+.waiting::before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--wellline);border-top-color:var(--teal);animation:spin .9s linear infinite}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
 summary{cursor:pointer;color:var(--dim);font-size:14px;font-weight:550;width:fit-content;border-radius:6px}
 summary:hover{color:var(--fg)}
 .inline{display:flex;gap:10px;margin-top:12px}.inline input{flex:1;min-width:0}
@@ -352,38 +167,34 @@ summary:hover{color:var(--fg)}
 .find{position:relative;max-width:640px}
 .find form{display:flex;gap:10px}
 .find .field{position:relative;flex:1;min-width:0}
-.find .field svg{position:absolute;left:14px;top:14px;color:var(--dim);pointer-events:none}
-.find input[type=search]{padding-left:42px;min-height:46px;border-radius:14px}
-.find .btn{min-height:44px}
-.pop{scroll-margin-bottom:18px;position:absolute;z-index:60;top:calc(100% + 12px);left:0;right:0;display:flex;flex-direction:column;max-height:min(400px,64vh);border-radius:18px;background:var(--solid);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 4px 8px var(--shade),0 40px 60px -14px var(--shade),0 16px 28px -8px var(--shade);transform-origin:50% 0;animation:pop .24s var(--spring)}
-@keyframes pop{from{opacity:0;transform:perspective(900px) rotateX(-14deg) translateY(-12px)}}
+.find .field svg{position:absolute;left:12px;top:11px;color:var(--dim);pointer-events:none}
+.find input[type=search]{padding-left:38px}
+.find .btn{min-height:38px}
+.pop{scroll-margin-bottom:18px;position:absolute;z-index:60;top:calc(100% + 6px);left:0;right:0;display:flex;flex-direction:column;max-height:min(400px,64vh);border-radius:9px;background:var(--solid);border:1px solid var(--wellline);box-shadow:0 10px 28px var(--shade)}
 .list{flex:1;min-height:0;padding:8px;margin:4px 3px 0 0}
 .list h3{font:600 13px/1.3 var(--text);color:var(--dim);padding:10px 10px 5px}
-.opt{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:11px;cursor:pointer;min-height:42px}
+.opt{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:7px;cursor:pointer;min-height:38px}
 .opt:hover,.opt:focus-within{background:var(--glass2)}
 .opt span{min-width:0;overflow-wrap:anywhere}
 .opt small{margin-left:auto;color:var(--green);font-size:13px;font-weight:550;flex:none}
 .pop footer{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 18px;border-top:1px solid var(--line)}
 .pop footer span{margin-right:auto}
 .pop .note{padding:20px 18px;display:grid;gap:12px;justify-items:start}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:20px;align-items:start;margin-top:22px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px;align-items:start;margin-top:18px}
 .tiles:empty{display:none}
 .empty{margin-top:18px;max-width:60ch}
-.tile{--tx:0deg;--ty:0deg;position:relative;border-radius:18px;padding:17px;min-width:0;background:linear-gradient(155deg,var(--glass2),transparent 60%),var(--glass);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--lip),0 4px 0 -1px var(--keylow),0 20px 28px -16px var(--shade);transform:perspective(900px) rotateX(var(--tx)) rotateY(var(--ty)) translateY(var(--up,0));transition:transform .22s ease-out,box-shadow .22s,opacity .2s}
-@media(hover:hover){.tile:not(.open):hover{--up:-4px;box-shadow:inset 0 1px 0 var(--lip),0 7px 0 -2px var(--keylow),0 32px 36px -18px var(--shade)}}
+.tile{position:relative;border-radius:9px;padding:14px;min-width:0;background:var(--glass);border:1px solid var(--edge)}
 .tile.off .tname,.tile.off .counts{opacity:.55}
 .thead{display:flex;gap:12px;align-items:flex-start}
-.badge{width:42px;height:42px;flex:none;border-radius:13px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 3px 0 var(--flow),0 8px 12px -5px var(--shade)}
-.badge.org{background:linear-gradient(135deg,#12808d,#1c8a62);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 3px 0 #0b4d40,0 8px 12px -5px var(--shade)}
-.badge svg{width:21px;height:21px}
+.badge{width:30px;height:30px;flex:none;border-radius:7px;display:grid;place-items:center;color:var(--dim);background:var(--glass2)}
 .tname{flex:1;min-width:0}
-.tname h3{font-size:17px;font-weight:650;overflow-wrap:anywhere}
+.tname h3{font-size:15px;font-weight:650;overflow-wrap:anywhere}
 .owner{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:5px;overflow-wrap:anywhere}.owner .pill{min-height:22px;font-size:12.5px;padding:0 8px}
-.counts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:15px}
+.counts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
 .tile .msg{margin-top:10px;font-size:13px}
 .tfoot{display:flex;justify-content:space-between;margin:12px -6px -6px}
-.chev{transition:transform .25s}[aria-expanded=true] .chev{transform:rotate(180deg)}
-.fold{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .32s ease,visibility .32s}
+.chev{transition:transform .15s}[aria-expanded=true] .chev{transform:rotate(180deg)}
+.fold{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .2s ease,visibility .2s}
 .open>.fold{grid-template-rows:1fr;visibility:visible}
 .fold>div{overflow:hidden;min-height:0}
 .settings{margin:16px -10px 0 -14px;padding:14px 14px 10px;border-top:1px solid var(--line);max-height:440px}
@@ -395,7 +206,7 @@ summary:hover{color:var(--fg)}
 .reset{border:0;background:none;padding:3px 6px;margin-right:-6px;border-radius:7px;color:var(--teal);font-size:13px;font-weight:550;cursor:pointer}
 .reset:hover{text-decoration:underline}
 .savebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:18px;padding-bottom:10px}
-.savebar .btn.prime,.savebar .btn.prime:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 3px 0 var(--flow),0 8px 10px -6px var(--shade)}
+
 .tile .savebar .msg{margin:0}
 
 /* lists and tables in the windows */
@@ -409,30 +220,25 @@ td:first-child{font-weight:600}td:last-child{text-align:right;padding-right:0}
 .log li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;padding:8px 0 8px 12px;border-left:3px solid var(--line);margin-bottom:5px}
 .log time{color:var(--dim);font-size:13px;line-height:21px;font-variant-numeric:tabular-nums}
 .log span{overflow-wrap:anywhere;white-space:pre-line}
-.log .warn{border-color:var(--amber);background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 15%,transparent),transparent 80%);border-radius:0 8px 8px 0}
+.log .warn{border-color:var(--amber)}
 .log .warn span{color:var(--amber);font-weight:550}
 
-@media(min-width:760px){#global_form .fields{grid-template-columns:repeat(6,1fr)}#global_form .field{grid-column:span 2}#global_form .fields .field:nth-child(n+4){grid-column:span 3}}
-.caution{display:flex;gap:12px;align-items:flex-start;margin-top:18px;padding:14px;border-radius:14px;background:color-mix(in srgb,var(--amber) 11%,transparent);border:1px solid color-mix(in srgb,var(--amber) 34%,transparent)}
+@media(min-width:760px){#global_form .fields{grid-template-columns:repeat(6,1fr)}#global_form .field{grid-column:span 2}#global_form .fields .field:nth-child(n+2){grid-column:span 3}#global_form .field.whole{grid-column:1/-1}}
+.caution{display:flex;gap:12px;align-items:flex-start;margin-top:18px;padding:12px;border-radius:8px;background:color-mix(in srgb,var(--amber) 11%,transparent);border:1px solid color-mix(in srgb,var(--amber) 34%,transparent)}
 .caution label{font-weight:600;cursor:pointer}.caution p{color:var(--dim);font-size:14px;margin-top:2px;max-width:75ch}
 .wide{margin-top:18px}
+.limits{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.limits select{width:auto;flex:0 1 300px}.limits input:not([type=checkbox]){width:84px}.limits .auto{display:flex;align-items:center;gap:8px}.limits .auto label{font-weight:500}
 
-dialog{border:1px solid var(--edge);border-radius:22px;padding:24px;max-width:min(430px,calc(100vw - 32px));color:var(--fg);background:var(--solid);box-shadow:inset 0 1px 0 var(--lip),0 50px 90px -10px rgba(0,10,20,.6)}
-/* open and close both move: the closed state is what it starts from and goes back to */
-dialog{opacity:0;translate:0 18px;scale:.965;transition:opacity .2s,translate .3s var(--spring),scale .3s var(--spring),overlay .3s allow-discrete,display .3s allow-discrete}
-dialog[open]{opacity:1;translate:0 0;scale:1}
-@starting-style{dialog[open]{opacity:0;translate:0 -14px;scale:.965}}
-dialog::backdrop{background:rgba(4,16,26,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);opacity:0;transition:opacity .25s,overlay .3s allow-discrete,display .3s allow-discrete}
-dialog[open]::backdrop{opacity:1}
-@starting-style{dialog[open]::backdrop{opacity:0}}
+dialog{border:1px solid var(--wellline);border-radius:10px;padding:20px;max-width:min(430px,calc(100vw - 32px));color:var(--fg);background:var(--solid);box-shadow:0 16px 48px var(--shade)}
+dialog[open]{animation:arrive .14s ease-out}
+dialog::backdrop{background:rgba(4,10,14,.6)}
 dialog p{margin-top:8px;color:var(--dim)}
 dialog .acts{justify-content:flex-end}
 
 /* targets */
 .over{list-style:none}
-.over li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:9px 8px;border-radius:12px;cursor:pointer}
+.over li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:7px 8px;border-radius:8px;cursor:pointer}
 .over li+li{margin-top:2px}.over li:hover{background:var(--glass2)}
-.over .badge{width:34px;height:34px;border-radius:10px}.over .badge svg{width:18px;height:18px}
 .over .open{display:block;border:0;background:none;padding:0;cursor:pointer;text-align:left;font-weight:650;font-size:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:5px}
 .over .owner{margin-top:2px;gap:2px 8px}.over .pills{justify-content:flex-end;gap:6px}
 .over .msg{grid-column:2/5;font-size:13px}
@@ -441,29 +247,27 @@ dialog .acts{justify-content:flex-end}
 /* floating windows */
 dialog.win{padding:0;overflow:hidden;max-width:none;flex-direction:column}
 dialog.win[open]{display:flex}
-.win>header{display:flex;align-items:center;gap:14px;padding:14px 12px 14px 22px;border-bottom:1px solid var(--line)}
+.win>header{display:flex;align-items:center;gap:14px;padding:8px 10px 8px 18px;border-bottom:1px solid var(--line)}
 #settings{--w:1040px;--h:860px;height:min(var(--h),calc(100dvh - 48px))}
 #settings>header h2{margin-right:auto}
-.tabs{display:flex;gap:4px;padding:4px;border-radius:13px;background:var(--well);box-shadow:inset 0 2px 5px -1px var(--shade)}
-.tabs button{border:0;border-radius:9px;min-height:36px;padding:0 15px;background:none;color:var(--dim);font-size:14px;font-weight:600;cursor:pointer}
+.tabs{display:flex;gap:2px}
+.tabs button{border:0;border-radius:7px;min-height:34px;padding:0 13px;background:none;color:var(--dim);font-size:14px;font-weight:600;cursor:pointer}
 .tabs button:hover{color:var(--fg)}
-.tabs [aria-selected=true]{color:#fff;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 8px -4px var(--shade)}
-.tabs [aria-selected=true]:hover{color:#fff}
-.pane{flex:1;min-height:0;padding:22px}
+.tabs [aria-selected=true]{color:var(--fg);background:var(--glass2)}
+.pane{flex:1;min-height:0;padding:18px}
 #settings p{margin:0}#settings .pane>p.dim{color:var(--dim);max-width:65ch}#settings .find{margin-top:14px}
 #settings .empty{margin-top:18px}#settings .tile .msg{margin-top:10px}#settings .tile .savebar .msg{margin:0}
 #settings .tile .settings{max-height:none;overflow:visible}
 .tile.ping{animation:ping 1.5s ease-out}
-@keyframes ping{0%,40%{outline:3px solid var(--teal);outline-offset:3px}100%{outline:3px solid transparent;outline-offset:9px}}
 
 /* history */
 .tools{display:flex;align-items:flex-start;gap:10px 16px;flex-wrap:wrap}.tools .chips{flex:1 1 420px}
 .seek{position:relative;width:250px;margin:0 0 12px}
-.seek svg{position:absolute;left:12px;top:12px;color:var(--dim);pointer-events:none}.seek input{padding-left:38px}
+.seek svg{position:absolute;left:12px;top:11px;color:var(--dim);pointer-events:none}.seek input{padding-left:38px}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
-.chip{min-height:33px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--glass2);color:var(--dim);font-size:13.5px;font-weight:550;cursor:pointer;transition:background .15s,color .15s}
+.chip{min-height:30px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--glass2);color:var(--dim);font-size:13.5px;font-weight:550;cursor:pointer;transition:background .15s,color .15s}
 .chip:hover{color:var(--fg)}
-.chip[aria-pressed=true]{color:#fff;border-color:transparent;background:linear-gradient(100deg,var(--fa),var(--fb));box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.chip[aria-pressed=true]{color:#fff;border-color:transparent;background:var(--accent)}
 .ht td:last-child{text-align:left}.ht th:first-child,.ht td:first-child{padding-left:8px}
 .ht td:first-child{font-weight:400;color:var(--dim)}.ht td:nth-child(2){font-weight:600}
 .ht tr.has{cursor:pointer}.ht tr.has:hover td{background:var(--glass2)}
@@ -475,15 +279,15 @@ dialog.win[open]{display:flex}
 /* menu windows */
 dialog.win{--w:860px;--h:760px;width:min(var(--w),calc(100vw - 40px));max-height:min(var(--h),calc(100dvh - 48px))}
 #w_history{--w:1120px;height:min(var(--h),calc(100dvh - 48px))}#w_events{--w:760px}#w_profiles{--w:900px}#w_caches{--w:940px}#w_runners{--w:920px}#w_hook{--w:760px}#w_targets{--w:760px}
-.win>header{min-height:64px;flex:none}.win>header h2+.dim{margin-right:auto}.win>header [data-close]{margin-left:auto}.win>header .go+[data-close]{margin-left:0}
-.body{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:16px 22px 20px}#w_history .body{flex:1}
+.win>header{min-height:50px;flex:none}.win>header h2+.dim{margin-right:auto}.win>header [data-close]{margin-left:auto}.win>header .go+[data-close]{margin-left:0}
+.body{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;padding:14px 18px 18px}#w_history .body{flex:1}
 .body>.scroll{flex:0 1 auto;min-height:0;max-height:none;margin:0 -12px 0 -8px;padding:0 10px 0 8px}
 .body>p.dim{margin:6px 0 4px}
 .sheet{display:block;overflow:auto;overscroll-behavior:contain}
 .sheet h3{font-size:16px;font-weight:650}.sheet p{margin:0}
 .sheet .row,.pinfo .row,.more .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
-select{appearance:none;-webkit-appearance:none;width:100%;font:inherit;color:inherit;min-height:42px;padding:9px 38px 9px 12px;border-radius:12px;border:1px solid var(--wellline);cursor:pointer;text-overflow:ellipsis;background:linear-gradient(45deg,transparent 50%,var(--dim) 50%) calc(100% - 19px) 19px/6px 6px no-repeat,linear-gradient(-45deg,transparent 50%,var(--dim) 50%) calc(100% - 13px) 19px/6px 6px no-repeat,var(--well);box-shadow:inset 0 2px 5px -1px var(--shade)}
-select:focus{outline:2.5px solid var(--teal);outline-offset:0;border-color:transparent}
+select{appearance:none;-webkit-appearance:none;width:100%;font:inherit;color:inherit;min-height:38px;padding:7px 34px 7px 11px;border-radius:7px;border:1px solid var(--wellline);cursor:pointer;text-overflow:ellipsis;background:linear-gradient(45deg,transparent 50%,var(--dim) 50%) calc(100% - 17px) 16px/6px 6px no-repeat,linear-gradient(-45deg,transparent 50%,var(--dim) 50%) calc(100% - 11px) 16px/6px 6px no-repeat,var(--well)}
+select:focus{outline:2px solid var(--teal);outline-offset:0;border-color:transparent}
 select option,select optgroup{background:var(--solid);color:var(--fg)}
 .area{min-height:64px;resize:vertical}
 /* profile: what it holds, how its image is doing, and the log of the build */
@@ -491,20 +295,20 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .pinfo .building{--c:var(--amber)}.pill.building::before{animation:pulse 1.2s ease-in-out infinite}.pinfo .ready{--c:var(--green)}
 .pinfo .quiet{min-height:30px;font-size:13px;padding:0 9px}
 .blog{margin:0;border:0;padding:0}.blog summary{font-size:13px}
-.blog pre{margin:8px 0 0;max-height:220px;padding:11px 13px;border-radius:11px;background:#050e14;color:#c9dde4;font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62)}
-.tip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:12px;font-size:13.5px;background:color-mix(in srgb,var(--amber) 11%,transparent);border:1px solid color-mix(in srgb,var(--amber) 34%,transparent)}
+.blog pre{margin:8px 0 0;max-height:220px;padding:11px 13px;border-radius:7px;background:#050e14;color:#c9dde4;font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62)}
+.tip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:8px;font-size:13.5px;background:color-mix(in srgb,var(--amber) 11%,transparent);border:1px solid color-mix(in srgb,var(--amber) 34%,transparent)}
 .tip .chip{color:var(--fg);background:var(--key);min-height:31px}
 .sect{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:12px}
 .sect>h4{margin:0;font:650 15px/1.3 var(--display)}
 .duo2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px 22px;align-items:start}
 .tile.open{grid-column:1/-1}.tile.open .fields{align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .cards{display:grid;gap:12px;margin:12px 0 24px}
-.card{padding:14px 16px;border-radius:16px;background:var(--glass2);border:1px solid var(--line);display:grid;gap:9px;min-width:0}
+.card{padding:12px 14px;border-radius:9px;background:var(--glass);border:1px solid var(--line);display:grid;gap:9px;min-width:0}
 .card .name{font-weight:650;font-size:15.5px;overflow-wrap:anywhere}.card code{font:500 12.5px var(--mono);color:var(--dim)}
 .card .right{margin-left:auto;display:flex;gap:2px}.card .right .quiet{min-height:32px;padding:0 9px}
 .card.edit{gap:16px;background:var(--glass);border-color:color-mix(in srgb,var(--teal) 45%,transparent)}
 .card .savebar{margin-top:0;padding-bottom:0}
-.card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:11px 14px;gap:4px;background:var(--glass)}.hits .card .right{align-items:center}
+.card>.blog{min-width:0}.hits{display:grid;gap:8px}.hits .card{padding:10px 12px;gap:4px}.hits .card .right{align-items:center}
 .card .src{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}.card .src:hover{text-decoration:underline}
 .runson{margin:0;font:500 12.5px var(--mono);color:var(--dim);overflow-wrap:anywhere}
 #settings .hint{margin:7px 0 0}.sect>.caution{margin-top:0}.caution b{font-weight:650}.caution.on{--amber:var(--red)}.pub{display:grid;gap:10px;margin-top:12px}.pub[hidden]{display:none}.pub .caution{margin:0;padding:12px 13px}.pub .caution p{font-size:13px}.pub .caution.on b{color:var(--red)}.pub .publinks a{font-weight:600}.why{display:block;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:12px}.pill.vis{min-height:22px;font-size:12px}.more{display:grid;gap:10px}.more .card{background:var(--glass)}.more .runson{margin-top:7px}.inc{display:flex;flex-wrap:wrap;gap:7px}.inc:empty{display:none}
@@ -513,24 +317,23 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 #w_import{--w:820px;--h:900px}#w_import .body{flex:1;display:flex;gap:18px}#w_import .body>*{flex:none}#w_import .sect{margin-top:0}
 #w_import h3{margin:0 0 7px;font-size:14.5px}#w_import h3 .dim{font-weight:500}#w_import pre.scroll{max-height:none}#w_import .blog pre.scroll{max-height:320px}
 #w_import code{font:500 12.5px/1.5 var(--mono);overflow-wrap:anywhere}#w_import .caution{margin-top:0}
-.code{margin:0;padding:11px 13px;border-radius:11px;background:#050e14;color:#c9dde4;font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark}
+.code{margin:0;padding:11px 13px;border-radius:7px;background:#050e14;color:#c9dde4;font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color-scheme:dark}
 .okbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:13px 22px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .okbar label{display:flex;align-items:center;gap:10px;flex:1 1 280px;font-weight:550;font-size:14px;cursor:pointer}.okbar .msg{flex:1 0 100%;margin:0}.okbar .msg:empty{display:none}
 /* cache: how full */
 .fill{display:grid;gap:5px;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
-.fill s{display:block;height:9px;border-radius:9px;overflow:hidden;background:var(--well);box-shadow:inset 0 1px 3px var(--shade),0 0 0 1px var(--line)}
-.fill s::before{content:"";display:block;height:100%;width:calc(var(--full,0)*1%);border-radius:9px;background:linear-gradient(90deg,#1c8f9b,#24a679);transition:width .6s}
-.fill.over0 s::before{background:linear-gradient(90deg,#d98a24,#c83c3c)}
+.fill s{display:block;height:6px;border-radius:9px;overflow:hidden;background:var(--well)}
+.fill s::before{content:"";display:block;height:100%;width:calc(var(--full,0)*1%);border-radius:9px;background:#2b9d74;transition:width .6s}
+.fill.over0 s::before{background:#d0483f}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:9px 18px;margin:0}.facts dt{color:var(--dim)}.facts dd{margin:0;min-width:0;overflow-wrap:anywhere}.facts dd:empty{display:none}.hks{list-style:none;margin:0;padding:0;display:grid;gap:8px}.hks li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.hks b{font-weight:600;margin-right:auto;overflow-wrap:anywhere}.hks p{flex-basis:100%;white-space:pre-line;overflow-wrap:anywhere}#hk_cf [hidden]{display:none}#hk_cf form{display:grid;gap:14px}#hk_cf .savebar{margin-top:0;padding-bottom:0}#cf_tok .field,#cf_tok p{margin-top:10px}.ns{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px;font:500 13px var(--mono);user-select:all}.ns:empty{display:none}#w_hook h3{margin:0}#hk_named .field+.field,#hk_named .inline{margin-top:14px}#hk_named ol{margin:10px 0 14px;padding-left:20px;display:grid;gap:6px}#hk_named code{font:500 13px var(--mono);overflow-wrap:anywhere}
 .ct td{vertical-align:middle}.ct .fill{min-width:130px;max-width:240px}
 .switchrow{display:flex;align-items:center;gap:12px;min-height:42px}.switchrow label{font-weight:550;font-size:14px;cursor:pointer}
 .ht td .small{overflow-wrap:anywhere}
 
 /* console: a terminal, dark in both themes */
-#con{color-scheme:dark;--well:rgba(0,8,14,.5);--wellline:rgba(170,210,226,.2);--fg:#dcebf0;--dim:#8fabb7;--solid:#0b1922;--glass2:rgba(120,176,200,.14);--line:rgba(170,210,226,.14);--edge:rgba(190,228,242,.2);--lip:rgba(225,246,255,.16);--key:#1d3a4b;--keylow:#071620;--shade:rgba(0,6,12,.6);
-  --blue:#8db5ff;--teal:#45c6d2;--green:#4fd6a0;--amber:#f5bd5c;--red:#ff8f88;--thumb:rgba(140,196,216,.34);--thumbh:rgba(140,206,226,.62);
+#con{color-scheme:dark;--fg:#e4ebee;--dim:#94a5ad;--solid:#141b1f;--glass2:#202a2f;--well:#0c1114;--wellline:#33424a;--line:#232e33;--edge:#2a363c;--key:#253138;
+  --blue:#82adff;--teal:#4cc3cf;--green:#4fce9a;--amber:#f2a93b;--red:#ff8a83;--thumb:#3b4a52;--thumbh:#566872;
   --w:1040px;height:min(720px,calc(100dvh - 48px))}
-#con header{background:linear-gradient(180deg,rgba(120,176,200,.10),transparent)}
 #con .id{flex:1;min-width:0}#con h2{font:600 16px/1.3 var(--mono);overflow-wrap:anywhere}
 #con p{margin:2px 0 0;overflow-wrap:anywhere}
 #con #con_note{margin:0;padding:9px 22px;font-size:14px;font-weight:550;color:var(--c,var(--dim));background:color-mix(in srgb,var(--c,var(--dim)) 12%,transparent);border-bottom:1px solid var(--line)}
@@ -562,43 +365,33 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 .x .b{font-weight:700}.x .d{opacity:.68}.x .i{font-style:italic}.x .u{text-decoration:underline}
 .x .f0{color:#6f8691}.x .f1,.x .f9{color:#ff8f88}.x .f2,.x .f10{color:#5fdc8d}.x .f3,.x .f11{color:#f2c25b}.x .f4,.x .f12{color:#82b1ff}.x .f5,.x .f13{color:#dd9bf5}.x .f6,.x .f14{color:#56d3df}.x .f7{color:#d3e1e7}.x .f8{color:#8fa6b1}.x .f15{color:#fff}
 .x .g0{background:#22333d}.x .g1,.x .g9{background:#a3302c}.x .g2,.x .g10{background:#1d7a45}.x .g3,.x .g11{background:#8a6410}.x .g4,.x .g12{background:#2c55b0}.x .g5,.x .g13{background:#7c3a96}.x .g6,.x .g14{background:#17747e}.x .g7,.x .g15{background:#c3d2d9;color:#0b1922}.x .g8{background:#4c626d}
-#con_jump{position:absolute;left:50%;bottom:16px;translate:-50% 0;min-height:36px;border-radius:99px;font-size:13.5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -4px #000;animation:chip .22s var(--spring)}
-@keyframes chip{from{opacity:0;translate:-50% 14px}}
+#con_jump{position:absolute;left:50%;bottom:16px;translate:-50% 0;min-height:36px;border-radius:99px;font-size:13.5px}
 #con footer{display:flex;align-items:center;gap:6px;padding:8px 12px 8px 22px;border-top:1px solid var(--line)}
 #con footer span:first-child{margin-right:auto}
-#toast{position:fixed;z-index:90;margin:0;inset:auto auto auto 50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translate(-50%,24px);opacity:0;pointer-events:none;max-width:calc(100vw - 32px);width:max-content;padding:12px 18px;border-radius:14px;background:var(--solid);color:var(--c,var(--fg));border:1px solid var(--edge);box-shadow:0 24px 44px -10px var(--shade),0 4px 8px var(--shade);font-weight:550;font-size:14px;transition:opacity .2s,transform .3s var(--spring)}
-#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast{position:fixed;z-index:90;margin:0;inset:auto auto auto 50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);opacity:0;pointer-events:none;max-width:calc(100vw - 32px);width:max-content;padding:10px 15px;border-radius:8px;background:var(--solid);color:var(--c,var(--fg));border:1px solid var(--wellline);box-shadow:0 10px 28px var(--shade);font-weight:550;font-size:14px;transition:opacity .15s}
+#toast.show{opacity:1}
 
-@media(max-width:1180px){
-  .hero,.out .hero{height:auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "room" "line";grid-template-rows:none}
-  .out .hero{grid-template-areas:"say" "room"}
-  .hero{--sh:clamp(620px + var(--rise),calc(100svh - var(--top) - 60px),980px)}.room{height:var(--sh)}.queue{max-height:300px}
-  .login{max-width:none}
-}
 @media(max-width:700px){
-  main{padding:0 14px 30px;gap:16px}
-  .panel{padding:17px;border-radius:20px}
-  /* only the menu row stays when the page is scrolled */
-  .top{top:calc(-1*var(--lift,0px));margin:0 -14px -8px;padding:12px 14px 8px}.top>.pills{order:3;width:100%;gap:6px}.top>#b_logout{order:0}.top .pill{font-size:12.5px}
-  .top>.menu{gap:0;padding:3px}.menu button{position:relative;flex:1 0 auto;min-width:40px;flex-direction:column;gap:3px;min-height:50px;padding:5px 1px 4px;font-size:clamp(9px,2.7vw,11px);letter-spacing:-.01em;line-height:1.1}.menu svg{width:20px;height:20px}
-  .menu em:not(:last-child){display:none}.menu .n{position:absolute;top:1px;left:calc(50% + 5px);gap:1px}.menu em{min-width:16px;height:16px;padding:0 4px;font-size:10px;color:#fff;background:var(--badge,#33515f)}.menu .warn{--badge:#b86a00}.menu .bad{--badge:#c23a3a}.menu .ok{--badge:#14805a}
-  /* phone: the racks on top, side by side to swipe; socket and switch below them */
-  .room{--side:0px;height:auto;display:flex;flex-direction:column;border-radius:22px;background:linear-gradient(180deg,var(--wall1),var(--wall2))}
-  .wall{bottom:0}
-  .hud{position:relative;order:-1;inset:auto;padding:14px 14px 0;flex-wrap:wrap}.hud .quiet{margin:0}.rtabs{flex:0 0 calc(100% + 14px)}
-  .racks{position:relative;inset:auto;padding:calc(20px + var(--rise)) 22px 30px;gap:24px;scroll-snap-type:x mandatory;scroll-padding:22px}
-  .hero{--uh:62px}.stack{flex:0 0 min(292px + var(--wide,0px),100%)}
-  .rail{right:22px;bottom:auto;top:var(--rail,400px)}
-  .supply{position:relative;width:auto;display:grid;grid-template-columns:172px minmax(0,1fr);gap:0 6px;padding:0 16px 24px 0;justify-items:center;align-items:center}
-  #plugs{width:172px;height:203px;grid-row:1/5}.supply p{max-width:none}
-  .power{width:80px;height:80px;align-self:end}.power svg{width:36px;height:36px}.power+b{margin-top:15px}.supply p{align-self:start}
-  .keys{gap:5px}.keys span{width:calc((100% - 57px)/8);height:46px;font-size:21px;border-radius:9px}.keys span.dash{width:12px}
+  main{padding:0 10px 20px}
+  .top{margin:0 -10px;padding:7px 10px 4px;gap:4px 8px;top:calc(-1*var(--lift,0px))}
+  /* what is fine needs no word here, and what is not has the room */
+  .top .pill.ok{display:none}.top>.pills{order:5;margin:0}
+  #b_pause{margin-left:auto;min-width:38px;min-height:36px}#b_logout{width:36px;min-height:36px}
+  .top>.menu{margin:0 -4px;width:calc(100% + 8px)}
+  .menu button{position:relative;flex:1 0 auto;min-width:40px;flex-direction:column;justify-content:center;gap:2px;min-height:44px;padding:3px 1px;font-size:clamp(9px,2.7vw,11px);line-height:1.1}.menu svg{display:block;width:18px;height:18px}
+  .menu em:not(:last-child){display:none}.menu .n{position:absolute;top:0;left:calc(50% + 4px);gap:1px}.menu em{min-width:15px;height:15px;padding:0 4px;font-size:10px;color:#fff;background:var(--badge,#4a5a62)}.menu .warn{--badge:#a86000}.menu .bad{--badge:#c23a3a}.menu .ok{--badge:#14805a}
+  .status>button{min-height:36px}#b_refresh{width:38px;min-height:36px}
+  /* a finger needs the height, an empty place does not */
+  .racks{grid-template-columns:minmax(0,1fr);gap:8px}.sign{height:36px}.slot{height:22px}.slot.used{height:46px}
+  .queue li{height:32px}
+  .btn{min-height:40px}.quiet{min-height:38px}
+  .login{margin:14px auto;padding:16px}
   .over li{grid-template-columns:auto minmax(0,1fr) auto}.over .pills{grid-row:2;grid-column:2/4;justify-content:flex-start}.over .switch{grid-row:1;grid-column:3}.over .msg{grid-column:1/4}
   .seek{width:100%}
   .body{padding:12px 14px max(16px,env(safe-area-inset-bottom))}.win>header{min-height:56px}.card{padding:12px 13px}.card .right{margin-left:-9px;width:100%}
   dialog.win{width:100vw!important;height:100dvh!important;max-height:none;border:0;border-radius:0}
   .win>header{padding:10px 8px 10px 14px;gap:10px}#settings>header{flex-wrap:wrap}#settings .tabs{order:3;width:100%}#settings .tabs button{flex:1}
-  .pane{padding:16px 14px}.tile{padding:14px}
+  .pane{padding:14px 12px}.tile{padding:12px}
   .ctools{padding:8px 10px}.ctools .seek{flex:1 1 100%;max-width:none}.ctools .n{margin-right:auto;text-align:left}.ctools .quiet{padding:0 9px}#con_steps{padding:8px 4px 20px}.sth{gap:9px;padding:5px 8px 5px 4px}.ln .no{width:38px;padding-right:9px}.stl{font-size:12px}.earlier{margin-left:26px}
   #con footer{padding:8px 8px max(8px,env(safe-area-inset-bottom)) 14px}#con_out{padding:12px 12px 20px;font-size:12px}
   thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -616,28 +409,9 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   .ht td:nth-child(6){grid-row:4;grid-column:1/3}.ht td:nth-child(6):empty{display:none}
   .ct td:nth-child(1){grid-column:1}.ct td:nth-child(2){grid-row:2;grid-column:1/3}.ct .fill{max-width:none}.ct td:nth-child(3){grid-row:3;color:var(--dim);font-size:13px}.ct td:nth-child(4){grid-row:1;grid-column:2;text-align:right}.ct td:nth-child(5){grid-row:3;grid-column:2}
   .field input,.find input,.seek input,textarea,select,.card input{font-size:16px}
+  #events li{content-visibility:auto;contain-intrinsic-size:auto 58px}#hist tr{content-visibility:auto;contain-intrinsic-size:auto 118px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-
-/* phones, tablets and whoever wants less motion (see `lite`): the same picture, without what has to be computed in
-   every frame of scrolling: no blur of what is behind, no parallax, fewer lights that blink, smaller shadows */
-.lite body::before{bottom:auto;height:100lvh;will-change:transform}
-.lite :is(.panel,.top.stuck),.lite dialog::backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}
-.lite dialog::backdrop{background:rgba(4,16,26,.72)}
-.lite .panel{box-shadow:inset 0 1px 0 var(--lip),0 2px 6px -2px var(--shade)}
-.lite .top.stuck{background:color-mix(in srgb,var(--base) 96%,transparent);box-shadow:0 1px 0 var(--line)}
-.lite .room{box-shadow:inset 0 1px 0 var(--lip);transition:none}
-.lite :is(.wall,.rack,.unit,.sign>span),.lite .slot::before,.lite .rack::after{translate:none}
-.lite .rack::before{translate:0 -5px}
-.lite .rack{transition:transform .5s cubic-bezier(.3,.8,.3,1)}.lite .rack.back{filter:none}
-.lite .frame{box-shadow:inset 0 0 0 1px var(--rim),inset 0 2px 0 var(--rim)}
-.lite :is(.racks,.rtabs){-webkit-mask-image:none;mask-image:none}
-.lite :is(.unit,.box,.disp),.lite .gauge s::before{transition:none}
-.lite .busy .bezel u::before,.lite :is(.starting,.busy,.error) .leds i+i,.lite .arrive .box,.lite .ping0 .rack:not(.back) .frame{animation:none}
-.lite .brand img{filter:none}
-.lite dialog{box-shadow:none}
-.lite #events li{content-visibility:auto;contain-intrinsic-size:auto 58px}
-@media(max-width:700px){.lite #hist tr{content-visibility:auto;contain-intrinsic-size:auto 118px}}
 </style>
 </head>
 <body>
@@ -654,9 +428,9 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="m7 9.500 3 2.500-3 2.500M12.500 15H17"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.500v8M7.200 6.700a7.300 7.300 0 1 0 9.600 0"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5.500v13M15 5.500v13"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/></symbol>
   <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.200"/><path d="M12 2.500V6M12 18v3.500M2.500 12H6M18 12h3.500"/></symbol>
   <symbol id="i-rack" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.800"/><rect x="4" y="13" width="16" height="7" rx="1.800"/><path d="M7.500 7.500h.01M7.500 16.500h.01M11.500 7.500H17M11.500 16.500H17"/></symbol>
@@ -673,66 +447,43 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 <main id="app" hidden>
   <div class="top" id="top">
     <div class="brand"><img src="/icon-192.png" alt=""><span data-t="title"></span></div>
-    <div class="pills"><span class="pill" id="p_gh"></span><span class="pill" id="p_docker"></span><span class="pill" id="p_state"></span></div>
     <nav class="menu" id="menu" data-l="menu"><button type="button" data-win="w_targets"><svg class="i"><use href="#i-target"/></svg><span data-t="targets"></span><span class="n" id="n_targets"></span></button><button type="button" data-win="w_runners"><svg class="i"><use href="#i-rack"/></svg><span data-t="runners"></span><span class="n" id="n_runners"></span></button><button type="button" data-win="w_history"><svg class="i"><use href="#i-clock"/></svg><span data-t="history"></span></button><button type="button" data-win="w_events"><svg class="i"><use href="#i-bell"/></svg><span data-t="events"></span><span class="n" id="n_events"></span></button><button type="button" data-win="w_profiles"><svg class="i"><use href="#i-box"/></svg><span data-t="profiles"></span><span class="n" id="n_profiles"></span></button><button type="button" data-win="w_caches"><svg class="i"><use href="#i-disk"/></svg><span data-t="caches"></span></button><button type="button" data-win="w_hook"><svg class="i"><use href="#i-bolt"/></svg><span data-t="hook"></span><span class="n" id="n_hook"></span></button><button id="b_settings" type="button"><svg class="i"><use href="#i-tune"/></svg><span data-t="settings"></span></button></nav>
+    <div class="pills"><span class="pill" id="p_gh"></span><span class="pill" id="p_docker"></span></div>
+    <button class="btn" id="b_pause" type="button" aria-pressed="false"><svg class="i"><use href="#i-pause"/></svg><span></span></button>
     <button class="quiet" id="b_logout" type="button" data-l="logout" hidden><svg class="i"><use href="#i-out"/></svg></button>
   </div>
 
-  <section class="hero" id="hero">
-    <div class="say" id="say">
-      <h1 id="headline"></h1>
-      <p class="dim" id="checked"></p>
-      <div id="errors"></div>
+  <div class="panel login" id="login" hidden>
+    <h1 id="login_title"></h1>
+    <p class="dim" id="login_text"></p>
+    <div id="code_box" hidden>
+      <div class="keys" id="code" role="text"></div>
       <div class="acts">
-        <button class="btn prime" id="b_refresh" type="button"><svg class="i"><use href="#i-refresh"/></svg><span data-t="refresh"></span></button>
+        <a class="btn prime" id="b_open" target="_blank" rel="noopener noreferrer"><svg class="i"><use href="#i-link"/></svg><span data-t="openGh"></span></a>
+        <button class="btn" id="b_copy" type="button"><svg class="i"><use href="#i-copy"/></svg><span data-t="copy"></span></button>
+        <button class="quiet" id="b_cancel" type="button" data-t="cancel"></button>
       </div>
+      <p class="waiting dim" data-t="waiting" role="status"></p>
     </div>
+    <p class="msg bad" id="login_msg" role="alert"></p>
+    <div class="acts" id="start_box"><button class="btn prime big" id="b_start" type="button" data-t="signinGh"></button></div>
+    <details id="token_box"><summary data-t="useToken"></summary>
+      <p class="dim small" data-t="tokenHelp"></p>
+      <form class="inline" id="token_form"><input id="f_token" type="password" autocomplete="off" data-l="token"><button class="btn" id="b_token" data-t="signin"></button></form>
+      <p class="msg bad" id="token_msg" role="alert"></p>
+    </details>
+  </div>
 
-    <div class="panel login" id="login" hidden>
-      <h1 id="login_title"></h1>
-      <p class="dim" id="login_text"></p>
-      <div id="code_box" hidden>
-        <div class="keys" id="code" role="text"></div>
-        <div class="acts">
-          <a class="btn prime" id="b_open" target="_blank" rel="noopener noreferrer"><svg class="i"><use href="#i-link"/></svg><span data-t="openGh"></span></a>
-          <button class="btn" id="b_copy" type="button"><svg class="i"><use href="#i-copy"/></svg><span data-t="copy"></span></button>
-          <button class="quiet" id="b_cancel" type="button" data-t="cancel"></button>
-        </div>
-        <p class="waiting dim" data-t="waiting" role="status"></p>
-      </div>
-      <p class="msg bad" id="login_msg" role="alert"></p>
-      <div class="acts" id="start_box"><button class="btn prime big" id="b_start" type="button" data-t="signinGh"></button></div>
-      <details id="token_box"><summary data-t="useToken"></summary>
-        <p class="dim small" data-t="tokenHelp"></p>
-        <form class="inline" id="token_form"><input id="f_token" type="password" autocomplete="off" data-l="token"><button class="btn" id="b_token" data-t="signin"></button></form>
-        <p class="msg bad" id="token_msg" role="alert"></p>
-      </details>
-    </div>
-
-    <div class="room" id="room">
-      <div class="wall"></div><div class="rail" id="rail"><i></i></div>
-      <div class="racks" id="racks" role="group" tabindex="0" data-l="racks"></div>
-      <div class="hud"><span class="lcd" id="lcd"><i class="lamp"></i><span></span></span><button class="quiet" id="b_slots" type="button" data-l="slotsEdit"><svg class="i"><use href="#i-tune"/></svg></button><div class="rtabs" id="rtabs" role="group" data-l="targets" hidden></div></div>
-      <div class="supply">
-        <svg id="plugs" viewBox="0 0 212 250" aria-hidden="true">
-          <defs><linearGradient id="g1" x2="0" y2="1"><stop stop-color="#fdfefe"/><stop offset="1" stop-color="#b9ccd6"/></linearGradient><linearGradient id="g2" x2="0" y2="1"><stop stop-color="#4b6371"/><stop offset=".45" stop-color="#2a3e4a"/><stop offset="1" stop-color="#101c24"/></linearGradient><linearGradient id="g3" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#8b9ba4"/></linearGradient></defs>
-          <path class="wire1" id="wire1"/><path class="wire2" id="wire2"/>
-          <g id="plug"><rect x="0" y="-15" width="24" height="6" rx="2.500" fill="url(#g3)"/><rect x="0" y="9" width="24" height="6" rx="2.500" fill="url(#g3)"/>
-            <path d="M-78-7h20l10-13q4-6 11-6h27q8 0 8 8v36q0 8-8 8h-27q-7 0-11-6l-10-13h-20z" fill="url(#g2)"/><path d="M-2-24v48M-30-14v28M-22-14v28M-14-14v28" stroke="#6d8694" stroke-width="2.500" stroke-linecap="round" opacity=".6"/></g>
-          <g><rect x="148" y="22" width="50" height="104" rx="11" fill="url(#g1)"/><rect x="141" y="42" width="12" height="64" rx="4" fill="#8ea6b2"/><path d="M148 33q0-11 11-11h28q11 0 11 11" fill="none" stroke="#fff" stroke-width="1.500"/><circle class="led-w" cx="178" cy="74" r="5"/></g>
-          <g id="spark"><path d="M150 44v-22M128 52l-14-15M172 52l14-15M126 74h-20M130 96l-13 13M150 104v18" fill="none"/></g>
-        </svg>
-        <button class="power" id="b_pause" type="button" aria-labelledby="pause_t" aria-describedby="pause_d"><svg class="i"><use href="#i-power"/></svg></button><b id="pause_t"></b>
-        <p class="dim small" id="pause_d"></p>
-      </div>
-    </div>
-
-    <div class="panel" id="line">
-      <header><h2 data-t="line"></h2><span class="dim small" id="line_count"></span></header>
-      <ol class="queue scroll" id="queue" tabindex="0" data-l="line"></ol>
-      <p class="dim small" id="no_line" data-t="lineNone"></p>
-    </div>
-  </section>
+  <div class="status" id="status">
+    <button class="quiet" id="b_slots" type="button"><b id="lcd"></b><span id="auto"></span></button>
+    <button class="quiet" id="b_line" type="button" aria-expanded="false" aria-controls="line" hidden><span></span><svg class="i chev"><use href="#i-down"/></svg></button>
+    <span class="pill warn" id="p_state" role="status" hidden></span>
+    <span class="checked"><span class="dim small" id="checked"></span><button class="quiet" id="b_refresh" type="button" data-l="refresh"><svg class="i"><use href="#i-refresh"/></svg></button></span>
+  </div>
+  <div id="errors"></div>
+  <div class="panel" id="line" hidden><ol class="queue scroll" id="queue" tabindex="0" data-l="line"></ol></div>
+  <div class="racks" id="racks" role="group" data-l="racks"></div>
+  <div class="none" id="no_racks" hidden><p class="dim" data-t="hNone"></p><button class="btn prime" id="b_first" type="button"><svg class="i"><use href="#i-plus"/></svg><span data-t="add"></span></button></div>
 </main>
 
 <dialog class="win" id="w_targets" aria-labelledby="h_targets">
@@ -831,7 +582,9 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
     <button class="quiet" id="set_close" type="button" data-l="close"><svg class="i"><use href="#i-x"/></svg></button></header>
   <div class="pane scroll" id="pane_global" role="tabpanel" aria-labelledby="t_global"><form id="global_form" novalidate>
       <div class="fields">
-        <div class="field"><div class="top-l"><label for="g_max" data-t="maxTotal"></label></div><input id="g_max" type="number" min="1" max="64" step="1" required aria-describedby="g_max_help"><p class="dim small hint" id="g_max_help" data-t="maxHint"></p></div>
+        <div class="field whole"><div class="top-l"><label for="g_mode" data-t="maxTotal"></label></div>
+          <div class="limits"><select id="g_mode" aria-describedby="g_max_help"><option value="" data-t="maxFixed"></option><option value="auto" data-t="maxAuto"></option></select><input id="g_max" type="number" min="1" max="64" step="1" required data-l="maxTotal"><span class="auto"><label for="g_min" data-t="autoMin"></label><input id="g_min" type="number" min="1" max="64" step="1" required></span><span class="auto"><label for="g_ceil" data-t="autoMax"></label><input id="g_ceil" type="number" min="1" max="64" step="1" required></span></div>
+          <p class="dim small hint" id="g_max_help"></p></div>
         <div class="field"><div class="top-l"><label for="g_idle" data-t="idleT"></label></div><input id="g_idle" type="number" min="30" max="86400" step="1" required></div>
         <div class="field"><div class="top-l"><label for="g_poll" data-t="poll"></label></div><input id="g_poll" type="number" min="15" max="600" step="1" required></div>
         <div class="field"><div class="top-l"><label for="g_image" data-t="image"></label></div><input id="g_image" spellcheck="false" autocapitalize="off" required></div>
@@ -873,17 +626,17 @@ select option,select optgroup{background:var(--solid);color:var(--fg)}
 "use strict";
 const T = {
   de: {title:"Runner Manager",logout:"Abmelden",refresh:"Jetzt prüfen",pause:"Pausieren",resume:"Fortsetzen",cancel:"Abbrechen",close:"Schließen",save:"Speichern",saving:"Speichert …",saved:"Gespeichert.",
-    ghMiss:"GitHub CLI fehlt",ghNo:"Nicht angemeldet",dockerOk:"Docker ok",dockerBad:"Docker nicht erreichbar",active:"Aktiv",paused:"Pausiert",
+    ghMiss:"GitHub CLI fehlt",ghNo:"Nicht angemeldet",dockerOk:"Docker ok",dockerBad:"Docker nicht erreichbar",
     signinGh:"Mit GitHub anmelden",loginTitle:"Verbinde deinen GitHub-Account",loginText:"Danach wählst du Repositories aus, und Runner starten von selbst, sobald dort Jobs warten.",
     codeTitle:"Gib diesen Code auf GitHub ein",codeText:"Öffne GitHub, füge den Code ein und bestätige den Zugriff.",openGh:"GitHub öffnen",copy:"Code kopieren",copied:"Kopiert",copyFail:"Kopieren ging nicht. Bitte den Code markieren und kopieren.",
     waiting:"Warte auf die Bestätigung bei GitHub …",loginFailed:"Anmeldung fehlgeschlagen",newCode:"Neuen Code anfordern",loginDone:"Angemeldet. Konto wird geladen …",starting:"Code wird angefordert …",
     ghMissTitle:"GitHub CLI fehlt",ghMissText:"Auf dem Server ist das Programm gh nicht installiert. Aktualisiere das Container-Image und lade die Seite neu.",
     useToken:"Stattdessen ein Token verwenden",token:"Zugriffstoken",tokenHelp:"Persönliches Zugriffstoken mit dem Scope repo, für Organisationen auch admin:org, dazu admin:org_hook für den Webhook. Es bleibt auf dem Server und wird nie angezeigt.",signin:"Anmelden",
     logoutQ:"Bei GitHub abmelden?",logoutText:"Ohne Anmeldung werden keine Jobs erkannt und keine neuen Runner gestartet.",
-    hNone:"Wähle ein Ziel, damit Runner starten können",hPaused:"Pausiert, es starten keine neuen Runner",hQuiet:"Alles ruhig, kein Job wartet",
-    hBusy:(b,w) => (b === 1 ? "1 Runner arbeitet" : b + " Runner arbeiten") + (w ? ", " + (w === 1 ? "1 Job wartet" : w + " Jobs warten") : ""),
-    hWait:w => w === 1 ? "1 Job wartet auf einen Runner" : w + " Jobs warten auf Runner",
-    checked:t => "Zuletzt geprüft vor " + t,never:"Noch nicht geprüft",rack:(b,i,s,n) => `${b} arbeiten, ${i} bereit, ${s} starten, ${n} Plätze insgesamt`,
+    hNone:"Wähle ein Ziel, damit Runner starten können",hPaused:"Pausiert, es starten keine neuen Runner",
+    
+    
+    checked:t => "Geprüft vor " + t,never:"Noch nicht geprüft",
     targets:"Ziele",targetsHelp:"Repositories und Organisationen, für die Runner laufen",search:"Suchen",searchPh:"Repository oder Organisation",reload:"Neu laden",
     loading:"Liste wird geladen …",noHits:"Nichts gefunden. Angezeigt werden nur Repositories, die du verwalten darfst.",listFail:"Die Liste konnte nicht geladen werden.",orgs:"Organisationen",repos:"Repositories",added:"Ausgewählt",
     count:(n,s) => `${n} Treffer, ${s} ausgewählt`,noTargets:"Noch kein Ziel ausgewählt. Suche oben ein Repository oder eine Organisation und hake sie an.",
@@ -900,13 +653,17 @@ const T = {
     defaults:"Standard",
     watch:"Beobachtete Repositories bei Organisationen",watchHelp:"Ein owner/repo pro Zeile. Leer bedeutet: die 10 zuletzt gepushten.",
     sock:"Docker-Socket in die Runner aller Ziele einhängen",sockHelp:"Nur der Standard: Ein Ziel kann es in seinen Einstellungen selbst festlegen, und das ist der bessere Weg. Achtung: Wer in einem der Repositories einen Workflow ausführen kann, bekommt damit Root-Rechte auf dem Host.",dAccess:"Docker-Zugriff",dUse:"Docker-Socket des Hosts in die Runner",dWarn:"Der Docker-Socket ist wie Root-Zugriff auf das NAS",dWarnText:"Jeder, der in diesem Ziel einen Workflow ausführen kann, kann damit alle Container, Volumes und Dateien des Hosts lesen und ändern. Nur für private Repositories, bei denen du allen Beteiligten vertraust. Niemals für öffentliche Repositories: Dort kann auch ein Pull Request aus einem fremden Fork Workflows starten.",dNeed:"Ein Profil dieses Ziels enthält Docker, aber die Runner haben keinen Docker-Zugriff. docker und docker compose finden so keinen Server.",dOn:"Die Runner laufen dann im Netz des Hosts: Was ein Job mit docker compose veröffentlicht, erreicht er unter localhost. Sein Arbeitsordner hat denselben Pfad wie auf dem Host, docker run -v \"$PWD:/x\" funktioniert also. Gleichzeitige Jobs teilen sich die Ports: Nutzen sie dieselben, setze das Maximum dieses Ziels auf 1.",dWork:"Arbeitsordner sind für docker run -v nicht sichtbar: ",
+    slots:(u,n) => `${u} / ${n} Slots`,waitN:n => n === 1 ? "1 wartet" : n + " warten",maxFixed:"Feste Zahl",maxAuto:"Auto, nach Auslastung",autoMin:"Mindestens",autoMax:"Höchstens",autoOrder:"Das Minimum darf nicht über der Obergrenze liegen.",
+    autoHint:"Einer mehr, wenn Jobs warten, die CPU unter 60 % liegt und genug RAM frei ist. Einer weniger, wenn die CPU eine Minute lang über 85 % liegt oder der RAM knapp wird. Laufende Jobs werden dafür nie abgebrochen.",
+    auto:(l,m,c) => `Auto: ${l} von max ${m}` + (c == null ? "" : `, CPU ${c} %`),autoMem:(f,t,l) => `RAM frei: ${f} von ${t}, Last je Kern: ${l.toLocaleString(LANG)}`,
+    autoWhy:{measuring:"misst noch",raised:"eben erhöht",lowered_cpu:"gesenkt, CPU voll",lowered_memory:"gesenkt, RAM knapp",hot_cpu:"CPU voll",hot_memory:"RAM knapp",floor:"ausgelastet, laufende Jobs bleiben",no_demand:"mehr wird nicht gebraucht",ceiling:"Obergrenze erreicht",cooldown:"wartet nach der letzten Änderung",cpu:"CPU reicht nicht für mehr",memory:"RAM reicht nicht für mehr",load:"Systemlast zu hoch für mehr"},
     offline:"Server nicht erreichbar. Neuer Versuch läuft …",s:{starting:"startet",idle:"bereit",busy:"arbeitet",removing:"wird entfernt",done:"fertig",error:"Fehler",exited:"beendet"},
-    hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Zieht den Stecker: keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Steckt den Stecker wieder ein, wartende Jobs bekommen Runner.",
-    lcd:(u,n,w) => `${u} / ${n} Slots belegt` + (w ? `, ${w} ${w === 1 ? "wartet" : "warten"}` : ""),slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",locked:"Globales Limit",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",noRack:"Kein Ziel",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
-    line:"Warteschlange",lineCount:n => n === 1 ? "1 Job" : n + " Jobs, ältester zuerst",lineNone:"Kein Job wartet. Sind alle Slots belegt, reihen sich neue Jobs hier ein.",lineSince:"Wartezeit",
+    hPausedBusy:n => n === 1 ? "Pausiert, 1 Job läuft noch zu Ende" : `Pausiert, ${n} Jobs laufen noch zu Ende`,finishing:"läuft noch",pauseInfo:"Keine neuen Runner. Laufende Jobs arbeiten zu Ende.",resumeInfo:"Wartende Jobs bekommen wieder Runner.",
+    slotsEdit:"Globales Maximum ändern",racks:"Server-Racks",lockedInfo:"Gesperrt, das globale Maximum ist erreicht",rackOf:(p,i,n) => p + (n > 1 ? `, Rack ${i} von ${n}` : ""),
+    line:"Warteschlange",lineSince:"Wartezeit",
     add:"Hinzufügen",noOver:"Noch kein Ziel ausgewählt. Füge ein Repository oder eine Organisation hinzu.",overOn:(a,n) => a === n ? "" : `${a} von ${n} eingeschaltet`,openTarget:p => "Einstellungen öffnen: " + p,unsaved:"Noch nicht gespeichert.",
     upFor:t => "läuft seit " + t,
-    logSearch:"Protokoll durchsuchen",logPrev:"Voriger Treffer",logNext:"Nächster Treffer",logTimes:"Zeiten",logRaw:"Roh",logSteps:"Schritte des Jobs",logEarlier:n => `${n} frühere Zeilen anzeigen`,logStart:"Der Anfang dieses langen Protokolls fehlt.",logNoLines:"Dieser Runner gibt keine Zeilen her, solange der Job läuft. Sie erscheinen am Ende aus GitHubs Protokoll.",logNoSteps:e => "GitHub nennt die Schritte dieses Jobs nicht: " + e,logOther:"Ausgabe",jobEnd:{success:"Job erfolgreich",failure:"Job fehlgeschlagen",skipped:"Job übersprungen",cancelled:"Job abgebrochen"},stepS:{success:"erfolgreich",failure:"fehlgeschlagen",skipped:"übersprungen",cancelled:"abgebrochen",run:"läuft",wait:"wartet"},startedAgo:t => "Gestartet " + t,
+    logSearch:"Protokoll durchsuchen",logPrev:"Voriger Treffer",logNext:"Nächster Treffer",logTimes:"Zeiten",logRaw:"Roh",logSteps:"Schritte des Jobs",logEarlier:n => `${n} frühere Zeilen anzeigen`,logStart:"Der Anfang dieses langen Protokolls fehlt.",logNoLines:"Dieser Runner gibt keine Zeilen her, solange der Job läuft. Sie erscheinen am Ende aus GitHubs Protokoll.",logNoSteps:e => "GitHub nennt die Schritte dieses Jobs nicht: " + e,logOther:"Ausgabe",jobEnd:{success:"Job erfolgreich",failure:"Job fehlgeschlagen",skipped:"Job übersprungen",cancelled:"Job abgebrochen"},stepS:{success:"erfolgreich",failure:"fehlgeschlagen",skipped:"übersprungen",cancelled:"abgebrochen",run:"läuft",wait:"wartet"},
     console:"Konsole",copyLog:"Kopieren",loadLog:"Protokoll wird geladen …",copyLogFail:"Kopieren ging nicht",download:"Als .txt laden",jump:n => n ? `Zum Ende, ${n} neue ${n === 1 ? "Zeile" : "Zeilen"}` : "Zum Ende",
     noteSaved:"Der Container ist weg. Das hier ist sein gespeichertes Protokoll.",noteNone:"Für diesen Runner gibt es kein Protokoll.",noteWait:"Noch keine Ausgabe, der Container startet gerade.",noteFail:e => "Protokoll nicht abrufbar: " + e,skipped:"… Zeilen ausgelassen …",
     lines:(n,live) => (n === 1 ? "1 Zeile" : n + " Zeilen") + (live ? ", wird laufend aktualisiert" : ""),
@@ -914,7 +671,7 @@ const T = {
     histNone:"Noch kein Verlauf. Beendete Runner stehen später hier, mit ihrem Protokoll.",histNoHit:"Kein Eintrag passt zu Suche und Filter.",histFail:e => "Der Verlauf konnte nicht geladen werden: " + e,
     histCount:(n,t) => t > n ? `${n} von ${t}` : t === 1 ? "1 Eintrag" : t + " Einträge",openLog:n => "Protokoll öffnen: " + n,
     r:{finished:"Job erledigt",idle:"Leerlauf",never_registered:"Nie angemeldet",manual:"Von Hand entfernt",error:"Fehler",cache_cleaned:"Cache geleert"},
-    menu:"Menü",raise:p => p + " nach vorne holen",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
+    menu:"Menü",nErr:n => n === 1 ? "1 Fehler" : n + " Fehler",nWarn:n => n === 1 ? "1 neue Warnung" : n + " neue Warnungen",ago:t => "vor " + t,days:n => n + " Tagen",on:"An",offS:"Aus",
     profiles:"Profile",profile:"Profil",profileLabel:"Standard, wenn ein Job kein anderes Profil verlangt",labelOf:"Label im Workflow",noLabel:"keins",orNone:" oder ohne Label",more:"Weitere Profile je Label",moreHelp:"Ein Job bekommt das Profil, dessen Label in runs-on steht. Der Runner hat dann nur dieses Profil-Label.",addProfile:"Profil hinzufügen …",mkDef:"Als Standard",mkDefOf:n => n + " als Standard nehmen",drop:"Entfernen",dropOf:n => n + " entfernen",needLabel:n => "Label für " + n + " fehlt.",includesP:n => "enthält " + n,pfInc:"Enthält diese Profile (optional)",pfIncHelp:"Ihre Pakete, Befehle und Variablen kommen zuerst, in dieser Reihenfolge. Danach das, was du unten einträgst.",profileIs:p => "Profil: " + p,profilesHelp:"Ein Profil legt fest, was im Runner-Container schon installiert ist. Das Image wird einmal gebaut, danach starten die Jobs ohne Installation. Welche Profile ein Ziel nutzt, stellst du beim Ziel ein: eines als Standard, weitere je Label im Workflow.",
     presets:"Vorlagen",customs:"Eigene Profile",newProfile:"Neues Profil",noCustoms:"Noch kein eigenes Profil. Lege eines an, wenn die Vorlagen nicht reichen.",edit:"Bearbeiten",editT:p => p + " bearbeiten",del:"Löschen",delQ:p => `Profil ${p} löschen?`,delText:"Das geht nur, wenn kein Ziel es mehr nutzt und kein anderes Profil es enthält.",
     presetN:{base:"Standard"},presetD:{base:"Nur das Runner-Image, nichts zusätzlich","node-rust":"Node.js 24 LTS, npm, pnpm und Rust stable, z. B. für napi oder wasm",tauri:"Rust stable, Node.js 22 LTS, npm, pnpm, WebKitGTK 4.1 und GTK 3 für Tauri unter Linux",go:"Neueste Go-Version, git und build-essential für cgo",php:"PHP mit den üblichen Erweiterungen und Composer",ruby:"Ruby, Bundler, Compiler und Bibliotheken für native Gems",flutter:"Flutter stable mit Dart, für Web und Linux-Desktop, ohne Android SDK",docker:"Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx und compose. Braucht den Docker-Zugriff in den Einstellungen des Ziels",playwright:"Node.js 24 LTS, npm, pnpm und Playwright mit Chromium, Firefox und WebKit",android:"Android SDK (cmdline-tools, platform-tools, Plattform 36, Build-Tools 36) und JDK 21, nur x86_64"},
@@ -942,17 +699,17 @@ const T = {
     noCaches:"Noch kein Cache. Er entsteht mit dem ersten Runner eines Ziels.",noCache:"Noch kein Cache angelegt. Er entsteht mit dem ersten Runner.",clear:"Leeren",clearCache:"Cache leeren",clearAll:"Alle freien leeren",cleanNow:"Jetzt aufräumen",clearQ:p => `Cache von ${p} leeren?`,clearAllQ:"Alle freien Caches leeren?",clearText:"Der nächste Job lädt wieder alles herunter.",clearYes:"Leeren",cleared:"Cache geleert.",cleanStarted:"Aufräumen läuft im Hintergrund.",
     cacheSum:(n,t) => (n === 1 ? "1 Cache" : n + " Caches") + ", " + t,sizeOf:(a,b) => `${a} von ${b}`,cacheUse:"Cache nutzen",cacheMax:"Maximale Größe (GB)",useDef:on => "Standard " + (on ? "(an)" : "(aus)"),cOn:"Caches verwenden",cAuto:"Automatisch aufräumen",cMax:"Maximale Größe je Ziel (GB)",cDays:"Löschen, wenn ungenutzt seit (Tagen)",cCheck:"Prüfen alle (Minuten)"},
   en: {title:"Runner Manager",logout:"Sign out",refresh:"Check now",pause:"Pause",resume:"Resume",cancel:"Cancel",close:"Close",save:"Save",saving:"Saving …",saved:"Saved.",
-    ghMiss:"GitHub CLI missing",ghNo:"Not signed in",dockerOk:"Docker ok",dockerBad:"Docker unreachable",active:"Active",paused:"Paused",
+    ghMiss:"GitHub CLI missing",ghNo:"Not signed in",dockerOk:"Docker ok",dockerBad:"Docker unreachable",
     signinGh:"Sign in with GitHub",loginTitle:"Connect your GitHub account",loginText:"Then pick repositories, and runners start by themselves as soon as jobs are waiting there.",
     codeTitle:"Enter this code on GitHub",codeText:"Open GitHub, paste the code and approve access.",openGh:"Open GitHub",copy:"Copy code",copied:"Copied",copyFail:"Copying did not work. Please select the code and copy it.",
     waiting:"Waiting for your approval on GitHub …",loginFailed:"Sign-in failed",newCode:"Get a new code",loginDone:"Signed in. Loading your account …",starting:"Requesting a code …",
     ghMissTitle:"GitHub CLI is missing",ghMissText:"The program gh is not installed on the server. Update the container image and reload this page.",
     useToken:"Use a token instead",token:"Access token",tokenHelp:"Personal access token with the scope repo, for organizations also admin:org, and admin:org_hook for the webhook. It stays on the server and is never shown.",signin:"Sign in",
     logoutQ:"Sign out of GitHub?",logoutText:"Without a sign-in, no jobs are detected and no new runners start.",
-    hNone:"Pick a target so runners can start",hPaused:"Paused, no new runners will start",hQuiet:"All quiet, no jobs are waiting",
-    hBusy:(b,w) => (b === 1 ? "1 runner is working" : b + " runners are working") + (w ? ", " + (w === 1 ? "1 job is waiting" : w + " jobs are waiting") : ""),
-    hWait:w => w === 1 ? "1 job is waiting for a runner" : w + " jobs are waiting for runners",
-    checked:t => "Last checked " + t + " ago",never:"Not checked yet",rack:(b,i,s,n) => `${b} working, ${i} ready, ${s} starting, ${n} slots in total`,
+    hNone:"Pick a target so runners can start",hPaused:"Paused, no new runners will start",
+    
+    
+    checked:t => "Checked " + t + " ago",never:"Not checked yet",
     targets:"Targets",targetsHelp:"Repositories and organizations that get runners",search:"Search",searchPh:"Repository or organization",reload:"Reload",
     loading:"Loading the list …",noHits:"Nothing found. Only repositories you administer are listed.",listFail:"The list could not be loaded.",orgs:"Organizations",repos:"Repositories",added:"Selected",
     count:(n,s) => `${n} found, ${s} selected`,noTargets:"No target selected yet. Search for a repository or organization above and tick it.",
@@ -969,13 +726,17 @@ const T = {
     defaults:"Defaults",
     watch:"Watched repositories of organizations",watchHelp:"One owner/repo per line. Empty means: the 10 most recently pushed.",
     sock:"Mount the Docker socket into the runners of all targets",sockHelp:"Only the default: a target can decide for itself in its settings, and that is the better way. Warning: whoever can run a workflow in one of the repositories gets root on the host.",dAccess:"Docker access",dUse:"The host's Docker socket in the runners",dWarn:"The Docker socket is like root access to the NAS",dWarnText:"Everyone who can run a workflow in this target can use it to read and change all containers, volumes and files of the host. Only for private repositories where you trust everybody involved. Never for public repositories: there, a pull request from a stranger's fork can start workflows, too.",dNeed:"A profile of this target contains Docker, but the runners have no Docker access. docker and docker compose will find no server.",dOn:"The runners are then in the network of the host: what a job publishes with docker compose is at localhost. Its work folder has the same path as on the host, so docker run -v \"$PWD:/x\" works. Jobs at the same time share the ports: if they use the same ones, set the maximum of this target to 1.",dWork:"Work folders are not visible to docker run -v: ",
+    slots:(u,n) => `${u} / ${n} slots`,waitN:n => n + " waiting",maxFixed:"Fixed number",maxAuto:"Auto, by load",autoMin:"At least",autoMax:"At most",autoOrder:"The minimum must not be above the ceiling.",
+    autoHint:"One more when jobs are waiting, the CPU is below 60 % and enough memory is free. One less when the CPU is above 85 % for a minute or memory runs short. Running jobs are never cancelled for it.",
+    auto:(l,m,c) => `Auto: ${l} of max ${m}` + (c == null ? "" : `, CPU ${c} %`),autoMem:(f,t,l) => `Memory free: ${f} of ${t}, load per core: ${l.toLocaleString(LANG)}`,
+    autoWhy:{measuring:"still measuring",raised:"just raised",lowered_cpu:"lowered, CPU full",lowered_memory:"lowered, memory short",hot_cpu:"CPU full",hot_memory:"memory short",floor:"busy, running jobs stay",no_demand:"no more needed",ceiling:"ceiling reached",cooldown:"waiting after the last change",cpu:"CPU has no room for more",memory:"memory has no room for more",load:"system load too high for more"},
     offline:"Server unreachable. Retrying …",s:{starting:"starting",idle:"ready",busy:"working",removing:"being removed",done:"done",error:"error",exited:"finished"},
-    hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"Pulls the plug: no new runners. Running jobs finish.",resumeInfo:"Plugs it back in, waiting jobs get runners.",
-    lcd:(u,n,w) => `${u} / ${n} slots used` + (w ? `, ${w} waiting` : ""),slotsEdit:"Change the global maximum",racks:"Server racks",locked:"Global limit",lockedInfo:"Locked, the global maximum is reached",noRack:"No target",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
-    line:"Waiting list",lineCount:n => n === 1 ? "1 job" : n + " jobs, oldest first",lineNone:"No job is waiting. When all slots are taken, new jobs line up here.",lineSince:"Waiting time",
+    hPausedBusy:n => n === 1 ? "Paused, 1 job is still finishing" : `Paused, ${n} jobs are still finishing`,finishing:"finishing",pauseInfo:"No new runners. Running jobs finish.",resumeInfo:"Waiting jobs get runners again.",
+    slotsEdit:"Change the global maximum",racks:"Server racks",lockedInfo:"Locked, the global maximum is reached",rackOf:(p,i,n) => p + (n > 1 ? `, rack ${i} of ${n}` : ""),
+    line:"Waiting list",lineSince:"Waiting time",
     add:"Add",noOver:"No target selected yet. Add a repository or an organization.",overOn:(a,n) => a === n ? "" : `${a} of ${n} switched on`,openTarget:p => "Open settings: " + p,unsaved:"Not saved yet.",
     upFor:t => "up for " + t,
-    logSearch:"Search logs",logPrev:"Previous match",logNext:"Next match",logTimes:"Times",logRaw:"Raw",logSteps:"Steps of the job",logEarlier:n => `Show ${n} earlier lines`,logStart:"The beginning of this long log is missing.",logNoLines:"This runner gives no lines while the job runs. They appear at the end, from GitHub's log.",logNoSteps:e => "GitHub does not tell the steps of this job: " + e,logOther:"Output",jobEnd:{success:"Job successful",failure:"Job failed",skipped:"Job skipped",cancelled:"Job cancelled"},stepS:{success:"successful",failure:"failed",skipped:"skipped",cancelled:"cancelled",run:"running",wait:"waiting"},startedAgo:t => "Started " + t,
+    logSearch:"Search logs",logPrev:"Previous match",logNext:"Next match",logTimes:"Times",logRaw:"Raw",logSteps:"Steps of the job",logEarlier:n => `Show ${n} earlier lines`,logStart:"The beginning of this long log is missing.",logNoLines:"This runner gives no lines while the job runs. They appear at the end, from GitHub's log.",logNoSteps:e => "GitHub does not tell the steps of this job: " + e,logOther:"Output",jobEnd:{success:"Job successful",failure:"Job failed",skipped:"Job skipped",cancelled:"Job cancelled"},stepS:{success:"successful",failure:"failed",skipped:"skipped",cancelled:"cancelled",run:"running",wait:"waiting"},
     console:"Console",copyLog:"Copy",loadLog:"Loading the log …",copyLogFail:"Copying failed",download:"Download .txt",jump:n => n ? `Jump to bottom, ${n} new ${n === 1 ? "line" : "lines"}` : "Jump to bottom",
     noteSaved:"The container is gone. This is its saved log.",noteNone:"There is no log for this runner.",noteWait:"No output yet, the container is starting.",noteFail:e => "Log not available: " + e,skipped:"… lines skipped …",
     lines:(n,live) => (n === 1 ? "1 line" : n + " lines") + (live ? ", updating live" : ""),
@@ -983,7 +744,7 @@ const T = {
     histNone:"No history yet. Finished runners will be listed here, with their logs.",histNoHit:"No entry matches the search and filter.",histFail:e => "The history could not be loaded: " + e,
     histCount:(n,t) => t > n ? `${n} of ${t}` : t === 1 ? "1 entry" : t + " entries",openLog:n => "Open log: " + n,
     r:{finished:"Job finished",idle:"Idle timeout",never_registered:"Never registered",manual:"Removed by hand",error:"Error",cache_cleaned:"Cache cleared"},
-    menu:"Menu",raise:p => "Bring " + p + " to the front",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
+    menu:"Menu",nErr:n => n === 1 ? "1 error" : n + " errors",nWarn:n => n === 1 ? "1 new warning" : n + " new warnings",ago:t => t + " ago",days:n => n + " days",on:"On",offS:"Off",
     profiles:"Profiles",profile:"Profile",profileLabel:"Default, when a job asks for no other profile",labelOf:"Label in the workflow",noLabel:"none",orNone:" or without a label",more:"More profiles by label",moreHelp:"A job gets the profile whose label is in runs-on. The runner then has only that profile label.",addProfile:"Add a profile …",mkDef:"Make default",mkDefOf:n => "Make " + n + " the default",drop:"Remove",dropOf:n => "Remove " + n,needLabel:n => "The label for " + n + " is missing.",includesP:n => "includes " + n,pfInc:"Includes these profiles (optional)",pfIncHelp:"Their packages, commands and variables come first, in this order. What you enter below follows.",profileIs:p => "Profile: " + p,profilesHelp:"A profile decides what is already installed in the runner container. Its image is built once, after that jobs start without installing. You choose the profiles of a target in its settings: one as the default, more of them by a label in the workflow.",
     presets:"Presets",customs:"Your profiles",newProfile:"New profile",noCustoms:"No profile of your own yet. Create one when the presets are not enough.",edit:"Edit",editT:p => "Edit " + p,del:"Delete",delQ:p => `Delete the profile ${p}?`,delText:"This only works when no target uses it and no other profile includes it any more.",
     presetN:{base:"Base"},presetD:{base:"The plain runner image, nothing added","node-rust":"Node.js 24 LTS, npm, pnpm and Rust stable, e.g. for napi or wasm",tauri:"Rust stable, Node.js 22 LTS, npm, pnpm, WebKitGTK 4.1 and GTK 3 for Tauri on Linux",go:"Newest Go version, git, and build-essential for cgo",php:"PHP with the usual extensions, and Composer",ruby:"Ruby, Bundler, compiler and libraries for native gems",flutter:"Flutter stable with Dart, for web and Linux desktop, without the Android SDK",docker:"Docker CLI, buildx and compose. Needs the Docker access in the settings of the target","node-docker":"Node.js 24 LTS, npm, pnpm, Docker CLI, buildx and compose. Needs the Docker access in the settings of the target",playwright:"Node.js 24 LTS, npm, pnpm, and Playwright with Chromium, Firefox and WebKit",android:"Android SDK (cmdline-tools, platform-tools, platform 36, build-tools 36) and JDK 21, x86_64 only"},
@@ -1036,12 +797,7 @@ const quiet = r => r.state === "busy" && r.quiet_secs >= 300 ? L.quietFor(dur(r.
 const born = r => r.started || (r.age_secs == null ? null : S.now - r.age_secs);
 const web = u => /^https:\/\//.test(u || "") ? u : "";
 const link = (t, u) => { if (!web(u)) return el("span", "", t); const a = el("a", "", t); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; };
-const calm = matchMedia("(prefers-reduced-motion: reduce)"), mouse = matchMedia("(hover: hover)"), phone = matchMedia("(max-width: 700px)");
-/** Whether the effects that cost something in every frame are left out: small and touch screens, less motion wanted, a very weak machine. */
-const LITE = [calm, matchMedia("(max-width: 820px)"), matchMedia("(hover: none) and (pointer: coarse)")];
-let lite = false;
-const setLite = () => { lite = LITE.some(m => m.matches) || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2; document.documentElement.classList.toggle("lite", lite); };
-setLite(); LITE.forEach(m => m.addEventListener("change", setLite));
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function stamp(ts) {
   const d = new Date(ts * 1000), t = el("time", "num", (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString(LANG, {day:"2-digit", month:"2-digit"}) + " ") + d.toLocaleTimeString(LANG, {hour:"2-digit", minute:"2-digit", second:"2-digit"}));
   t.dateTime = d.toISOString(); return t;
@@ -1142,15 +898,15 @@ function render() {
   $("app").hidden = false;
   setPill("p_gh", !g.installed ? L.ghMiss : g.signed_in ? "GitHub: " + g.login : L.ghNo, g.signed_in ? "ok" : "bad");
   setPill("p_docker", docker.ok ? L.dockerOk : L.dockerBad, docker.ok ? "ok" : "bad");
-  setPill("p_state", cfg.paused ? L.paused : L.active, cfg.paused ? "warn" : "run");
   $("b_logout").hidden = !g.signed_in;
   const line = S.waiting || [], waiting = S.waiting ? line.length : Object.values(queued).reduce((a, b) => a + b, 0), busy = runners.filter(r => r.state === "busy").length;
-  text($("headline"), cfg.paused ? busy ? L.hPausedBusy(busy) : L.hPaused : !cfg.scopes.length ? L.hNone : busy ? L.hBusy(busy, waiting) : waiting ? L.hWait(waiting) : L.hQuiet);
+  $("p_state").hidden = !cfg.paused; text($("p_state"), !cfg.paused ? "" : busy ? L.hPausedBusy(busy) : L.hPaused); $("racks").classList.toggle("off", !!cfg.paused);
+  const p = $("b_pause"), says = cfg.paused ? L.resume : L.pause; text(p.lastChild, says); attr(p, "aria-pressed", String(!!cfg.paused)); attr(p, "title", cfg.paused ? L.resumeInfo : L.pauseInfo); attr(p.querySelector("use"), "href", cfg.paused ? "#i-play" : "#i-pause");
   const known = new Set(cfg.scopes.map(s => s.path)), errs = Object.entries(S.errors || {}).filter(([k]) => !known.has(k)).map(([k, v]) => k + ": " + v);
   if (!docker.ok && docker.detail) errs.push("Docker: " + docker.detail);
-  const sig = errs.join("\n"); if ($("errors").dataset.sig !== sig) { $("errors").dataset.sig = sig; $("errors").replaceChildren(...errs.map(t => { const p = el("p", "msg bad", t); p.style.marginTop = "12px"; return p; })); }
+  const sig = errs.join("\n"); if ($("errors").dataset.sig !== sig) { $("errors").dataset.sig = sig; $("errors").replaceChildren(...errs.map(t => { return el("p", "msg bad", t); })); }
 
-  renderLogin(g); renderLine(line, g.signed_in); setPower(!cfg.paused); renderRacks(runners, waiting); renderMenu();
+  renderLogin(g); renderLine(line, g.signed_in); renderRacks(runners, waiting); renderMenu();
   if (!g.signed_in) { avail = null; closePop(); }
   for (const id in WINDOWS) if (isOpen(id)) WINDOWS[id]();
   conHead(); ages();
@@ -1169,7 +925,7 @@ function ages() {
 }
 
 function renderLogin(g) {
-  $("app").classList.toggle("out", !g.signed_in); $("login").hidden = !!g.signed_in; $("say").hidden = !g.signed_in;
+  $("app").classList.toggle("out", !g.signed_in); $("login").hidden = !!g.signed_in; $("status").hidden = !g.signed_in;
   if (g.signed_in) { okSince = 0; text($("login_msg"), ""); return; }
   // "ok" stays on the server; when the account does not follow soon (access revoked), offer a new sign-in
   const l = S.gh_login || {state:"none"}; if (l.state !== "ok") okSince = 0; else if (!okSince) okSince = Date.now();
@@ -1190,280 +946,111 @@ function renderLogin(g) {
 // ---- waiting list: one queue for all targets, the oldest job first ----
 let queue = new Map();
 function renderLine(line, on) {
+  const b = $("b_line"), open = b.getAttribute("aria-expanded") === "true", show = on && line.length > 0;
+  b.hidden = !show; text(b.firstChild, L.waitN(line.length)); $("line").hidden = !show || !open; if (!show || !open) return;
   const old = queue, seen = {}; queue = new Map();
   line.forEach((x, i) => {
     const repo = x.repo || x.scope || "", k = JSON.stringify([x.url || x.job, repo, x.since]), id = k + (seen[k] = (seen[k] || 0) + 1); let q = old.get(id);
     if (!q) {
       q = {pos:el("b"), t:el("time")}; q.t.title = L.lineSince; q.t.dataset.since = x.since || "";
-      q.li = el("li", "", q.pos, el("div", "", link(x.job || repo, x.url), el("small", "dim", [x.job && repo, x.profile && x.profile !== (own(x.scope).profile || BASE) && profileName(x.profile)].filter(Boolean).join(" · "))), q.t); q.li.title = [x.job, repo].filter(Boolean).join(", ");
+      const more = [x.job && repo, x.profile && x.profile !== (own(x.scope).profile || BASE) && profileName(x.profile)].filter(Boolean).join(" · ");
+      q.li = el("li", "", q.pos, el("div", "", link(x.job || repo, x.url), el("small", "dim", more)), q.t); q.li.title = [x.job, more].filter(Boolean).join(", ");
     }
     queue.set(id, q); text(q.pos, i + 1);
   });
-  arrange($("queue"), [...queue.values()].map(q => q.li));
-  $("line").hidden = !on; $("queue").hidden = !line.length; $("no_line").hidden = line.length > 0;
-  text($("line_count"), line.length ? L.lineCount(line.length) : "");
+  arrange($("queue"), [...queue.values()].map(q => q.li)); tick();
 }
+$("b_line").addEventListener("click", () => { const b = $("b_line"); attr(b, "aria-expanded", String(b.getAttribute("aria-expanded") !== "true")); renderLine(S.waiting || [], true); });
 /** Everything that counts seconds: waiting jobs and running units. */
 function tick() { document.querySelectorAll("time[data-since]").forEach(t => text(t, t.dataset.since ? clock(now() - t.dataset.since) : "")); }
 setInterval(() => { if (S && !document.hidden) tick(); }, 1000);
 
-// ---- racks: a stack per target. Eight bays make a rack, further racks of the same target stand behind it ----
-const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy", "removing"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 8;
-// by depth: to the right, up, size. Everything from the fifth rack on hides behind the fourth
-const DX = [0, 26, 48, 66], DY = [0, 34, 64, 90], DS = [1, .94, .89, .85], LINGER = 12000;
-let racksSeen = false;
-const isLive = r => LIVE.includes(r.state), baysOf = path => { const m = own(path).max_runners; return Math.min(m == null ? cfg.max_runners : m, cfg.max_runners); };
+// ---- racks: one per target, eight places high. A target with more places has several, side by side ----
+const units = new Map(), racks = new Map(), LIVE = ["starting", "idle", "busy", "removing"], STATES = [...LIVE, "done", "error", "exited"], HIGH = 8, LINGER = 12000;
+let racksSeen = false, order = [];
+const isLive = r => LIVE.includes(r.state);
+/** How many may run at once: now, and at most. They differ while the limit follows the load of the host. */
+const limitNow = () => S.auto ? S.auto.limit : cfg.max_runners, limitMax = () => cfg.auto_max && cfg.auto_max.enabled ? cfg.auto_max.max : cfg.max_runners;
+const baysOf = path => Math.min(own(path).max_runners ?? limitMax(), limitMax());
 function makeUnit(name) {
-  const u = {hit:button("hit"), state:el("span"), up:el("time"), job:el("small", "job"), bar:el("s"), pct:el("span", "pct"), mem:el("span", "mem")};
-  u.gauge = el("span", "gauge", "CPU", u.bar, u.mem);
-  u.root = el("div", "unit", el("div", "box", el("div", "bezel", el("u"), el("u")), el("span", "grille"),
-    el("div", "disp", el("div", "", el("b", "", u.state), u.up), el("div", "", u.job, el("small", "id", "#" + name.split("-").pop()), u.pct), u.gauge),
-    el("div", "sidebar", el("span", "leds", el("i"), el("i"), el("i")), el("span", "pwr", icon("power"))), el("span", "flow"), u.hit));
-  u.root.dataset.name = name;
-  u.root.addEventListener("click", () => { u.hit.focus({preventScroll:true}); openConsole(name); });
+  const u = {state:el("b"), up:el("time"), job:el("span", "job"), use:el("span", "use")};
+  u.root = button("unit", u.state, u.up, u.job, u.use); u.root.dataset.name = name;
+  u.root.addEventListener("click", () => openConsole(name));
   return u;
 }
-function makeRack(t) {
-  const scope = t.scope, k = {bay:el("div", "bay"), nr:el("small"), use:el("span"), sign:button("sign"), raise:button("raise")};
-  k.sign.append(el("span", "", icon(!scope ? "repo" : scope.kind === "org" ? "org" : "repo"), el("b", "", scope ? scope.path.split("/").pop() : L.noRack), k.nr));
-  if (scope) k.sign.addEventListener("click", () => { if (cfg.scopes.some(s => key(s) === key(scope))) openSettings("targets", scope); }); else k.sign.disabled = true;
-  k.frame = el("div", "frame", k.sign, k.bay, el("div", "foot", el("i", "lamp"), el("span", "vents"), k.use));
-  k.root = el("section", "rack", k.frame, el("div", "legs", el("i"), el("i")), k.raise);
-  k.raise.addEventListener("click", () => { bringUp(t, t.racks.indexOf(k)); k.sign.focus({preventScroll:true}); });
+function makeRack(scope) {
+  const k = {bay:el("div", "bay"), nr:el("small"), use:el("small"), err:el("em", "", "!"), sign:button("sign"), slots:[]};
+  k.sign.append(icon(scope.kind === "org" ? "org" : "repo"), el("b", "", scope.path.split("/").pop()), k.err, k.nr, k.use);
+  k.sign.addEventListener("click", () => { if (cfg.scopes.some(s => key(s) === key(scope))) openSettings("targets", scope); });
+  k.root = el("section", "rack", k.sign, k.bay);
   return k;
 }
-function makeStack(scope) {
-  const t = {scope, bays:[], racks:[], front:0, live:"", root:el("div", "stack fresh")}; setTimeout(() => t.root.classList.remove("fresh"), 800); seen.observe(t.root);
-  if (!scope) return t;
-  t.count = el("small"); t.tab = button("rtab", el("i"), el("span", "", scope.path.split("/").pop()), t.count); t.tab.title = scope.path;
-  t.tab.addEventListener("click", () => goTo(scope.path));
-  return t;
-}
-/** Puts every rack of a stack at its depth. The order is a circle: 2 in front means 3 behind it and 1 at the back. */
-function depths(t) {
-  const n = t.racks.length;
-  t.racks.forEach((k, i) => {
-    const d = (i - t.front + n) % n, at = Math.min(d, 3), s = k.root.style;
-    s.setProperty("--d", at); s.setProperty("--dx", DX[at] + "px"); s.setProperty("--dy", -DY[at] + "px"); s.setProperty("--ds", DS[at]);
-    k.root.classList.toggle("back", d > 0); k.root.classList.toggle("far", d > 3); k.frame.inert = d > 0; attr(k.raise, "tabindex", d > 0 && d < 4 ? "0" : "-1");
-  });
-  t.root.style.setProperty("--wide", DX[Math.min(n - 1, 3)] + "px");
-}
-/** The rack is pulled out to the side and set down in front, the others step back. */
-function bringUp(t, i) {
-  if (i === t.front || !t.racks[i]) return;
-  const r = t.racks[i].root, from = getComputedStyle(r).transform; t.front = i; depths(t);
-  if (calm.matches) return;
-  t.root.classList.add("moving");
-  r.animate([{transform:from, zIndex:1, easing:"cubic-bezier(.4,0,.6,1)"}, {transform:"translate(64%,-22px) scale(.97)", zIndex:1, offset:.46}, {transform:"translate(62%,-21px) scale(.972)", zIndex:20, offset:.48, easing:"cubic-bezier(.3,.7,.3,1)"}, {transform:"none", zIndex:20}], {duration:720})
-    .finished.catch(() => {}).then(() => t.root.classList.remove("moving"));
-}
-function dropUnit(name) {
-  const u = units.get(name); if (!u) return; units.delete(name);
-  u.hit.disabled = true; u.root.classList.remove("arrive", "enter"); u.root.classList.add("out");
-  // a rack that is only waiting for this unit to be out goes right after
-  if (calm.matches) u.root.remove(); else setTimeout(() => { u.root.remove(); if (S) render(); }, 620);
-}
-/** Living runners count. Finished and failed ones only stay on show while their target has a free bay. */
+/** Living runners count. Finished and failed ones only stay on show while their target has a free place. */
 function onShow(mine, bays) {
   const rest = mine.filter(r => !isLive(r)).sort((a, b) => (b.started || 0) - (a.started || 0)), hide = new Set(rest.slice(Math.max(0, bays - (mine.length - rest.length))));
   return mine.filter(r => !hide.has(r));
 }
-let inLine = [""]; // the paths from left to right
 function renderRacks(runners, waiting) {
-  const used = runners.filter(isLive).length, full = used >= cfg.max_runners, known = new Map(cfg.scopes.map(s => [s.path, s]));
+  const used = runners.filter(isLive).length, full = used >= limitNow(), known = new Map(cfg.scopes.map(s => [s.path, s]));
   runners.forEach(r => { if (!known.has(r.scope)) known.set(r.scope, {kind:r.scope.includes("/") ? "repo" : "org", path:r.scope}); });
-  const has = new Set(runners.map(r => r.scope)); let seq = 0, gone = false;
-  racks.forEach((t, p) => { if (!known.has(p) && p) known.set(p, t.scope); });
+  racks.forEach((t, p) => { if (!known.has(p)) known.set(p, t.scope); });
+  let gone = false;
   known.forEach((scope, path) => {
-    let t = racks.get(path); const listed = cfg.scopes.some(s => s.path === path), on = listed && own(path).enabled;
-    if (!t && !on && !has.has(path)) return;
-    if (!t) racks.set(path, t = makeStack(scope));
-    const limit = listed ? baysOf(path) : 0, show = onShow(runners.filter(r => r.scope === path), Math.max(1, limit)), by = new Map(show.map(r => [r.name, r]));
-    // more units than bays only happens while a lowered maximum has not taken effect yet
-    const n = Math.max(1, limit, show.length), freed = new Set();
-    t.bays.forEach((name, i) => { if (name && !by.has(name)) { dropUnit(name); t.bays[i] = null; freed.add(i); gone = true; } });
-    if (!on && !show.length && !t.root.querySelector(".out")) { t.root.remove(); racks.delete(path); return; }
+    const listed = cfg.scopes.some(s => s.path === path), limit = listed ? baysOf(path) : 0, show = onShow(runners.filter(r => r.scope === path), Math.max(1, limit)), by = new Map(show.map(r => [r.name, r]));
+    let t = racks.get(path);
+    if (t) t.bays.forEach((name, i) => { if (name && !by.has(name)) { units.get(name).root.remove(); units.delete(name); t.bays[i] = null; gone = true; } });
+    if (!show.length && !(listed && own(path).enabled)) { if (t) { t.racks.forEach(k => k.root.remove()); racks.delete(path); } return; }
+    if (!t) racks.set(path, t = {scope, bays:[], racks:[]});
+    // more units than places only happens while a lowered maximum has not taken effect yet
+    const n = Math.max(1, limit, show.length);
     t.bays.length = n; for (let i = 0; i < n; i++) t.bays[i] = t.bays[i] || null;
     show.filter(r => !t.bays.includes(r.name)).sort((a, b) => (a.started || 0) - (b.started || 0)).forEach(r => { t.bays[t.bays.indexOf(null)] = r.name; });
-    fillRacks(t, by, freed, full, () => seq++); showTabOf(t, show, n);
+    fillRacks(t, by, full);
     if (show.some(isLive)) t.seen = Date.now();
   });
-  // without any target an empty rack stands there
-  if (racks.size > 1 && racks.has("")) { racks.get("").root.remove(); racks.delete(""); }
-  if (!racks.size || racks.has("")) {
-    if (!racks.has("")) racks.set("", makeStack(null));
-    const t = racks.get(""); t.bays = Array(Math.min(HIGH, cfg.max_runners)).fill(null); fillRacks(t, new Map(), new Set(), false, () => 0);
-  }
-  lineUp(); racksSeen = true;
-  const all = [...racks.values()], hero = $("hero").style;
-  hero.setProperty("--rows", Math.max(4, ...all.map(t => t.rows))); hero.setProperty("--rise", DY[Math.min(3, Math.max(...all.map(t => t.racks.length)) - 1)] + "px");
-  text($("lcd").lastChild, L.lcd(used, cfg.max_runners, waiting)); $("lcd").classList.toggle("full", full && waiting > 0); edges();
+  lineUp(); racksSeen = true; $("no_racks").hidden = racks.size > 0 || !(S.gh || {}).signed_in;
+  const a = S.auto; text($("lcd"), L.slots(used, limitNow())); $("b_slots").classList.toggle("full", full && waiting > 0);
+  text($("auto"), a ? L.auto(a.limit, a.max, a.cpu) + (L.autoWhy[a.why] ? ", " + L.autoWhy[a.why] : "") : "");
+  const info = [L.slotsEdit, a && a.mem_total_mb != null && L.autoMem(mem(a.mem_free_mb), mem(a.mem_total_mb), a.load)].filter(Boolean).join(". "); attr($("b_slots"), "title", info);
   if (gone) histSoon();
 }
 /** Targets with runners come first. The rest keeps its place, and a target steps back only once it has been empty for a while. */
 function lineUp() {
-  const paths = inLine.filter(p => racks.has(p)); racks.forEach((t, p) => { if (!paths.includes(p)) paths.push(p); });
-  const up = p => Date.now() - (racks.get(p).seen || 0) < LINGER, next = [...paths.filter(up), ...paths.filter(p => !up(p))], moved = racksSeen && next.some((p, i) => p !== paths[i]);
-  inLine = next; const box = $("racks"), at = moved && !calm.matches ? new Map(next.map(p => [p, racks.get(p).root.getBoundingClientRect().left])) : null;
-  arrange(box, next.map(p => racks.get(p).root)); arrange($("rtabs"), next.filter(Boolean).map(p => racks.get(p).tab)); $("rtabs").hidden = next.length < 2;
-  if (!moved) return;
-  if (Date.now() - nav.at > 30000) { nav.pick = ""; nav.until = Date.now() + 900; box.scrollLeft = 0; $("rtabs").scrollLeft = 0; }
-  if (at) next.forEach(p => { const r = racks.get(p).root, dx = at.get(p) - r.getBoundingClientRect().left; if (Math.abs(dx) > 1) r.animate([{transform:`translateX(${dx}px)`}, {transform:"none"}], {duration:750, easing:"cubic-bezier(.3,.8,.25,1)"}); });
+  const paths = order.filter(p => racks.has(p)); racks.forEach((t, p) => { if (!paths.includes(p)) paths.push(p); });
+  const up = p => Date.now() - (racks.get(p).seen || 0) < LINGER; order = [...paths.filter(up), ...paths.filter(p => !up(p))];
+  arrange($("racks"), order.flatMap(p => racks.get(p).racks.map(k => k.root)));
 }
-function showTabOf(t, show, n) {
-  const live = show.filter(isLive).length, look = show.some(r => r.state === "busy" || r.state === "starting") ? "busy" : show.some(r => r.state === "error") ? "error" : live ? "idle" : "";
-  t.tab.className = "rtab " + look + (live ? " live" : ""); text(t.count, live + "/" + n); attr(t.tab, "aria-label", `${t.scope.path}, ${L.runnersN(live)}`);
-}
-function fillRacks(t, by, freed, full, next) {
-  const n = t.bays.length, count = Math.ceil(n / HIGH), before = t.racks.length;
+function fillRacks(t, by, full) {
+  const n = t.bays.length, count = Math.ceil(n / HIGH), path = t.scope.path, err = (S.errors || {})[path] || "";
   while (t.racks.length > count) t.racks.pop().root.remove();
-  while (t.racks.length < count) { const k = makeRack(t); t.racks.push(k); t.root.append(k.root); }
-  if (t.front >= count) t.front = 0;
-  t.rows = count > 1 ? HIGH : n;
+  while (t.racks.length < count) t.racks.push(makeRack(t.scope));
   t.racks.forEach((k, i) => {
-    const bays = Math.min(HIGH, n - i * HIGH), blanks = t.rows - bays, holes = k.bay.querySelectorAll(".slot"), covers = k.bay.querySelectorAll(".blank");
-    for (let h = holes.length; h < bays; h++) k.bay.insertBefore(el("div", "slot", el("b"), el("span", "", icon("lock"), L.locked)), k.bay.querySelector(".blank,.unit"));
-    for (let h = bays; h < holes.length; h++) holes[h].remove();
-    for (let h = covers.length; h < blanks; h++) k.bay.insertBefore(el("div", "blank"), k.bay.querySelector(".unit"));
-    for (let h = blanks; h < covers.length; h++) covers[h].remove();
-    k.bay.querySelectorAll(".slot").forEach((s, h) => {
-      const lock = full && !t.bays[i * HIGH + h]; s.classList.toggle("lock", lock); attr(s, "title", lock ? L.lockedInfo : ""); text(s.firstChild, i * HIGH + h + 1);
+    const names = t.bays.slice(i * HIGH, (i + 1) * HIGH), what = L.rackOf(path, i + 1, count);
+    while (k.slots.length > names.length) k.slots.pop().remove();
+    while (k.slots.length < names.length) { const s = el("div", "slot", el("i", "", String(i * HIGH + k.slots.length + 1))); k.slots.push(s); k.bay.append(s); }
+    names.forEach((name, h) => {
+      const s = k.slots[h], lock = full && !name; s.classList.toggle("used", !!name); s.classList.toggle("lock", lock); attr(s, "title", lock ? L.lockedInfo : "");
+      if (name) fillUnit(name, by.get(name), s);
     });
-    k.live = t.bays.slice(i * HIGH, i * HIGH + bays).filter(b => b && isLive(by.get(b))).length;
-    text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, k.live + " / " + bays);
-    const what = t.scope ? L.rackOf(t.scope.path, i + 1, count) : L.noRack; attr(k.root, "aria-label", what); attr(k.sign, "title", what); if (t.scope) attr(k.sign, "aria-label", L.openTarget(what));
-    attr(k.raise, "title", L.raise(what)); attr(k.raise, "aria-label", L.raise(what));
-  });
-  t.bays.forEach((name, i) => {
-    if (!name) return;
-    const r = by.get(name), bay = t.racks[Math.floor(i / HIGH)].bay; let u = units.get(name);
-    if (!u) {
-      units.set(name, u = makeUnit(name)); u.root.classList.add(racksSeen ? "arrive" : "enter"); setTimeout(() => u.root.classList.remove("arrive", "enter"), 3000);
-      // a newcomer waits until the unit before it is out of the bay
-      u.root.style.setProperty("--wait", freed.has(i) ? ".42s" : "0s");
-    }
-    if (u.root.parentNode !== bay) bay.append(u.root);
-    u.root.style.setProperty("--r", i % HIGH); u.root.style.setProperty("--n", next());
-    const look = STATES.includes(r.state) ? r.state : "exited", live = isLive(r); STATES.forEach(s => u.root.classList.toggle(s, s === look));
-    const state = cfg.paused && r.state === "busy" ? L.finishing : L.s[r.state] || r.state, cpu = r.cpu_percent == null ? null : Math.round(Math.min(100, Math.max(0, r.cpu_percent)));
-    text(u.state, state); text(u.job, quiet(r) ? L.quietShort(dur(r.quiet_secs)) : r.state === "idle" && r.idle_secs >= 60 && L.idleShort(dur(r.idle_secs)) || r.job && r.job.name || ""); u.job.classList.toggle("late", !!quiet(r));
-    u.bar.style.setProperty("--load", cpu || 0); text(u.pct, !live || cpu == null ? "" : cpu + " %"); u.gauge.hidden = !live; text(u.mem, mem(r.mem_mb));
-    // a finished runner keeps the time it ended with
-    if (live) attr(u.up, "data-since", born(r) == null ? "" : String(born(r))); else if (u.up.dataset.since) delete u.up.dataset.since;
-    const info = [r.scope, r.name, state, r.state === "idle" && r.idle_secs >= 60 && L.noJobFor(dur(r.idle_secs)), quiet(r), r.job && r.job.name, cpu != null && "CPU " + cpu + " %", mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
-    if (u.hit.title !== info) { u.hit.title = info; u.hit.setAttribute("aria-label", L.console + ": " + info); }
-  });
-  // a rack at the back that gets its first runner comes forward, unless something is running in the one in front
-  const live = t.racks.map(k => k.live ? 1 : 0).join("");
-  if (live !== t.live) { t.live = live; if (!t.racks[t.front].live && live.includes("1")) { if (before) bringUp(t, live.indexOf("1")); else t.front = live.indexOf("1"); } }
-  depths(t);
-}
-$("b_slots").addEventListener("click", () => { openSettings("global"); $("g_max").focus(); $("g_max").select(); });
-
-// ---- finding a target: tabs, arrow keys, swiping ----
-const nav = {pick:"", at:-1e9, until:0};
-function goTo(path) {
-  const t = racks.get(path), box = $("racks"); if (!t) return;
-  nav.pick = path; nav.at = Date.now(); nav.until = Date.now() + 900;
-  box.scrollTo({left:t.root.offsetLeft - parseFloat(getComputedStyle(box).paddingLeft), behavior:calm.matches ? "auto" : "smooth"});
-  t.root.classList.remove("ping0"); void t.root.offsetWidth; t.root.classList.add("ping0"); setTimeout(() => t.root.classList.remove("ping0"), 1500); edges();
-}
-function goBy(e) {
-  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" || e.altKey || e.ctrlKey || e.metaKey) return;
-  const paths = inLine.filter(Boolean), tab = paths.findIndex(p => racks.get(p).tab === document.activeElement), i = (tab >= 0 ? tab : paths.indexOf(nav.pick)) + (e.key === "ArrowRight" ? 1 : -1);
-  e.preventDefault(); const p = paths[Math.max(0, Math.min(paths.length - 1, i))]; if (!p) return;
-  goTo(p); if (tab >= 0) racks.get(p).tab.focus({preventScroll:true});
-}
-$("rtabs").addEventListener("scroll", edges, {passive:true}); $("racks").addEventListener("keydown", goBy); $("rtabs").addEventListener("keydown", goBy);
-/** Fades the side where more racks are, marks the tab of the target in view, and puts the rail behind the racks on phones. */
-function edges() {
-  const r = $("racks"), more = r.scrollWidth > r.clientWidth + 6;
-  for (const b of [r, $("rtabs")]) { b.classList.toggle("more-l", b.scrollLeft > 6); b.classList.toggle("more-r", b.scrollLeft + b.clientWidth < b.scrollWidth - 6); }
-  const now = racks.has(nav.pick) ? nav.pick : more ? inLine[0] : "";
-  racks.forEach((t, p) => {
-    if (!t.tab) return; const on = p === now; if (on === (t.tab.getAttribute("aria-current") === "true")) return; t.tab.setAttribute("aria-current", String(on));
-    if (on) { const b = $("rtabs"); b.scrollTo({left:t.tab.offsetLeft - (b.clientWidth - t.tab.offsetWidth) / 2, behavior:calm.matches ? "auto" : "smooth"}); }
+    text(k.nr, count > 1 ? `${i + 1}/${count}` : ""); text(k.use, names.filter(b => b && isLive(by.get(b))).length + " / " + names.length); k.err.hidden = !err;
+    attr(k.root, "aria-label", what); attr(k.sign, "title", err ? path + "\n" + err : what); attr(k.sign, "aria-label", L.openTarget(what) + (err ? ". " + err : ""));
   });
 }
-function railAt() { const r = $("racks"); if (phone.matches) $("rail").style.setProperty("--rail", r.offsetTop + r.offsetHeight - 74 + "px"); }
-/** The lights of the racks out of view stand still, and all of them behind an open window. */
-const seen = new IntersectionObserver(list => list.forEach(e => e.target.classList.toggle("asleep", !e.isIntersecting)));
-const inView = new IntersectionObserver(list => { roomSeen = list[list.length - 1].isIntersecting; rest(); }); let roomSeen = true;
-function rest() { $("room").classList.toggle("still", !roomSeen || lite && (moving > 0 || !!document.querySelector("dialog[open]"))); }
-// a small machine gets the frames for the finger: the lights wait until the scrolling is over
-let moving = 0;
-addEventListener("scroll", () => { if (!lite) return; const first = !moving; clearTimeout(moving); moving = setTimeout(() => { moving = 0; rest(); }, 180); if (first) rest(); }, {capture:true, passive:true});
-inView.observe($("room")); document.querySelectorAll("dialog").forEach(d => new MutationObserver(rest).observe(d, {attributes:true, attributeFilter:["open"]}));
-const wall = document.querySelector(".wall"); let swiped = 0;
-$("racks").addEventListener("scroll", () => { swiped ||= requestAnimationFrame(swipe); }, {passive:true});
-function swipe() {
-  swiped = 0; const r = $("racks");
-  // someone is swiping: the target nearest to the left edge is the one in view, at the very end it is the last one
-  if (Date.now() > nav.until && inLine.every(p => racks.has(p))) {
-    const pad = parseFloat(getComputedStyle(r).paddingLeft), off = p => Math.abs(racks.get(p).root.offsetLeft - pad - r.scrollLeft), end = r.scrollLeft > 6 && r.scrollLeft + r.clientWidth >= r.scrollWidth - 6;
-    nav.pick = end ? inLine[inLine.length - 1] : inLine.reduce((a, b) => off(b) < off(a) ? b : a); nav.at = Date.now();
-  }
-  edges(); if (!lite) wall.style.setProperty("--sx", (r.scrollLeft * .08).toFixed(1) + "px");
+function fillUnit(name, r, slot) {
+  let u = units.get(name);
+  if (!u) { units.set(name, u = makeUnit(name)); if (racksSeen) u.root.classList.add("arrive"); }
+  if (u.root.parentNode !== slot) slot.append(u.root);
+  const look = STATES.includes(r.state) ? r.state : "exited", live = isLive(r); STATES.forEach(s => u.root.classList.toggle(s, s === look));
+  const state = cfg.paused && r.state === "busy" ? L.finishing : L.s[r.state] || r.state, cpu = live && r.cpu_percent != null ? Math.round(r.cpu_percent) + " %" : "", late = quiet(r);
+  text(u.state, state); text(u.job, late ? L.quietShort(dur(r.quiet_secs)) : r.state === "idle" && r.idle_secs >= 60 && L.idleShort(dur(r.idle_secs)) || r.job && r.job.name || "#" + name.split("-").pop()); u.job.classList.toggle("late", !!late);
+  text(u.use, [cpu, live && mem(r.mem_mb)].filter(Boolean).join(" · "));
+  // a finished runner keeps the time it ended with
+  if (live) attr(u.up, "data-since", born(r) == null ? "" : String(born(r))); else if (u.up.dataset.since) delete u.up.dataset.since;
+  const info = [r.scope, r.name, state, r.state === "idle" && r.idle_secs >= 60 && L.noJobFor(dur(r.idle_secs)), late, r.job && r.job.name, cpu && "CPU " + cpu, mem(r.mem_mb), r.profile && L.profileIs(profileName(r.profile))].filter(Boolean).join(", ");
+  if (u.root.title !== info) { u.root.title = info; u.root.setAttribute("aria-label", L.console + ": " + info); }
 }
-new ResizeObserver(() => { edges(); railAt(); if (powered !== null) drawPlug(plugAt); }).observe($("racks"));
-
-// ---- parallax: pointer and page scroll, eased ----
-const eye = {x:0, y:0, mx:0, my:0, raf:0};
-function glance() {
-  if (lite) { if (eye.x || eye.y) { eye.x = eye.y = eye.mx = eye.my = 0; $("room").style.removeProperty("--px"); $("room").style.removeProperty("--py"); } return; }
-  if (eye.raf) return;
-  eye.raf = requestAnimationFrame(function step() {
-    const tx = eye.mx, ty = Math.max(-1.6, Math.min(1.6, eye.my + scrollY / innerHeight * 1.8)); eye.x += (tx - eye.x) * .11; eye.y += (ty - eye.y) * .11;
-    const still = Math.abs(tx - eye.x) + Math.abs(ty - eye.y) < .004; if (still) { eye.x = tx; eye.y = ty; }
-    $("room").style.setProperty("--px", eye.x.toFixed(4)); $("room").style.setProperty("--py", eye.y.toFixed(4));
-    eye.raf = still ? 0 : requestAnimationFrame(step);
-  });
-}
-addEventListener("pointermove", e => { if (e.pointerType === "touch" || !mouse.matches) return; eye.mx = e.clientX / innerWidth * 2 - 1; eye.my = e.clientY / innerHeight * 2 - 1; glance(); }, {passive:true});
-addEventListener("scroll", glance, {passive:true});
-
-// ---- power: pausing pulls the plug, resuming puts it back ----
-const IN = [146, 74, 0], FRONT = [104, 74, 0], DOWN = [92, 178, 34];
-let powered = null, plugRun = 0, plugAt = IN;
-/** The plug at x, y (its tip) turned by a degrees, and the cable from the rack to its tail. */
-function drawPlug([x, y, a]) {
-  plugAt = [x, y, a]; $("plug").setAttribute("transform", `translate(${x} ${y}) rotate(${a})`);
-  const r = a * Math.PI / 180, dx = Math.cos(r), dy = Math.sin(r), tx = x - 76 * dx, ty = y - 76 * dy, k = phone.matches ? 34 : 62;
-  // the cable starts at the power rail behind the racks, wherever that is
-  const box = $("plugs").getBoundingClientRect(), rail = $("rail").getBoundingClientRect(), f = box.width / 212 || 1, sy = (rail.top + rail.height / 2 - box.top) / f, sx = phone.matches ? 30 : (rail.right - box.left) / f - 3;
-  const from = phone.matches ? `M${sx} ${sy.toFixed(1)}C${sx} ${(sy + 90).toFixed(1)}` : `M${sx.toFixed(1)} ${sy.toFixed(1)}C${(sx + 26).toFixed(1)} ${sy.toFixed(1)} ${(sx + 4).toFixed(1)} ${(sy - 60).toFixed(1)} ${(sx + 4).toFixed(1)} ${(sy - 110).toFixed(1)}S`, d = `${from} ${(tx - k * dx).toFixed(1)} ${(ty - k * dy + 6).toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`;
-  $("wire1").setAttribute("d", d); $("wire2").setAttribute("d", d);
-}
-function glide(run, to, ms, ease) {
-  const from = plugAt, t0 = performance.now();
-  return new Promise(done => {
-    const step = t => {
-      if (run !== plugRun) return done(false);
-      const p = Math.min(1, Math.max(0, (t - t0) / ms)), e = ease(p); drawPlug(from.map((v, i) => v + (to[i] - v) * e));
-      if (p < 1) requestAnimationFrame(step); else done(true);
-    };
-    requestAnimationFrame(step);
-  });
-}
-const swing = p => 1 - Math.exp(-5.5 * p) * Math.cos(9 * p) * (1 - p);
-async function setPower(on) {
-  text($("pause_t"), on ? L.pause : L.resume); text($("pause_d"), on ? L.pauseInfo : L.resumeInfo);
-  if (on === powered) return;
-  const first = powered === null, room = $("room").classList, run = ++plugRun; powered = on;
-  if (first || calm.matches) { room.toggle("off", !on); drawPlug(on ? IN : DOWN); return; }
-  const spark = () => { $("spark").classList.remove("go"); void $("spark").getBoundingClientRect(); $("spark").classList.add("go"); };
-  room.add("powering");
-  if (on) {
-    if (!await glide(run, FRONT, 520, p => p * p * (3 - 2 * p)) || !await glide(run, IN, 170, p => p * p)) return;
-    spark(); room.remove("off");
-  } else {
-    spark(); if (!await glide(run, FRONT, 190, p => p * (2 - p))) return;
-    room.add("off"); if (!await glide(run, DOWN, 900, swing)) return;
-  }
-  setTimeout(() => { if (run === plugRun) room.remove("powering"); }, 1400 + units.size * 95);
-}
-new ResizeObserver(() => { if (powered !== null) drawPlug(plugAt); }).observe($("room"));
+$("b_slots").addEventListener("click", () => { openSettings("global"); const i = $(cfg.auto_max && cfg.auto_max.enabled ? "g_ceil" : "g_max"); i.focus(); i.select(); });
+$("b_first").addEventListener("click", () => { openSettings("targets"); $("f_search").focus(); });
 
 // ---- targets: a row each in their window, a tile with everything to set in the settings ----
 function enable(p, sw) {
@@ -1558,9 +1145,6 @@ function makeTile(scope) {
     el("div", "counts", t.jobs, t.count), t.err, t.pub.root,
     el("div", "tfoot", t.gear, del), el("div", "fold", el("div", "", form)));
   t.root.dataset.path = p;
-  tilt(t.root, (x, y) => { if (!t.root.classList.contains("open")) { t.root.style.setProperty("--ty", x * 5 + "deg"); t.root.style.setProperty("--tx", -y * 5 + "deg"); } },
-    () => { t.root.style.removeProperty("--tx"); t.root.style.removeProperty("--ty"); });
-  t.gear.addEventListener("click", () => { t.root.style.removeProperty("--tx"); t.root.style.removeProperty("--ty"); });
   return t;
 }
 // ---- a public repository: whoever opens a pull request there may run something on this machine ----
@@ -1596,7 +1180,7 @@ function renderTiles(runners, queued) {
     const custom = ownCount(o);
     text(t.sum, custom ? L.own(custom) : L.settings); t.gear.setAttribute("aria-label", L.settings + ": " + s.path);
     for (const [f, x] of Object.entries(t.inputs)) {
-      const d = f === "cache_max_gb" ? cacheDef().max_gb : cfg[f]; x.i.placeholder = String(d === "" ? L.none : d);
+      const d = f === "cache_max_gb" ? cacheDef().max_gb : f === "max_runners" ? limitMax() : cfg[f]; x.i.placeholder = String(d === "" ? L.none : d);
       if (!t.dirty && document.activeElement !== x.i) { const v = o[f] == null ? "" : String(o[f]); if (x.i.value !== v) x.i.value = v; }
       x.mark();
     }
@@ -1966,8 +1550,6 @@ function renderMenu() {
 }
 /** The room takes what the menu bar leaves of the window. */
 new ResizeObserver(() => { const t = $("top"); $("app").style.setProperty("--top", t.offsetHeight + "px"); $("app").style.setProperty("--lift", $("menu").offsetTop - 8 + "px"); }).observe($("top"));
-let stuck = false;
-addEventListener("scroll", () => { const on = scrollY > 6; if (on !== stuck) $("top").classList.toggle("stuck", stuck = on); }, {passive:true});
 
 // ---- profiles: what is installed in the containers ----
 const BASE = "base", presets = () => (S.profiles || {}).presets || [], customs = () => cfg.profiles || {}, statusOf = id => ((S.profiles || {}).status || {})[id];
@@ -2340,19 +1922,26 @@ function submit(btn, msg, change, done) {
 let globalDirty = false;
 function fillGlobal() {
   if (globalDirty) return;
-  const v = {g_max:cfg.max_runners, g_idle:cfg.idle_timeout_secs, g_poll:cfg.poll_secs, g_image:cfg.image, g_labels:cfg.labels, g_watch:(cfg.watch_repos || []).join("\n")};
+  const v = {g_mode:cfg.auto_max && cfg.auto_max.enabled ? "auto" : "", g_max:cfg.max_runners, g_min:(cfg.auto_max || {}).min || 1, g_ceil:(cfg.auto_max || {}).max || 8, g_idle:cfg.idle_timeout_secs, g_poll:cfg.poll_secs, g_image:cfg.image, g_labels:cfg.labels, g_watch:(cfg.watch_repos || []).join("\n")};
   for (const [id, x] of Object.entries(v)) if (document.activeElement !== $(id) && $(id).value !== String(x)) $(id).value = x;
-  $("g_sock").checked = cfg.mount_docker_sock;
+  $("g_sock").checked = cfg.mount_docker_sock; showMode();
 }
+/** A number, or the two that Auto stays between. */
+function showMode() {
+  const auto = $("g_mode").value === "auto"; $("g_max").hidden = auto; document.querySelectorAll(".limits .auto").forEach(e => { e.hidden = !auto; }); text($("g_max_help"), auto ? L.autoHint : L.maxHint);
+}
+$("g_mode").addEventListener("change", showMode);
 $("global_form").addEventListener("input", () => { globalDirty = true; say($("global_msg"), L.unsaved, "warn"); });
 $("global_form").addEventListener("submit", e => {
-  e.preventDefault();
-  for (const [id, l] of [["g_max", L.maxTotal], ["g_idle", L.idleT], ["g_poll", L.poll]]) {
+  e.preventDefault(); const auto = $("g_mode").value === "auto";
+  for (const [id, l] of [...auto ? [["g_min", L.autoMin], ["g_ceil", L.autoMax]] : [["g_max", L.maxTotal]], ["g_idle", L.idleT], ["g_poll", L.poll]]) {
     const bad = numberError($(id), l, +$(id).min, +$(id).max);
     if (bad) { say($("global_msg"), bad, "bad"); $(id).focus(); return; }
   }
   if (!$("g_image").value.trim()) { say($("global_msg"), L.required(L.image), "bad"); $("g_image").focus(); return; }
-  const v = {max_runners:+$("g_max").value, idle_timeout_secs:+$("g_idle").value, poll_secs:+$("g_poll").value, image:$("g_image").value.trim(), labels:$("g_labels").value.trim(),
+  if (auto && +$("g_min").value > +$("g_ceil").value) { say($("global_msg"), L.autoOrder, "bad"); $("g_min").focus(); return; }
+  // what is not in use may hold anything: it stays as it was
+  const v = {max_runners:auto ? cfg.max_runners : +$("g_max").value, auto_max:auto ? {enabled:true, min:+$("g_min").value, max:+$("g_ceil").value} : Object.assign({}, cfg.auto_max, {enabled:false}), idle_timeout_secs:+$("g_idle").value, poll_secs:+$("g_poll").value, image:$("g_image").value.trim(), labels:$("g_labels").value.trim(),
     watch_repos:$("g_watch").value.split("\n").map(s => s.trim()).filter(Boolean), mount_docker_sock:$("g_sock").checked};
   submit($("b_save"), $("global_msg"), c => Object.assign(c, v), () => { globalDirty = false; });
 });
@@ -2463,16 +2052,6 @@ $("b_pause").addEventListener("click", () => {
   const paused = !cfg.paused, b = $("b_pause"); pending++; b.disabled = true;
   writes = writes.then(() => api("/api/pause", {paused})).then(() => { cfg.paused = paused; }).catch(oops).then(() => { pending--; epoch++; etag = ""; b.disabled = false; S.config = cfg; render(); if (!pending) load(); });
 });
-
-// ---- depth that follows the pointer ----
-function tilt(node, move, leave) {
-  let raf = 0;
-  node.addEventListener("pointermove", e => {
-    if (raf || calm.matches || !mouse.matches || e.pointerType === "touch") return;
-    raf = requestAnimationFrame(() => { raf = 0; const r = node.getBoundingClientRect(); move((e.clientX - r.left) / r.width - .5, (e.clientY - r.top) / r.height - .5); });
-  });
-  node.addEventListener("pointerleave", () => { cancelAnimationFrame(raf); raf = 0; leave(); });
-}
 
 load().then(loadHist);
 </script>

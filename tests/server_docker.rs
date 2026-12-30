@@ -180,7 +180,10 @@ impl Server {
             std::fs::write(dir.join("s").join(f), "").unwrap();
         }
         std::fs::write(dir.join("s/size"), "1024").unwrap();
-        std::fs::write(dir.join("data/autoscale.json"), config.to_string()).unwrap();
+        // null: the first start, without a config file
+        if !config.is_null() {
+            std::fs::write(dir.join("data/autoscale.json"), config.to_string()).unwrap();
+        }
         script(&dir.join("bin/docker"), DOCKER);
         script(&dir.join("bin/gh"), GH);
         // no name servers and no Cloudflare: the public address is the listener itself
@@ -1280,6 +1283,50 @@ fn the_cleaning_of_a_cache_holds_up_no_runner() {
 const OLD: &str = "running|O/App|2026-12-29 09:00:00 +0000 UTC|Up 1 hour|node|\n";
 
 /// Runners of old settings, which would go at once if they were idle, and everything that must stop that.
+/// The limit follows the host's load; how it is decided has its own tests (load.rs), here is what comes of it.
+#[test]
+fn auto_sets_the_limit_and_a_lower_one_ends_no_job() {
+    let s = Server::start_with("none", "127.0.0.1", Value::Null, &[("RM_MAX_RUNNERS", "auto"), ("RM_SCOPES", "O/App")]);
+    let jobs: Vec<Value> = (1..=12).map(|n| json!({ "name": format!("job {n}"), "status": "queued", "html_url": format!("https://github.com/O/App/{n}"), "labels": ["self-hosted"], "created_at": "2026-12-29T10:00:00Z" })).collect();
+    s.write("jobs", &json!({ "jobs": jobs }).to_string());
+    s.until("the limit is known", || s.state()["auto"]["limit"].is_u64());
+    let auto = s.state()["auto"].clone();
+    assert_eq!((&auto["min"], &auto["max"]), (&json!(1), &json!(8)));
+    let limit = auto["limit"].as_u64().unwrap() as usize;
+    s.until("as many as allowed start", || s.calls("run -d").len() >= limit || { s.post("/api/refresh", json!({})); false });
+    s.until("the load is measured", || s.state()["auto"]["cpu"].is_number());
+    let auto = s.state()["auto"].clone();
+    assert!(auto["mem_total_mb"].as_f64() > auto["mem_free_mb"].as_f64() && auto["cores"].as_u64() > Some(0), "{auto}");
+
+    // exactly three, so that the machine this runs on does not matter
+    let with = |min: u32, max: u32| {
+        let mut c = config("base");
+        c["max_runners"] = json!(7);
+        c["auto_max"] = json!({ "enabled": true, "min": min, "max": max });
+        s.post("/api/config", c)
+    };
+    assert_eq!(with(4, 3).0, 400);
+    assert_eq!(with(3, 3).0, 200);
+    s.until("the new limit", || s.state()["auto"]["limit"] == 3);
+    s.looks(2);
+    s.write("calls", "");
+    s.write("containers", "");
+    s.post("/api/refresh", json!({}));
+    s.until("three start", || s.calls("run -d").len() == 3);
+    s.looks(2);
+    assert_eq!((s.calls("run -d").len(), &s.state()["auto"]["limit"]), (3, &json!(3)));
+    let names: Vec<String> = s.calls("run -d").iter().map(|r| r.split(' ').nth(3).unwrap().to_string()).collect();
+    s.runners(&[(1, &names[0], true, false), (2, &names[1], true, true), (3, &names[2], true, false)]);
+    s.until("they are there", || s.state_of(&names[0]) == "idle" && s.state_of(&names[1]) == "busy" && s.state_of(&names[2]) == "idle");
+
+    // one only: the idle ones go although jobs wait, the job runs to its end, nothing new starts
+    assert_eq!(with(1, 1).0, 200);
+    s.until("the idle ones go", || s.file("containers").lines().count() == 1);
+    s.looks(3);
+    assert!(s.file("containers").starts_with(&names[1]) && s.calls("run -d").len() == 3, "{}", s.file("containers"));
+    assert!(s.events().contains("more than allowed"), "{}", s.events());
+}
+
 #[test]
 fn a_runner_that_may_have_a_job_is_never_removed() {
     let mut s = Server::start(json!({}));
