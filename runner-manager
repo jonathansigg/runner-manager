@@ -20,10 +20,32 @@ api() { # api METHOD PATH [JSON]
 pretty() { if command -v jq >/dev/null; then jq "$@"; else cat; fi; }
 case "${1:-help}" in
   update)
+    shift
+    if [ "${1:-}" = --if-new ]; then
+      # for the timer: only act when there is a new image or a new commit on this branch; quiet otherwise
+      br=$(git rev-parse --abbrev-ref HEAD)
+      git fetch -q origin "$br" 2>/dev/null || exit 0
+      imgs=$($DC config --images 2>/dev/null | grep runner-manager | head -1)
+      before=$(docker image inspect --format '{{.Id}}' "$imgs" 2>/dev/null || true)
+      $DC pull -q >/dev/null 2>&1 || exit 0
+      after=$(docker image inspect --format '{{.Id}}' "$imgs" 2>/dev/null || true)
+      [ "$before" != "$after" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$br")" ] || exit 0
+      echo "$(date '+%F %T') neues Update gefunden / new update found"
+    fi
     # the install script does it all (git, .env migrations, pull, up); it keeps the branch of this folder
     git fetch -q origin "$(git rev-parse --abbrev-ref HEAD)"
     git reset -q --hard "origin/$(git rev-parse --abbrev-ref HEAD)"
     exec bash ./install-nas.sh --update --branch "$(git rev-parse --abbrev-ref HEAD)" --dir "$DIR";;
+  auto-update)
+    # automatic updates: a cron entry of this user checks every N minutes (default 15) whether a new image / commit exists
+    command -v crontab >/dev/null || { echo "crontab fehlt / not available: richte in der UGOS-Aufgabenplanung einen Task 'runner-manager update --if-new' ein / create a scheduled task that runs 'runner-manager update --if-new'" >&2; exit 1; }
+    me=$(readlink -f "$0" 2>/dev/null || echo "$SELF"); tag="# runner-manager-auto-update"
+    cur=$(crontab -l 2>/dev/null | grep -v "$tag" || true)
+    case "${2:-status}" in
+      on) n=${3:-15}; { [ -z "$cur" ] || echo "$cur"; echo "*/$n * * * * RM_DIR=$DIR $SELF update --if-new >> $DIR/update.log 2>&1 $tag"; } | crontab - && echo "✅ automatische Updates alle $n Min / auto-update every $n min (Log: $DIR/update.log)";;
+      off) { [ -z "$cur" ] || echo "$cur"; } | crontab - && echo "⏹ aus / off";;
+      *) crontab -l 2>/dev/null | grep -q "$tag" && echo "an / on: $(crontab -l | grep "$tag" | cut -d' ' -f1)" || echo "aus / off";;
+    esac;;
   status)
     $DC ps
     if s=$(api GET /api/state 2>/dev/null); then
@@ -39,5 +61,5 @@ case "${1:-help}" in
   version) echo "Branch: $(git rev-parse --abbrev-ref HEAD)  Commit: $(git rev-parse --short HEAD)  Tag: $(env_get RM_TAG)"
     $DC images 2>/dev/null | tail -n +1;;
   uninstall) exec ./install-nas.sh --uninstall;;
-  *) echo "Befehle / commands: status update logs [-f] cleanup start stop restart pause resume version uninstall";;
+  *) echo "Befehle / commands: status update [--if-new] auto-update on|off [min] logs [-f] cleanup start stop restart pause resume version uninstall";;
 esac

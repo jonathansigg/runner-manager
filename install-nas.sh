@@ -94,6 +94,8 @@ fi
 for B in /usr/local/bin "$HOME/.local/bin"; do
   mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager-update" 2>/dev/null && { echo "CLI: runner-manager / runner-manager-update (in $B; Update künftig: runner-manager update)"; case ":$PATH:" in *":$B:"*) ;; *) echo "Hinweis: $B ist nicht im PATH / not in PATH: export PATH=\"$B:\$PATH\"";; esac; break; }
 done
+if [ "${AUTO_UPDATE:-}" = 1 ] && [ -x "$DIR/runner-manager" ]; then "$DIR/runner-manager" auto-update on || true; fi
+echo "Automatische Updates (alle 15 Min): runner-manager auto-update on / auto updates: runner-manager auto-update on"
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
 echo "Dort 'Sign in with GitHub' klicken, den Code auf https://github.com/login/device eingeben und Repos wählen / sign in there with the shown code, then pick repositories"
