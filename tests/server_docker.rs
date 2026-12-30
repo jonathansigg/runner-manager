@@ -1218,9 +1218,10 @@ fn a_target_with_docker_keeps_to_its_own_maximum() {
     let place = |r: &str| r.split_once("RUNNER_TOOL_CACHE=/cache/tools/").unwrap().1[..1].to_string();
     assert_eq!((runs.len(), place(&runs[2])), (3, place(&runs[0])));
     // the global maximum counts as well
+    // (first the new maximum, then the empty list: the other way round a look in between would start two)
     c["max_runners"] = json!(1);
-    s.write("containers", "");
     assert_eq!(s.post("/api/config", c).0, 200);
+    s.write("containers", "");
     s.until("one more", || s.calls("run -d").len() == 4);
     s.looks(3);
     assert_eq!(s.calls("run -d").len(), 4);
