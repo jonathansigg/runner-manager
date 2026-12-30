@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ui-animation": {
+      "commit": "a9b041ecba47e8ee8aef5e65697a38f999d80b85",
+      "computedHash": "1c1ff7b4c78c20e9e4b8db30ced7b809d17c4be297c29f81c30cad91e41d67f3",
+      "skillPath": "skills/ui-animation/SKILL.md",
+      "source": "mblode/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
