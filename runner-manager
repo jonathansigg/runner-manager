@@ -2,6 +2,7 @@
 # CLI for the Runner Manager NAS install: runner-manager status|update|logs|start|stop|restart|pause|resume|version|uninstall
 # Finds its install folder from the symlink it is called through (install-nas.sh links it into PATH).
 set -euo pipefail
+[ "$(basename "$0")" = runner-manager-update ] && set -- update
 SELF=$(readlink -f "${BASH_SOURCE[0]}")
 DIR=${RM_DIR:-$(dirname "$SELF")}
 [ -f "$DIR/docker-compose.yml" ] || { echo "kein Installationsordner / no install dir: $DIR (RM_DIR setzen)" >&2; exit 1; }
@@ -19,8 +20,10 @@ api() { # api METHOD PATH [JSON]
 pretty() { if command -v jq >/dev/null; then jq "$@"; else cat; fi; }
 case "${1:-help}" in
   update)
-    git fetch -q origin && git reset -q --hard "origin/$(git rev-parse --abbrev-ref HEAD)"
-    $DC pull && $DC up -d && echo "✅ aktualisiert / updated";;
+    # the install script does it all (git, .env migrations, pull, up); it keeps the branch of this folder
+    git fetch -q origin "$(git rev-parse --abbrev-ref HEAD)"
+    git reset -q --hard "origin/$(git rev-parse --abbrev-ref HEAD)"
+    exec bash ./install-nas.sh --update --branch "$(git rev-parse --abbrev-ref HEAD)" --dir "$DIR";;
   status)
     $DC ps
     if s=$(api GET /api/state 2>/dev/null); then

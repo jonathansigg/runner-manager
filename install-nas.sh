@@ -92,7 +92,7 @@ else
 fi
 # the CLI: `runner-manager status|update|logs|...`
 for B in /usr/local/bin "$HOME/.local/bin"; do
-  mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && { echo "CLI: runner-manager (in $B)"; break; }
+  mkdir -p "$B" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager" 2>/dev/null && ln -sf "$DIR/runner-manager" "$B/runner-manager-update" 2>/dev/null && { echo "CLI: runner-manager / runner-manager-update (in $B; Update künftig: runner-manager update)"; case ":$PATH:" in *":$B:"*) ;; *) echo "Hinweis: $B ist nicht im PATH / not in PATH: export PATH=\"$B:\$PATH\"";; esac; break; }
 done
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 echo "Fertig / done: http://${IP:-<nas-ip>}:$PORT  (Benutzer admin)"
