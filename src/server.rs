@@ -20,7 +20,7 @@ use std::time::Duration;
 const INDEX: &str = include_str!("web/index.html");
 const ICON: &[u8] = include_bytes!("../icons/icon.png");
 const ICON_192: &[u8] = include_bytes!("../icons/icon-192.png");
-const MANIFEST: &str = r##"{"name":"Runner Manager","short_name":"Runners","start_url":"/","display":"standalone","background_color":"#0b1122","theme_color":"#14224a","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##;
+const MANIFEST: &str = r##"{"name":"Runner Manager","short_name":"Runners","start_url":"/","display":"standalone","background_color":"#000000","theme_color":"#000000","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##;
 /// Room for the settings with all profiles.
 const MAX_BODY: usize = 512 * 1024;
 
