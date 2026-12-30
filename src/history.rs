@@ -50,11 +50,14 @@ pub enum Kind {
 }
 
 /// The job a runner took.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Job {
     pub name: String,
     pub repo: String,
     pub url: String,
+    /// The name of its workflow, "" = unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub workflow: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,6 +77,9 @@ pub struct Entry {
     /// Why a cache was cleaned, and how big it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// How the job itself ended: "success", "failure", "cancelled", "skipped"; none = nobody has told us.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conclusion: Option<String>,
 }
 
 impl Entry {
@@ -91,6 +97,7 @@ impl Entry {
             job,
             has_log: false,
             detail: None,
+            conclusion: None,
         }
     }
 
@@ -112,6 +119,18 @@ pub fn valid_name(name: &str) -> bool {
     name.len() <= 200
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+}
+
+/// What the runner itself says at the end: "...Z: Job build completed with result: Succeeded".
+fn printed_result(log: &str) -> Option<&'static str> {
+    let word = log.lines().rev().find_map(|l| l.split_once("Z: Job ")?.1.rsplit_once(" completed with result: "))?.1;
+    Some(match word.trim() {
+        "Succeeded" | "SucceededWithIssues" => "success",
+        "Failed" | "Abandoned" => "failure",
+        "Canceled" | "Cancelled" => "cancelled",
+        "Skipped" => "skipped",
+        _ => return None,
+    })
 }
 
 /// The last `n` lines.
@@ -148,7 +167,37 @@ impl Store {
         };
         let mut s = Store { dir, items };
         s.refresh_logs();
+        // entries from before this was kept, as long as their logs are there
+        for i in 0..s.items.len() {
+            s.learn(i);
+        }
         s
+    }
+
+    /// Finds out from the kept logs how the job of an entry ended, and what its workflow is called.
+    fn learn(&mut self, i: usize) {
+        #[derive(Deserialize)]
+        struct Kept {
+            job: Option<Told>,
+        }
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct Told {
+            conclusion: String,
+            workflow: String,
+        }
+        let e = &self.items[i];
+        if e.kind != Kind::Runner || e.job.is_none() || e.conclusion.is_some() || !e.has_log {
+            return;
+        }
+        let told = self.read_job(&e.name).and_then(|t| serde_json::from_str::<Kept>(&t).ok()?.job).unwrap_or_default();
+        let ended = Some(told.conclusion).filter(|c| !c.is_empty());
+        let ended = ended.or_else(|| printed_result(&self.read_log(&e.name)?).map(String::from));
+        let e = &mut self.items[i];
+        e.conclusion = ended;
+        if let Some(j) = e.job.as_mut().filter(|_| !told.workflow.is_empty()) {
+            j.workflow = told.workflow;
+        }
     }
 
     fn log_path(&self, name: &str) -> PathBuf {
@@ -183,6 +232,7 @@ impl Store {
         }
         e.has_log = self.has_log(&e.name);
         self.items.push(e);
+        self.learn(self.items.len() - 1);
         let extra = self.items.len().saturating_sub(MAX_ENTRIES);
         self.items.drain(..extra);
         self.save()?;
@@ -241,7 +291,17 @@ impl Store {
         for (_, p) in files.iter().skip(MAX_LOGS) {
             let _ = std::fs::remove_file(p);
         }
-        if self.refresh_logs() {
+        let mut changed = self.refresh_logs();
+        if let Some(i) = self.items.iter().rposition(|e| e.kind == Kind::Runner && e.name == name) {
+            // GitHub knows better than the runner's own output
+            let before = (self.items[i].conclusion.take(), self.items[i].job.clone());
+            self.learn(i);
+            if self.items[i].conclusion.is_none() {
+                self.items[i].conclusion = before.0.clone();
+            }
+            changed |= before != (self.items[i].conclusion.clone(), self.items[i].job.clone());
+        }
+        if changed {
             self.save()?;
         }
         Ok(())
@@ -323,7 +383,7 @@ mod tests {
     fn filters_by_text_and_result() {
         let d = Dir::new("filter");
         let mut s = Store::open(d.0.clone());
-        let job = Job { name: "Build Linux".into(), repo: "acme/app".into(), url: "https://github.com/x".into() };
+        let job = Job { name: "Build Linux".into(), repo: "acme/app".into(), url: "https://github.com/x".into(), ..Default::default() };
         s.record(Entry::new("rm-acme-1", "Acme", 10, 20, Outcome::Finished, Some(job))).unwrap();
         s.record(Entry::new("rm-o-a-2", "o/a", 30, 20, Outcome::NeverRegistered, None)).unwrap();
         let names = |q: &str, r: &str| {
@@ -341,6 +401,32 @@ mod tests {
         assert!(names("", "nonsense").is_empty());
         // the clock went back: no negative duration
         assert_eq!(s.items[1].duration_secs, 0);
+    }
+
+    #[test]
+    fn knows_how_the_job_ended() {
+        let d = Dir::new("ended");
+        let mut s = Store::open(d.0.clone());
+        let with = |n: u64| Entry { job: Some(Job { name: "build".into(), repo: "o/a".into(), ..Default::default() }), ..entry(n, Outcome::Finished) };
+        let line = |r: &str| format!("x 2026-12-29 10:00:01Z: Running job: build\nx 2026-12-29 10:00:09Z: Job build completed with result: {r}\nbye");
+        for (n, r) in [(1, "Succeeded"), (2, "Failed"), (3, "Canceled"), (4, "Strange")] {
+            s.save_log(&with(n).name, &line(r)).unwrap();
+            s.record(with(n)).unwrap();
+        }
+        s.record(entry(5, Outcome::Idle)).unwrap();
+        let ended = |s: &Store| s.items.iter().map(|e| e.conclusion.clone().unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(ended(&s), ["success", "failure", "cancelled", "", ""]);
+        // GitHub's own answer comes later, counts more, and stays
+        s.save_job("rm-o-a-1", r#"{"job":{"conclusion":"failure","workflow":"CI","name":"build"},"lines":[]}"#).unwrap();
+        s.save_job("rm-o-a-2", r#"{"job":null,"lines":[]}"#).unwrap();
+        s.save_job("rm-o-a-9", "{}").unwrap();
+        assert_eq!(ended(&s), ["failure", "failure", "cancelled", "", ""]);
+        let s = Store::open(d.0.clone());
+        assert_eq!((ended(&s)[0].as_str(), s.items[0].job.as_ref().unwrap().workflow.as_str()), ("failure", "CI"));
+        // entries of older versions learn it from their logs
+        let text = std::fs::read_to_string(d.0.join("history.json")).unwrap().replace("\"conclusion\":\"cancelled\"", "\"x\":1");
+        std::fs::write(d.0.join("history.json"), text).unwrap();
+        assert_eq!(ended(&Store::open(d.0.clone()))[2], "cancelled");
     }
 
     #[test]

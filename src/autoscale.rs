@@ -738,6 +738,9 @@ pub struct WaitJob {
     pub scope: String,
     pub repo: String,
     pub job: String,
+    /// The name of its workflow, "" = unknown.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub workflow: String,
     pub url: String,
     pub since: u64,
     /// The profile it gets; "" = it asks for one this scope does not have.
@@ -1480,7 +1483,7 @@ fn remember(e: Entry) -> bool {
 fn job_from_log(scope: &str, log: &str) -> Option<Job> {
     let name = log.lines().rev().find_map(|l| l.split_once("Z: Running job: "))?.1.trim();
     let s = parse_scope(scope);
-    (s.kind == "repo" && !name.is_empty()).then(|| Job { name: name.into(), repo: s.path.clone(), url: format!("{}/actions", s.url()) })
+    (s.kind == "repo" && !name.is_empty()).then(|| Job { name: name.into(), repo: s.path.clone(), url: format!("{}/actions", s.url()), ..Default::default() })
 }
 
 /// Every runner's name begins with this.
@@ -1665,6 +1668,7 @@ fn queued_jobs(scope: &str, repo: &str, run: &Value, jobs: &Value, routes: &Rout
                 scope: scope.into(),
                 repo: repo.into(),
                 job: text(&j["name"]),
+                workflow: text(&j["workflow_name"]),
                 url: text(&j["html_url"]),
                 since: unix_time(&j["created_at"]).or_else(|| unix_time(&run["created_at"])).unwrap_or_else(now),
                 profile: routes.profile(&labels)?.into(),
@@ -1683,7 +1687,7 @@ fn jobs_of(repo: &str, jobs: &Value, runners: &HashSet<String>) -> Vec<(String, 
         .filter_map(|j| {
             let runner = j["runner_name"].as_str().filter(|n| runners.contains(*n))?;
             let text = |k: &str| j[k].as_str().unwrap_or("").to_string();
-            Some((runner.to_string(), Job { name: text("name"), repo: repo.into(), url: text("html_url") }))
+            Some((runner.to_string(), Job { name: text("name"), repo: repo.into(), url: text("html_url"), workflow: text("workflow_name") }))
         })
         .collect()
 }
@@ -2822,7 +2826,7 @@ mod tests {
         assert_eq!(list(&|s| if s == "o/a" { 1 } else { 0 }), [200, 300, 400, 500]);
         assert_eq!(list(&|s| if s == "o/a" { 9 } else { 1 }), [400]);
         assert_eq!(
-            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7, profile: "go".into(), labels: vec![] }).unwrap(),
+            serde_json::to_value(WaitJob { scope: "o/a".into(), repo: "o/a".into(), job: "build".into(), url: "u".into(), since: 7, profile: "go".into(), ..Default::default() }).unwrap(),
             json!({ "scope": "o/a", "repo": "o/a", "job": "build", "url": "u", "since": 7, "profile": "go" })
         );
     }
@@ -2887,14 +2891,14 @@ mod tests {
     #[test]
     fn jobs_from_github_and_from_the_log() {
         let jobs = json!({ "jobs": [
-            { "name": "build (1)", "status": "in_progress", "runner_name": "rm-1", "html_url": "https://github.com/o/a/1", "labels": ["self-hosted"] },
+            { "name": "build (1)", "status": "in_progress", "runner_name": "rm-1", "workflow_name": "CI", "html_url": "https://github.com/o/a/1", "labels": ["self-hosted"] },
             { "name": "other", "status": "in_progress", "runner_name": "GitHub Actions 2", "labels": ["ubuntu-latest"] },
             { "name": "build (2)", "status": "queued", "runner_name": null, "html_url": "https://github.com/o/a/2", "created_at": "2026-12-29T10:00:00Z", "labels": ["self-hosted", "linux"] },
             { "name": "build (3)", "status": "queued", "html_url": "https://github.com/o/a/3", "labels": ["self-hosted"] },
             { "name": "gpu", "status": "queued", "labels": ["self-hosted", "gpu"] },
         ] });
         let names: HashSet<String> = ["rm-1".to_string(), "rm-2".to_string()].into();
-        assert_eq!(jobs_of("o/a", &jobs, &names), [("rm-1".to_string(), Job { name: "build (1)".into(), repo: "o/a".into(), url: "https://github.com/o/a/1".into() })]);
+        assert_eq!(jobs_of("o/a", &jobs, &names), [("rm-1".to_string(), Job { name: "build (1)".into(), repo: "o/a".into(), url: "https://github.com/o/a/1".into(), workflow: "CI".into() })]);
         let w = queued_jobs("o", "o/a", &json!({ "created_at": "2026-12-29T09:00:00Z" }), &jobs, &cfg(1).routes("o/a"));
         assert_eq!(w.iter().map(|j| (j.job.as_str(), j.since)).collect::<Vec<_>>(), [("build (2)", 1798538400), ("build (3)", 1798534800)]);
         let log = "x Z 2026-12-29 10:00:00Z: Listening for Jobs\nx 2026-12-29 10:00:01Z: Running job: build it\nend";

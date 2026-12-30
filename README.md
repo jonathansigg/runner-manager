@@ -56,7 +56,7 @@ as Docker containers when jobs are waiting and removes them again when idle. Bui
   Jobs beyond the maximum wait in one list over all targets; a free place goes to the job that waits longest.
   Recommended maximum for repositories with many parallel jobs: 6-8, if CPU and memory allow it. Or let the manager choose it
   by the load of the server: *Auto*, see [below](#auto-as-many-runners-as-the-server-can-carry).
-- **Web UI** – one rack per target with a row per runner, waiting jobs behind their number, events, pause/resume, and all settings (targets, maximum, idle timeout,
+- **Web UI** – all jobs in a sidebar (running, waiting and finished ones with their result; filter by status or repository, a click opens the log), one rack per target that has runners, events, pause/resume, and all settings (targets, maximum, idle timeout,
   image, labels). The settings are kept in `/data/autoscale.json`.
 - **Console and history** – each runner shows its state (starting, idle, busy, done, error, being removed), job, CPU and memory. A
   click opens the log of its job like GitHub shows it: steps with result and duration, the running one open, groups to fold, colours,
